@@ -107,3 +107,78 @@ test('convertPos keeps the fraction when the unit changes', () => {
   // adding a page count in the same edit still converts (30 of a new 200 pages = 15%)
   assert.equal(C.convertPos(none, Object.assign({}, none, { unit: 'percent', pageCount: 200 })), 15);
 });
+
+// --- Fix round 1: status chips on a finished / DNF book undo it; they never add a read ---
+function finished() {
+  let b = want();
+  b = apply(b, C.startReading(b, T0));
+  b = apply(b, C.setPos(b, 120, T0));
+  return apply(b, C.finishRead(b, { rating: 4, review: 'Good', finish: T1 }, T1));
+}
+test('read -> paused undoes the finish in place and restores the position', () => {
+  let b = finished();
+  assert.equal(b.currentPos, 400); assert.equal(b.reads[0].prevPos, 120);
+  b = apply(b, C.pauseRead(b, T2));
+  assert.equal(b.status, 'paused'); assert.equal(b.reads.length, 1); assert.equal(C.timesRead(b), 0);
+  assert.equal(b.reads[0].status, 'paused'); assert.equal(b.reads[0].finish, 0); assert.equal(b.reads[0].start, T0);
+  assert.equal(b.currentPos, 120);
+  b = apply(b, C.finishRead(b, { rating: 4 }, T2));   // undo the undo
+  assert.equal(b.reads.length, 1); assert.equal(C.timesRead(b), 1); assert.equal(b.reads[0].start, T0);
+});
+test('read -> reading undoes the finish (no new read; Read again is the only way to add one)', () => {
+  let b = finished();
+  b = apply(b, C.startReading(b, T2));
+  assert.equal(b.status, 'reading'); assert.equal(b.reads.length, 1); assert.equal(b.reads[0].status, 'reading');
+  assert.equal(C.timesRead(b), 0); assert.equal(b.currentPos, 120);
+  b = apply(b, C.finishRead(b, {}, T2));
+  assert.equal(b.reads.length, 1); assert.equal(C.timesRead(b), 1);
+});
+test('read -> want keeps the read (paused) and stops counting it as finished', () => {
+  let b = finished();
+  b = apply(b, C.markWant(b));
+  assert.equal(b.status, 'want'); assert.equal(b.reads.length, 1); assert.equal(b.reads[0].status, 'paused');
+  assert.equal(C.timesRead(b), 0); assert.equal(b.currentPos, 120);
+  b = apply(b, C.finishRead(b, {}, T2));
+  assert.equal(b.reads.length, 1); assert.equal(C.timesRead(b), 1);
+});
+test('read -> dnf converts the same read and stops at the pre-finish position', () => {
+  let b = finished();
+  b = apply(b, C.dnfRead(b, { reason: 'Oops' }, T2));
+  assert.equal(b.status, 'dnf'); assert.equal(b.reads.length, 1); assert.equal(C.timesRead(b), 0);
+  assert.equal(b.reads[0].status, 'dnf'); assert.equal(b.reads[0].start, T0);
+  assert.equal(b.reads[0].dnfPos, 120); assert.equal(b.currentPos, 120);
+});
+test('dnf -> read converts the DNF read in place', () => {
+  let b = want();
+  b = apply(b, C.startReading(b, T0));
+  b = apply(b, C.setPos(b, 90, T0));
+  b = apply(b, C.dnfRead(b, { reason: 'Slow' }, T1));
+  b = apply(b, C.finishRead(b, { rating: 3, review: 'Came back', finish: T2 }, T2));
+  assert.equal(b.status, 'read'); assert.equal(b.reads.length, 1); assert.equal(C.timesRead(b), 1);
+  const r = b.reads[0];
+  assert.equal(r.status, 'read'); assert.equal(r.start, T0); assert.equal(r.finish, T2);
+  assert.equal(r.rating, 3); assert.equal(r.review, 'Came back'); assert.equal(r.dnfReason, '');
+  // and back again: read -> dnf stops at the old DNF position
+  b = apply(b, C.dnfRead(b, {}, T2));
+  assert.equal(b.reads.length, 1); assert.equal(b.currentPos, 90); assert.equal(C.timesRead(b), 0);
+});
+test('dnf -> reading / paused resumes the same read', () => {
+  let b = want();
+  b = apply(b, C.startReading(b, T0));
+  b = apply(b, C.setPos(b, 90, T0));
+  b = apply(b, C.dnfRead(b, {}, T1));
+  const p = apply(b, C.pauseRead(b, T2));
+  assert.equal(p.reads.length, 1); assert.equal(p.reads[0].status, 'paused'); assert.equal(p.currentPos, 90);
+  const s = apply(b, C.startReading(b, T2));
+  assert.equal(s.reads.length, 1); assert.equal(s.reads[0].status, 'reading'); assert.equal(s.reads[0].finish, 0);
+});
+test('a reread finished then un-finished touches only the latest read', () => {
+  let b = finished();
+  b = apply(b, C.readAgain(b, T2));
+  b = apply(b, C.setPos(b, 50, T2));
+  b = apply(b, C.finishRead(b, {}, T2));
+  assert.equal(C.timesRead(b), 2);
+  b = apply(b, C.pauseRead(b, T2));
+  assert.equal(b.reads.length, 2); assert.equal(C.timesRead(b), 1);
+  assert.equal(b.reads[0].status, 'read'); assert.equal(b.reads[1].status, 'paused'); assert.equal(b.currentPos, 50);
+});

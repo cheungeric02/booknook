@@ -275,7 +275,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return {
       readId: str(r.readId), start: num(r.start), finish: num(r.finish),
       status: oneOf(r.status, READ_STATUS), rating: rating,
-      review: str(r.review), dnfReason: str(r.dnfReason), dnfPos: num(r.dnfPos)
+      review: str(r.review), dnfReason: str(r.dnfReason), dnfPos: num(r.dnfPos),
+      // position just before this read was marked finished (null = not recorded); lets a status undo restore it
+      prevPos: typeof r.prevPos === 'number' && isFinite(r.prevPos) && r.prevPos >= 0 ? r.prevPos : null
     };
   };
 
@@ -1106,37 +1108,52 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     if (i < 0) { reads.push(newRead('reading', start)); i = reads.length - 1; }
     return reads[i];
   }
+  // The latest read, when the book's status says it ended (finished or DNF); -1 otherwise.
+  // Status chips on such a book undo or convert that read in place: they never add a read
+  // (Read again is the only way to start another one).
+  function endedIdx(b, reads) {
+    const i = reads.length - 1;
+    return i >= 0 && (b.status === 'read' || b.status === 'dnf') && reads[i].status === b.status ? i : -1;
+  }
+  // Reopen an ended read as reading/paused; returns the position to go back to.
+  function reopen(b, r, status) {
+    const pos = r.status === 'read' && r.prevPos !== null ? Core.clampPos(b, r.prevPos) : b.currentPos;
+    r.status = status; r.finish = 0; r.dnfPos = 0; r.dnfReason = ''; r.prevPos = null;
+    return pos;
+  }
+  function moveTo(book, status, now) {
+    const b = Core.normalizeBook(book), reads = readsCopy(b), e = endedIdx(b, reads);
+    if (e >= 0) return { status: status, reads: reads, currentPos: reopen(b, reads[e], status === 'want' ? 'paused' : status) };
+    if (status === 'want') { const i = currentIdx(reads); if (i >= 0) reads[i].status = 'paused'; }
+    else curOrNew(reads, tsOr(now)).status = status;
+    return { status: status, reads: reads };
+  }
   Core.startReading = function (book, now) {
-    const b = Core.normalizeBook(book), t = tsOr(now), reads = readsCopy(b);
-    curOrNew(reads, t).status = 'reading';
-    return { status: 'reading', reads: reads, lastReadAt: t };
+    return Object.assign(moveTo(book, 'reading', now), { lastReadAt: tsOr(now) });
   };
-  Core.pauseRead = function (book, now) {
-    const b = Core.normalizeBook(book), reads = readsCopy(b);
-    curOrNew(reads, tsOr(now)).status = 'paused';
-    return { status: 'paused', reads: reads };
-  };
-  // Back to Want to read: an unfinished read is kept (paused) so its time is not lost.
-  Core.markWant = function (book) {
-    const b = Core.normalizeBook(book), reads = readsCopy(b), i = currentIdx(reads);
-    if (i >= 0) reads[i].status = 'paused';
-    return { status: 'want', reads: reads };
-  };
+  Core.pauseRead = function (book, now) { return moveTo(book, 'paused', now); };
+  // Back to Want to read: the read is kept (paused) so its time is not lost; a finished/DNF read is reopened.
+  Core.markWant = function (book) { return moveTo(book, 'want', 0); };
   Core.finishRead = function (book, fields, now) {
     const b = Core.normalizeBook(book), f = obj(fields), t = tsOr(now), reads = readsCopy(b);
-    const i = currentIdx(reads);
-    if (i < 0) reads.push(newRead('read', 0));
-    const r = reads[i < 0 ? reads.length - 1 : i];
+    let i = currentIdx(reads);
+    if (i < 0) i = endedIdx(b, reads);          // DNF -> Read converts that read in place
+    if (i < 0) { reads.push(newRead('read', 0)); i = reads.length - 1; }
+    const r = reads[i];
+    const prev = r.status === 'read' ? r.prevPos : b.currentPos;
     const rating = typeof f.rating === 'number' && isFinite(f.rating) ? f.rating : 0;
-    Object.assign(r, Core.normalizeRead({ readId: r.readId, start: r.start, status: 'read', rating: rating,
-      review: str(f.review), finish: finiteTs(f.finish) && f.finish > 0 ? f.finish : t }));
+    reads[i] = Core.normalizeRead({ readId: r.readId, start: r.start, status: 'read', rating: rating,
+      review: str(f.review), finish: finiteTs(f.finish) && f.finish > 0 ? f.finish : t, prevPos: prev });
     return { status: 'read', reads: reads, currentPos: Core.total(b) || b.currentPos };
   };
   Core.dnfRead = function (book, fields, now) {
     const b = Core.normalizeBook(book), f = obj(fields), t = tsOr(now), reads = readsCopy(b);
-    const r = curOrNew(reads, 0);
-    r.status = 'dnf'; r.dnfPos = b.currentPos; r.dnfReason = str(f.reason).trim(); r.finish = t;
-    return { status: 'dnf', reads: reads };
+    let pos = b.currentPos, r;
+    const e = endedIdx(b, reads);
+    if (e >= 0) { r = reads[e]; pos = reopen(b, r, 'dnf'); }   // Read -> DNF converts the same read
+    else r = curOrNew(reads, 0);
+    r.status = 'dnf'; r.dnfPos = pos; r.dnfReason = str(f.reason).trim(); r.finish = t;
+    return { status: 'dnf', reads: reads, currentPos: pos };
   };
   Core.readAgain = function (book, now) {
     const b = Core.normalizeBook(book), t = tsOr(now), reads = readsCopy(b);
@@ -1862,7 +1879,7 @@ function readRow(b, r) {
   const head = r.status === 'read' ? 'Finished' : STATUS_LABELS[r.status] || '';
   const dates = [r.start > 0 ? fmtDate(r.start) : '', r.status === 'read' || r.status === 'dnf' ? fmtDate(r.finish) : ''].filter(Boolean).join(' – ');
   return '<li class="row"><div class="row-main"><strong>' + esc(head) + '</strong>' + (dates ? '<span class="sub">' + esc(dates) + '</span>' : '') + '</div>'
-    + (r.rating > 0 ? starsStatic(r.rating) : '')
+    + (r.status === 'read' && r.rating > 0 ? starsStatic(r.rating) : '')
     + (r.status === 'dnf' ? '<p class="sub">Stopped at ' + esc(posShort(b.unit, r.dnfPos)) + (r.dnfReason ? ' · ' + esc(r.dnfReason) : '') + '</p>' : '')
     + (r.review ? '<p class="review">' + esc(r.review) + '</p>' : '') + '</li>';
 }
@@ -1956,7 +1973,9 @@ function finSheetHtml() {
     + '<button type="button" class="btn" data-act="fin-save">Save</button></div>';
 }
 function openFinished(b) {
-  FIN = { bookId: b.id, rating: 0, review: '', finish: localKey(Date.now()) };
+  const last = b.reads[b.reads.length - 1];   // an undone finish keeps its rating/review: offer them again
+  const keep = last && last.status !== 'read' && b.status !== 'read' ? last : null;
+  FIN = { bookId: b.id, rating: keep ? keep.rating : 0, review: keep ? keep.review : '', finish: localKey(Date.now()) };
   sheet(finSheetHtml());
 }
 function setFinRating(v) {
@@ -2097,7 +2116,7 @@ Object.assign(ACTIONS, {
     if (v === 'dnf') { openDnf(b); return; }
     const now = Date.now();
     const patch = v === 'want' ? Core.markWant(b) : v === 'paused' ? Core.pauseRead(b, now)
-      : b.status === 'read' ? Core.readAgain(b, now) : Core.startReading(b, now);
+      : Core.startReading(b, now);   // from Read/DNF this undoes the finish; Read again is the only way to add a read
     return Store.update('books', b.id, patch).catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
   },
   'book-edit': function (el) { const b = bookFromEl(el); if (!b) return; EDIT = initEdit(b); go({ name: 'edit', id: b.id }); },
