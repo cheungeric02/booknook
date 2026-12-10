@@ -356,6 +356,203 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return { done: done, goal: g, delta: done - expected };
   };
 
+  // ---- timers ----
+  // An open session is a per-book timer: {bookId, readId, start, pauses:[{from, to|null}], running}.
+  // Several books may have one; at most one is running. Time is never stored as a running
+  // total: elapsed = wall time since start minus the union of pause intervals.
+  function tsOr(v) { return finiteTs(v) ? v : Date.now(); }
+  function hasOwn(o, k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); }
+  function copyOpen(o) {
+    return { bookId: o.bookId, readId: o.readId, start: o.start,
+      pauses: o.pauses.map(function (p) { return { from: p.from, to: p.to }; }), running: o.running };
+  }
+  // Normalized copies, entries without a book dropped, one per bookId (earliest start
+  // wins, kept at the position of that book's first entry).
+  function openList(opens) {
+    const out = [], at = {};
+    (Array.isArray(opens) ? opens : []).forEach(function (raw) {
+      const o = Core.normalizeOpenSession(raw);
+      if (!o.bookId) return;
+      if (hasOwn(at, o.bookId)) {
+        if (o.start < out[at[o.bookId]].start) out[at[o.bookId]] = o;
+        return;
+      }
+      at[o.bookId] = out.length; out.push(o);
+    });
+    return out;
+  }
+  // Pause intervals clipped to [lo, hi] (an open pause runs to hi), sorted and merged.
+  function pauseSpans(o, lo, hi) {
+    const spans = o.pauses.map(function (p) {
+      return [Math.max(lo, p.from), Math.min(hi, p.to === null ? hi : p.to)];
+    }).filter(function (s) { return s[1] > s[0]; }).sort(function (a, b) { return a[0] - b[0]; });
+    const merged = [];
+    spans.forEach(function (s) {
+      const last = merged[merged.length - 1];
+      if (last && s[0] <= last[1]) last[1] = Math.max(last[1], s[1]);
+      else merged.push([s[0], s[1]]);
+    });
+    return merged;
+  }
+  function validOpen(raw) {
+    const o = obj(raw);
+    return raw === o && finiteTs(o.start) && o.start >= 0;
+  }
+
+  Core.sessionId = function (bookId, start) { return bookId + '_' + start; };
+
+  Core.startOrResume = function (opens, bookId, readId, now) {
+    const t = tsOr(now), list = openList(opens).map(copyOpen);
+    let found = false;
+    list.forEach(function (o) {
+      if (o.bookId === bookId) {
+        found = true;
+        o.pauses.forEach(function (p) { if (p.to === null) p.to = t; });
+        o.running = true;
+      } else if (o.running) {
+        if (!o.pauses.some(function (p) { return p.to === null; })) o.pauses.push({ from: t, to: null });
+        o.running = false;
+      }
+    });
+    if (!found && typeof bookId === 'string' && bookId) {
+      list.push({ bookId: bookId, readId: str(readId), start: t, pauses: [], running: true });
+    }
+    return list;
+  };
+
+  Core.pause = function (opens, bookId, now) {
+    const t = tsOr(now), list = openList(opens).map(copyOpen);
+    list.forEach(function (o) {
+      if (o.bookId === bookId && o.running) {
+        if (!o.pauses.some(function (p) { return p.to === null; })) o.pauses.push({ from: t, to: null });
+        o.running = false;
+      }
+    });
+    return list;
+  };
+
+  Core.elapsedMs = function (open, now) {
+    if (!validOpen(open)) return 0;
+    const o = Core.normalizeOpenSession(open), t = tsOr(now);
+    if (!(t > o.start)) return 0;
+    let paused = 0;
+    pauseSpans(o, o.start, t).forEach(function (s) { paused += s[1] - s[0]; });
+    return Math.max(0, t - o.start - paused);
+  };
+
+  Core.timerState = function (open, now, settings) {
+    const st = Core.normalizeSettings(settings), e = Core.elapsedMs(open, now);
+    if (e >= st.timerAutoStopHours * 3600000) return 'autostop';
+    if (e >= st.timerAskHours * 3600000) return 'ask';
+    return 'ok';
+  };
+
+  Core.closeSession = function (open, book, toPos, now, opts) {
+    const o = Core.normalizeOpenSession(open), b = Core.normalizeBook(book), op = obj(opts);
+    const end = finiteTs(op.endAt) ? op.endAt : tsOr(now);
+    const durationMs = Core.elapsedMs(open, end);
+    return Core.normalizeSession({
+      id: Core.sessionId(o.bookId, o.start), bookId: o.bookId, readId: o.readId,
+      start: o.start, end: end, pausedMs: (end - o.start) - durationMs, durationMs: durationMs,
+      fromPos: b.currentPos, toPos: Core.clampPos(b, toPos), unit: b.unit,
+      device: str(op.device), source: 'timer', needsReview: op.needsReview === true
+    });
+  };
+
+  // Closes at the earliest wall-clock moment running time reached timerAutoStopHours
+  // (walking the running stretches between pauses). If an open pause began before the
+  // limit was reached, the session ends where that pause began.
+  Core.autoStop = function (open, book, settings) {
+    const o = Core.normalizeOpenSession(open), b = Core.normalizeBook(book);
+    const limit = Core.normalizeSettings(settings).timerAutoStopHours * 3600000;
+    let t = o.start, acc = 0, end = null;
+    const spans = pauseSpans(o, o.start, Infinity);
+    for (let i = 0; i < spans.length && end === null; i++) {
+      const run = spans[i][0] - t;
+      if (acc + run >= limit) end = t + (limit - acc);
+      else if (spans[i][1] === Infinity) end = spans[i][0];
+      else { acc += run; t = spans[i][1]; }
+    }
+    if (end === null) end = t + (limit - acc);
+    return Core.closeSession(open, b, b.currentPos, end, { needsReview: true, endAt: end });
+  };
+
+  // ---- pace and prediction ----
+  // Aggregate pages ÷ hours over that book's last 10 usable sessions (by end), else the
+  // last 20 across all books. Usable = not needsReview, durationMs > 0, equivPages > 0,
+  // book known in booksById.
+  Core.pagesPerHour = function (sessions, booksById, bookId) {
+    const books = obj(booksById);
+    const usable = (Array.isArray(sessions) ? sessions : []).map(Core.normalizeSession).map(function (s) {
+      if (s.needsReview || !(s.durationMs > 0) || !hasOwn(books, s.bookId)) return null;
+      const pages = Core.equivPages(Core.normalizeBook(books[s.bookId]), s.fromPos, s.toPos);
+      return pages > 0 ? { bookId: s.bookId, end: s.end, ms: s.durationMs, pages: pages } : null;
+    }).filter(Boolean).sort(function (a, b) { return b.end - a.end; });
+    let picked = usable.filter(function (u) { return u.bookId === bookId; }).slice(0, 10);
+    if (!picked.length) picked = usable.slice(0, 20);
+    if (!picked.length) return null;
+    let pages = 0, ms = 0;
+    picked.forEach(function (u) { pages += u.pages; ms += u.ms; });
+    return pages / (ms / 3600000);
+  };
+
+  Core.paceLooksForgotten = function (session, book, usualPph) {
+    if (!(typeof usualPph === 'number' && isFinite(usualPph) && usualPph > 0)) return false;
+    const s = Core.normalizeSession(session);
+    if (!(s.durationMs >= 30 * 60000)) return false;
+    const pages = Core.equivPages(Core.normalizeBook(book), s.fromPos, s.toPos);
+    return pages / (s.durationMs / 3600000) < 0.25 * usualPph;
+  };
+
+  // {msLeft, finishDate (epoch ms)} or null. Daily average = counted reading time whose
+  // start falls in the 14 day keys ending today, ÷ 14.
+  Core.predict = function (book, sessions, booksById, settings, now) {
+    const b = Core.normalizeBook(book), st = Core.normalizeSettings(settings), t = tsOr(now);
+    if (!(b.pageCount > 0)) return null;
+    const frac = Core.fraction(b, b.currentPos);
+    if (frac === null) return null;
+    const books = Object.assign({}, obj(booksById));
+    if (b.id) books[b.id] = b;
+    const pph = Core.pagesPerHour(sessions, books, b.id);
+    if (!(pph > 0)) return null;
+    if (frac >= 1) return { msLeft: 0, finishDate: t };
+    const msLeft = (1 - frac) * b.pageCount / pph * 3600000;
+    const todayDn = keyToDn(Core.dayKey(t, st.dayEndsHour));
+    if (todayDn === null) return null;
+    let total = 0;
+    countedSessions(sessions).forEach(function (s) {
+      const dn = keyToDn(Core.dayKey(s.start, st.dayEndsHour));
+      if (dn !== null && dn <= todayDn && dn > todayDn - 14) total += s.durationMs;
+    });
+    const avgDaily = total / 14;
+    if (!(avgDaily > 0)) return null;
+    return { msLeft: msLeft, finishDate: t + Math.ceil(msLeft / avgDaily) * DAY_MS };
+  };
+
+  // ---- other sessions ----
+  Core.manualSession = function (book, fields) {
+    const b = Core.normalizeBook(book), f = obj(fields);
+    const start = finiteTs(f.start) ? f.start : 0;
+    let end, durationMs;
+    if (finiteTs(f.end)) { end = f.end; durationMs = Math.max(0, end - start); }
+    else { durationMs = num(f.durationMs); end = start + durationMs; }
+    const cr = Core.currentRead(b);
+    return Core.normalizeSession({
+      id: Core.sessionId(b.id, start), bookId: b.id, readId: cr ? cr.readId : '',
+      start: start, end: end, pausedMs: 0, durationMs: durationMs,
+      fromPos: finiteTs(f.fromPos) ? f.fromPos : b.currentPos, toPos: Core.clampPos(b, f.toPos),
+      unit: b.unit, device: '', source: 'manual', needsReview: false
+    });
+  };
+
+  Core.tickSession = function (now) {
+    const t = tsOr(now);
+    return Core.normalizeSession({
+      id: Core.sessionId('tick', t), bookId: null, readId: '', start: t, end: t, pausedMs: 0,
+      durationMs: 0, fromPos: 0, toPos: 0, unit: 'page', device: '', source: 'tick', needsReview: false
+    });
+  };
+
   globalThis.Core = Core;
 })();
 </script>
