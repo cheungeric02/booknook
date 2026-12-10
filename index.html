@@ -327,6 +327,8 @@ label.btn{cursor:pointer;position:relative}
 .photo-in{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .photo-full{width:100%;max-height:70vh;object-fit:contain;border-radius:12px;background:#000}
 .notes-search{margin-bottom:10px}
+.chip.note-tag{flex:0 1 auto;max-width:100%;min-width:0}
+.chip.note-tag>span{min-width:0;overflow-wrap:anywhere}
 .notes-all .note-sort{margin-bottom:12px}
 </style>
 </head>
@@ -2347,7 +2349,7 @@ function noteHtml(n, withBook) {
     + (withBook ? (b ? '<button type="button" class="note-book" data-go="book" data-id="' + esc(b.id) + '">' + esc(b.title || 'Untitled') + '</button>' : '<span class="sub">Deleted book</span>') : '')
     + (n.text ? '<p class="note-text"><span class="vh">' + (quote ? 'Quote: ' : 'Thought: ') + '</span>' + esc(n.text) + '</p>' : '')
     + (photo ? '<button type="button" class="note-photo" data-act="note-photo-view" data-id="' + id + '" aria-label="View photo"><img src="' + esc(photo) + '" alt=""></button>' : '')
-    + (n.tags.length ? '<div class="chips wrap">' + n.tags.map(function (t) { return '<span class="chip tag">' + esc(t) + '</span>'; }).join('') + '</div>' : '')
+    + (n.tags.length ? '<div class="chips wrap">' + n.tags.map(function (t) { return '<span class="chip tag note-tag"><span>' + esc(t) + '</span></span>'; }).join('') + '</div>' : '')
     + '<span class="sub note-meta">' + esc(noteMeta(n)) + '</span>'
     + '<div class="row-acts"><button type="button" class="btn tonal small" data-act="note-edit" data-id="' + id + '">Edit</button>'
     + '<button type="button" class="btn ghost small" data-act="note-delete" data-id="' + id + '"' + busyAttr('note-delete:' + n.id) + '>Delete</button></div></li>';
@@ -2390,7 +2392,7 @@ function notePhotoHtml() {
   const src = NOTE && safePhoto(NOTE.photo);
   if (src) return '<span class="photo-prev"><img src="' + esc(src) + '" alt="Photo for this note"></span>'
     + '<button type="button" class="btn ghost small" data-act="note-photo-remove">Remove photo</button>';
-  return '<label class="btn ghost small">Add a photo<input type="file" id="note-photo-in" class="photo-in" accept="image/*" capture="environment"></label>';
+  return '<label class="btn ghost small">Add a photo<input type="file" id="note-photo-in" class="photo-in" accept="image/*"></label>';
 }
 function paintNotePhoto() { const el = document.getElementById('note-photo'); if (el) el.innerHTML = notePhotoHtml(); }
 function noteTypeBtn(v, label) {
@@ -4033,7 +4035,7 @@ document.addEventListener('input', function (e) {
   const t = e.target;
   if (!t || !t.getAttribute) return;
   if (t.getAttribute('data-lib') === 'q') { LIB.q = t.value; paintLib(); return; }
-  if (t.id === 'notes-q') { NOTES_UI.q = t.value; paintNotes(); return; }
+  if (t.id === 'notes-q') { NOTES_UI.q = t.value; clearTimeout(NOTES_UI.timer); NOTES_UI.timer = setTimeout(paintNotes, 200); return; }
   const d = t.getAttribute('data-draft');
   if (!d) return;
   setDraft(d, t.value);
