@@ -982,7 +982,13 @@ const LocalStore = (function () {
 let Store = LocalStore;
 
 // TEST_MODE only: fill the library with the prototype's sample books (skips titles already present).
-async function seedDemo() {
+// Concurrent calls share one run, so a double tap cannot add duplicates.
+let seedRun = null;
+function seedDemo() {
+  if (!seedRun) seedRun = seedDemoRun().finally(function () { seedRun = null; });
+  return seedRun;
+}
+async function seedDemoRun() {
   if (!TEST_MODE) return 0;
   const DAY = 864e5, now = Date.now();
   const sample = [
@@ -1066,24 +1072,60 @@ function toast(text) {
   clearTimeout(t._timer);
   t._timer = setTimeout(function () { t.classList.remove('show'); }, 2400);
 }
+// ---- history bookkeeping ----
+// An open sheet owns one history entry ({route, sheet:true}) so Android Back closes it.
+// Closing a sheet from the UI pops that entry with history.back(); the resulting popstate is
+// ignored, and any go()/sheet push requested meanwhile waits until it has arrived.
+let sheetEntry = false;      // the top history entry belongs to the open sheet
+let ignorePop = 0;           // popstates we caused ourselves
+let afterPop = [];           // work waiting for those popstates
+let popSafety = null;
+function popOwnEntry() {
+  ignorePop++;
+  history.back();
+  clearTimeout(popSafety);
+  popSafety = setTimeout(flushHistory, 1000);   // never wedge navigation if a popstate is lost
+}
+function flushHistory() {
+  ignorePop = 0;
+  clearTimeout(popSafety); popSafety = null;
+  const q = afterPop; afterPop = [];
+  q.forEach(function (fn) { fn(); });
+}
+function afterHistory(fn) { if (ignorePop > 0) afterPop.push(fn); else fn(); }
+
+// ---- sheets ----
 let sheetResolve = null;   // pending confirmSheet resolver
+function resolvePending(value) { if (sheetResolve) { const r = sheetResolve; sheetResolve = null; r(value); } }
+function sheetOpen() { return $('#sheet').classList.contains('open'); }
+// Opening while a sheet is open replaces its content and keeps its single history entry.
 function sheet(html) {
-  const host = $('#sheet');
+  const host = $('#sheet'), wasOpen = sheetOpen();
   clearTimeout(host._timer);
-  if (sheetResolve) { const r = sheetResolve; sheetResolve = null; r(false); }
+  resolvePending(false);
   host.innerHTML = '<div class="scrim" data-act="scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="handle"></div>' + html + '</div></div>';
-  host.classList.remove('open');
-  void host.offsetWidth;   // restart the fade
+  if (!wasOpen) { host.classList.remove('open'); void host.offsetWidth; }   // restart the fade
   host.classList.add('open');
+  if (!sheetEntry) {
+    afterHistory(function () {
+      if (sheetOpen() && !sheetEntry) { history.pushState({ route: cleanRoute(route), sheet: true }, ''); sheetEntry = true; }
+    });
+  }
   return host.querySelector('.sheet');
 }
-function closeSheet() {
+// DOM only: no history change (used by popstate and route changes).
+function hideSheet() {
+  resolvePending(false);
   const host = $('#sheet');
-  if (sheetResolve) { const r = sheetResolve; sheetResolve = null; r(false); }
-  if (!host.innerHTML) return;
+  if (!host.classList.contains('open')) return;
   host.classList.remove('open');
   clearTimeout(host._timer);
   host._timer = setTimeout(function () { host.innerHTML = ''; }, durMs('--dur-1'));
+}
+// Close from the UI (buttons, scrim, Escape, after saving): also pops the sheet's history entry.
+function closeSheet() {
+  hideSheet();
+  if (sheetEntry) { sheetEntry = false; popOwnEntry(); }
 }
 function confirmSheet(text, okLabel) {
   sheet('<p class="confirm-text">' + esc(text) + '</p><div class="sheet-actions">'
@@ -1133,7 +1175,7 @@ function cleanRoute(r) {
 let fadeTimer = null;
 function showRoute(r) {
   route = r;
-  closeSheet();
+  hideSheet();
   updateNav();
   const app = $('#app'), ms = durMs('--dur-1');
   clearTimeout(fadeTimer);
@@ -1146,15 +1188,23 @@ function showRoute(r) {
     app.classList.remove('fade');
   }, ms);
 }
+const TABS = ['home', 'library', 'calendar', 'stats'];
 function go(r) {
   const next = cleanRoute(r);
+  if (ignorePop > 0) { afterPop.push(function () { go(next); }); return; }   // a sheet is still popping its entry
   if (sameRoute(next, route)) return;
-  history.pushState({ route: next }, '');
+  const state = { route: next };
+  if (sheetEntry) { sheetEntry = false; history.replaceState(state, ''); }   // reuse the open sheet's entry
+  else if (TABS.indexOf(route.name) >= 0 && TABS.indexOf(next.name) >= 0) history.replaceState(state, '');   // tab hop: Back skips it
+  else history.pushState(state, '');
   showRoute(next);
 }
 window.addEventListener('popstate', function (e) {
+  if (ignorePop > 0) { ignorePop--; if (!ignorePop) flushHistory(); return; }
+  if (sheetEntry) { sheetEntry = false; hideSheet(); return; }   // Back closed the sheet; stay on this screen
+  hideSheet();
   const next = cleanRoute(e.state && e.state.route);
-  if (sameRoute(next, route)) { closeSheet(); return; }
+  if (sameRoute(next, route)) return;
   showRoute(next);
 });
 
@@ -1190,38 +1240,92 @@ const SCREENS = {
     }).join('');
     return header(TITLES.settings)
       + '<section class="card"><h3>Theme</h3><div class="seg" role="group" aria-label="Theme">' + seg + '</div></section>'
-      + (TEST_MODE ? '<section class="card"><h3>Test data</h3><button type="button" class="btn tonal" data-act="seed">Load sample books</button></section>' : '');
+      + (TEST_MODE ? '<section class="card"><h3>Test data</h3><button type="button" class="btn tonal" data-act="seed"' + busyAttr('seed') + '>Load sample books</button></section>' : '');
   }
 };
+
+// ---- rendering ----
+// render(): explicit, immediate (actions, go(), theme). requestRender(): from store watchers;
+// coalesced, and deferred while a text field in #app has focus so typing is never wiped.
+let renderDirty = false;
 function render() {
   if (fadeTimer) return;   // the running fade renders when it finishes
   const app = $('#app');
   if (!app) return;
+  renderDirty = false;
   const fn = SCREENS[route.name];
   app.innerHTML = fn ? fn() : header(TITLES[route.name] || '');
 }
-// Coalesce bursts of watcher callbacks into one render.
+function isField(el) {
+  if (!el || el.nodeType !== 1) return false;
+  if (el.isContentEditable) return true;
+  const t = el.tagName;
+  if (t === 'TEXTAREA' || t === 'SELECT') return true;
+  return t === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image)$/i.test(el.type || '');
+}
+function editingField() {
+  const a = document.activeElement, app = $('#app');
+  return app && isField(a) && app.contains(a) ? a : null;
+}
+// Fields in the same <form> (or [data-form]) count as one editing session; loose fields share #app.
+function fieldGroup(el) { return el.closest('form, [data-form]') || $('#app'); }
 let renderQueued = false;
-function scheduleRender() {
+function requestRender() {
   if (renderQueued) return;
   renderQueued = true;
-  Promise.resolve().then(function () { renderQueued = false; render(); });
+  Promise.resolve().then(function () {
+    renderQueued = false;
+    if (editingField()) { renderDirty = true; return; }
+    render();
+  });
 }
+const scheduleRender = requestRender;
+document.addEventListener('focusout', function (e) {
+  const app = $('#app');
+  if (!renderDirty || !app || !isField(e.target) || !app.contains(e.target)) return;
+  const group = fieldGroup(e.target);
+  setTimeout(function () {
+    if (!renderDirty) return;
+    if (!document.hasFocus()) return;              // switched apps: focus returns to the field
+    const a = editingField();
+    if (a && fieldGroup(a) === group) return;      // still in the same form
+    render();
+  }, 0);
+});
 
 // ---- actions (event delegation) ----
+// An action that returns a promise is "busy" until it settles: repeat taps are ignored and
+// render() outputs its button disabled via busyAttr(key). Key = action name, plus ':' + data-id
+// when the element has one. Handlers must read what they need from `el` before any await.
+const busy = new Set();
+function busyKey(name, el) { const id = el && el.getAttribute && el.getAttribute('data-id'); return id ? name + ':' + id : name; }
+function isBusy(key) { return busy.has(key); }
+function busyAttr(key) { return busy.has(key) ? ' disabled aria-busy="true"' : ''; }
+function runAction(name, el, e) {
+  const fn = ACTIONS[name];
+  if (!fn) return;
+  const key = busyKey(name, el);
+  if (busy.has(key)) return;
+  let res;
+  try { res = fn(el, e); } catch (err) { console.error('Action failed: ' + name, err); return; }
+  if (!res || typeof res.then !== 'function') return;
+  busy.add(key);
+  render();
+  Promise.resolve(res).catch(function (err) { console.error('Action failed: ' + name, err); })
+    .then(function () { busy.delete(key); render(); });
+}
 const ACTIONS = {
-  scrim: function (el, e) { if (e.target === el) { if (sheetResolve) settleConfirm(false); else closeSheet(); } },
+  scrim: function (el, e) { if (e.target === el) closeSheet(); },
   'confirm-yes': function () { settleConfirm(true); },
   'confirm-no': function () { settleConfirm(false); },
   theme: function (el) { haptic(); setTheme(el.getAttribute('data-theme-pref')); },
-  seed: async function (el) {
-    el.disabled = true;
+  seed: async function () {
     try {
       const n = await seedDemo();
       toast(n ? 'Added ' + n + ' sample book' + (n === 1 ? '' : 's') : 'Sample books are already in your library');
     } catch (err) {
       console.error(err); toast('Could not load sample books');
-    } finally { el.disabled = false; }
+    }
   }
 };
 document.addEventListener('click', function (e) {
@@ -1230,10 +1334,10 @@ document.addEventListener('click', function (e) {
   const goEl = e.target.closest('[data-go]');
   if (goEl) { go({ name: goEl.getAttribute('data-go'), id: goEl.getAttribute('data-id') || undefined }); return; }
   const actEl = e.target.closest('[data-act]');
-  if (actEl && ACTIONS[actEl.getAttribute('data-act')]) ACTIONS[actEl.getAttribute('data-act')](actEl, e);
+  if (actEl && !actEl.disabled) runAction(actEl.getAttribute('data-act'), actEl, e);
 });
 document.addEventListener('keydown', function (e) {
-  if (e.key === 'Escape' && $('#sheet').innerHTML) { if (sheetResolve) settleConfirm(false); else closeSheet(); }
+  if (e.key === 'Escape' && sheetOpen()) closeSheet();
 });
 
 // ---- watchers -> S ----
