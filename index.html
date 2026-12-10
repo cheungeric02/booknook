@@ -26,7 +26,7 @@
   --sans:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
   --r:20px;
 }
-[data-theme=dark],.timer-screen{
+[data-theme=dark],.timer-screen,#sheet.on-timer{
   --bg:#17110c; --bg2:#1f1711; --surface:#2a1f17; --surface2:#33261c; --line:#4a3726;
   --text:#efe4cc; --muted:#b5a385; --green:#3f7a55; --green-ink:#dff0e2; --green-soft:#24402f;
   --brass:#c9a45c; --wood1:#5a3b22; --wood2:#3b2615; --paper:#2a1f17;
@@ -41,7 +41,7 @@
 html,body{height:100%}
 body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.4;-webkit-tap-highlight-color:transparent}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
-button:disabled{opacity:.55;cursor:default}
+button:disabled,.input:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:2px solid var(--green);outline-offset:2px}
 h1,h2,h3{font-family:var(--serif);font-weight:600;letter-spacing:.2px}
 h1{font-size:30px;line-height:1.1} h2{font-size:22px} h3{font-size:18px}
@@ -96,6 +96,7 @@ h1{font-size:30px;line-height:1.1} h2{font-size:22px} h3{font-size:18px}
 /* sheets and toast */
 #sheet .scrim{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.45);opacity:0;transition:opacity var(--dur-1) var(--ease)}
 #sheet.open .scrim{opacity:1}
+#sheet.on-timer{color:var(--text);color-scheme:dark}
 .sheet{background:var(--surface);width:100%;max-width:560px;max-height:90vh;overflow:auto;border-radius:28px 28px 0 0;padding:16px 18px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
 .handle{width:40px;height:4px;border-radius:4px;background:var(--line);margin:0 auto 4px}
 .confirm-text{font-size:16px}
@@ -693,6 +694,15 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return list;
   };
 
+  // The opens a start/resume actually changed: the started book, plus any timer it switched from
+  // running to paused. Untouched paused opens are left out so a stale list never rewrites (revives)
+  // a timer another device already stopped.
+  Core.openWrites = function (prev, next, bookId) {
+    const wasRunning = {};
+    openList(prev).forEach(function (o) { if (o.running) wasRunning[o.bookId] = true; });
+    return openList(next).filter(function (o) { return o.bookId === bookId || (wasRunning[o.bookId] === true && !o.running); });
+  };
+
   Core.pause = function (opens, bookId, now) {
     const t = tsOr(now), list = openList(opens).map(copyOpen);
     list.forEach(function (o) {
@@ -757,7 +767,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.pagesPerHour = function (sessions, booksById, bookId) {
     const books = obj(booksById);
     const usable = (Array.isArray(sessions) ? sessions : []).map(Core.normalizeSession).map(function (s) {
-      if (s.needsReview || !(s.durationMs > 0) || !hasOwn(books, s.bookId)) return null;
+      if (s.needsReview || !(s.durationMs >= 60000) || !hasOwn(books, s.bookId)) return null;
       const pages = Core.equivPages(Core.normalizeBook(books[s.bookId]), s.fromPos, s.toPos);
       return pages > 0 ? { bookId: s.bookId, end: s.end, ms: s.durationMs, pages: pages } : null;
     }).filter(Boolean).sort(function (a, b) { return b.end - a.end; });
@@ -1775,6 +1785,7 @@ function showRoute(r) {
   stopTick();                                   // the 1 s timer tick never outlives its screen
   if (r.name === 'timer' && route.name !== 'timer') timerDetails = false;
   route = r;
+  const sh = $('#sheet'); if (sh) sh.classList.toggle('on-timer', r.name === 'timer' && !isWide());   // sheets over the timer stay dark
   if (r.name !== 'add') { stopScan(); clearTimeout(searchTimer); }   // camera and pending search never outlive Add
   hideSheet();
   updateNav();
@@ -1851,6 +1862,12 @@ function render() {
   const app = $('#app');
   if (!app) return;
   renderDirty = false; editGroup = null;
+  if (route.name === 'timer' && isWide()) {   // the full-screen timer is phone-only; wide screens use the book page
+    route = route.id ? { name: 'book', id: route.id } : { name: 'home' };
+    history.replaceState({ route: route }, '');
+    updateNav();
+  }
+  const sh = $('#sheet'); if (sh) sh.classList.toggle('on-timer', route.name === 'timer');   // sheets over the timer stay dark
   stopTick();
   if (route.name !== 'timer') wakeRelease();
   const fn = SCREENS[route.name];
@@ -2258,7 +2275,8 @@ async function startTimer(bookId, stay) {
   const patch = b.status === 'want' || b.status === 'paused' ? Core.startReading(b, now) : { lastReadAt: now };
   const cr = Core.currentRead(Object.assign({}, b, patch));
   try {
-    await saveOpens(Core.startOrResume(S.opens, b.id, cr ? cr.readId : '', now));
+    const prev = S.opens;
+    await saveOpens(Core.openWrites(prev, Core.startOrResume(prev, b.id, cr ? cr.readId : '', now), b.id));   // only what changed
     await Store.update('books', b.id, patch);
   } catch (err) { console.error(err); toast('Couldn\'t start the timer. Try again.'); return; }
   if (stay) return;
@@ -2277,8 +2295,10 @@ function liveTodayMs(now) {
   S.opens.forEach(function (o) { if (Core.dayKey(o.start, h) === today) ms += Core.elapsedMs(o, now); });
   return ms;
 }
+let lastForgotCheck = 0;
 function paintTick() {
   const now = Date.now();
+  if (now - lastForgotCheck >= 60000) { lastForgotCheck = now; checkForgotten(); }   // catch a timer left running past its limits
   document.querySelectorAll('#app [data-elapsed]').forEach(function (el) {
     const o = openFor(el.getAttribute('data-elapsed'));
     el.textContent = Core.fmtClock(o ? Core.elapsedMs(o, now) : 0);
@@ -2500,6 +2520,14 @@ function openManualSheet(b) {
     + '<div class="row2">' + posInput(b, 'from', TD.from, 'manual-save', 'td-from', 'From') + posInput(b, 'to', TD.to, 'manual-save', 'td-to', 'To') + '</div>'
     + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button><button type="button" class="btn" data-act="manual-save">Save</button></div>');
 }
+// With both Start and End filled the times decide the length, so the minutes box is cleared and disabled.
+function syncManualMins() {
+  const el = document.getElementById('td-mins');
+  if (!el || !TD || TD.kind !== 'manual') return;
+  const both = !!TD.start && !!TD.end;
+  if (both && (TD.mins || el.value)) { TD.mins = ''; el.value = ''; }
+  el.disabled = both;
+}
 // 'YYYY-MM-DD' + 'HH:MM' (+ days) -> local epoch ms, or null.
 function atLocal(key, time, plusDays) {
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || '')), t = /^(\d{1,2}):(\d{2})$/.exec(String(time || ''));
@@ -2542,7 +2570,7 @@ Object.assign(ACTIONS, {
     if (n === null) { toast('Type a number'); return; }
     const session = Core.closeSession(o, b, n, TD.endAt, { endAt: TD.endAt });
     const usual = Core.pagesPerHour(S.sessions, S.booksById, b.id);
-    if (b.pageCount > 0 && Core.paceLooksForgotten(session, b, usual)) {
+    if (Core.equivPages(b, session.fromPos, session.toPos) > 0 && Core.paceLooksForgotten(session, b, usual)) {
       const pages = Core.equivPages(b, session.fromPos, session.toPos);
       TD.kind = 'forgot'; TD.session = session; TD.pos = n;
       TD.mins = String(Math.max(1, Math.min(Math.round(session.durationMs / 60000), Math.round(pages / usual * 60))));
@@ -2636,6 +2664,7 @@ Object.assign(ACTIONS, {
     } else {
       const f = readPos(TD.from), t = readPos(TD.to);
       if (f === null || t === null) { toast('Type a number'); return; }
+      if (t < f) { toast('To can\'t be before From'); return; }
       fields.fromPos = f; fields.toPos = t;
     }
     const next = Core.editSession(s, S.booksById[s.bookId] || {}, fields);
@@ -2661,6 +2690,7 @@ Object.assign(ACTIONS, {
     if (end > now + 60000) { toast('That time hasn\'t happened yet'); return; }
     const f = readPos(TD.from), t = readPos(TD.to);
     if (f === null || t === null) { toast('Type a number'); return; }
+    if (t < f) { toast('To can\'t be before From'); return; }
     fields.fromPos = Core.clampPos(b, f); fields.toPos = t;
     let s = Core.manualSession(b, fields);
     while (sessById(s.id)) {   // never overwrite another session that started the same millisecond
@@ -2668,7 +2698,9 @@ Object.assign(ACTIONS, {
       s = Core.manualSession(b, fields);
     }
     TD = null; closeSheet();
-    return Store.set('sessions', s.id, s).then(function () { toast('Session added'); })
+    const moved = s.readId && s.toPos > b.currentPos ? Core.setPos(b, s.toPos, Math.max(b.lastReadAt || 0, s.end)) : null;   // a past session never moves the position back
+    return Store.set('sessions', s.id, s).then(function () { return moved ? Store.update('books', b.id, moved) : null; })
+      .then(function () { toast('Session added'); })
       .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
   }
 });
@@ -2970,7 +3002,12 @@ function setDraft(path, v) {
     return;
   }
   if (path === 'pos.v') { if (POS) POS.v = v; return; }
-  if (path.indexOf('td.') === 0) { const k = path.slice(3); if (TD && hasProp(TD, k) && typeof TD[k] === 'string') TD[k] = v; return; }
+  if (path.indexOf('td.') === 0) {
+    const k = path.slice(3);
+    if (TD && hasProp(TD, k) && typeof TD[k] === 'string') TD[k] = v;
+    if (TD && TD.kind === 'manual' && (k === 'start' || k === 'end')) syncManualMins();
+    return;
+  }
   if (path === 'goal.v') { if (GOAL) GOAL.v = v; return; }
   if (path === 'dnf.reason') { if (DNF) DNF.reason = v; return; }
   if (path === 'fin.review') { if (FIN) FIN.review = v; return; }

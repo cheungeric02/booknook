@@ -328,3 +328,24 @@ test('clockTimeIn picks the latest matching moment in [start, now]', () => {
   assert.equal(C.clockTimeIn('25:00', day, day + H), null);
   assert.equal(C.clockTimeIn('bad', day, day + H), null);
 });
+
+// --- Task 10 fix round 1 ---
+test('pagesPerHour ignores sessions shorter than 60 seconds', () => {
+  const books = { A: book };
+  const s = [sess('A', 200, 260, H, 2 * H), sess('A', 260, 300, 20 * 1000, 3 * H), sess('A', 300, 301, 59999, 4 * H)];
+  assert.equal(C.pagesPerHour(s, books, 'A'), 60);
+  assert.equal(C.pagesPerHour([sess('A', 200, 230, 60000, H)], books, 'A'), 1800);   // exactly a minute counts
+  assert.equal(C.pagesPerHour([sess('A', 200, 230, 30000, H)], books, 'A'), null);
+});
+test('openWrites: only the started book and the timer it paused', () => {
+  const prev = [
+    { bookId: 'A', readId: 'r', start: 1000, pauses: [], running: true },
+    { bookId: 'B', readId: 'r', start: 500, pauses: [{ from: 800, to: null }], running: false },
+    { bookId: 'C', readId: 'r', start: 400, pauses: [{ from: 600, to: null }], running: false }
+  ];
+  const next = C.startOrResume(prev, 'B', 'r', 2000);
+  assert.deepEqual(C.openWrites(prev, next, 'B').map(o => o.bookId).sort(), ['A', 'B']);
+  const next2 = C.startOrResume(prev, 'D', 'r', 2000);
+  assert.deepEqual(C.openWrites(prev, next2, 'D').map(o => o.bookId).sort(), ['A', 'D']);
+  assert.deepEqual(C.openWrites(null, C.startOrResume(null, 'A', 'r', 1), 'A').map(o => o.bookId), ['A']);
+});
