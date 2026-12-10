@@ -70,6 +70,20 @@ test('makeBackup splits into parts and joinBackup reassembles them in any order'
   assert.equal(one.parts.length, 1); assert.equal(C.joinBackup(one.head, [one.parts[0].doc]), one.json);
 });
 
+// T14 R10: a default-size part stays under Firestore's 1 MiB doc limit even at 3 UTF-8 bytes a char.
+test('default backup parts fit a Firestore doc', () => {
+  assert.equal(C.BACKUP_PART_SIZE, 300000);
+  assert.ok(C.BACKUP_PART_SIZE * 3 < 1048576 - 1024);
+  const text = 'é'.repeat(C.BACKUP_PART_SIZE) + '本'.repeat(C.BACKUP_PART_SIZE + 5);
+  const parts = C.splitBackup(text);
+  assert.equal(parts.length, 3);
+  parts.forEach((p) => {
+    assert.ok(p.length <= C.BACKUP_PART_SIZE);
+    assert.ok(Buffer.byteLength(p, 'utf8') < 1048576 - 1024);
+  });
+  assert.equal(parts.join(''), text);
+});
+
 test('joinBackup throws a clear error when a part is missing', () => {
   const b = C.makeBackup('2026-12-03', { books: [{ id: 'A', title: 'y'.repeat(400) }] }, 1, 100);
   const docs = b.parts.map((p) => p.doc).filter((d) => d.n !== 1);

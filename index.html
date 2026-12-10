@@ -427,6 +427,14 @@ select.input.set-sel{width:auto;min-width:120px;max-width:100%}
 .bk-where{font-size:12px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
 .restore-sum{font-size:16px;font-weight:600}
 .nudge .row-acts{margin-top:2px}
+/* sign-in gate (not in test mode) */
+.gate{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:var(--bg);padding:24px 24px calc(24px + env(safe-area-inset-bottom))}
+.gate-in{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center;max-width:340px}
+.gate-pip{display:flex;justify-content:center;margin-bottom:-16px}
+.gate-pip .pip{width:96px;height:auto}
+.gate-plank{width:180px}
+.gate-name{font-family:var(--serif);font-size:44px;font-weight:600;margin-top:8px}
+.gate-msg{color:var(--muted)}
 @media (min-width:700px){
   #app:has(.set-grid){max-width:1100px}
   .set-grid{column-count:2;column-gap:14px}
@@ -1413,12 +1421,12 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   //   backups/<id>              head: {date:'YYYY-MM-DD', createdAt, partCount, counts:{books, sessions, notes}}
   //   backupParts/<id>_<n>      part: {backupId:<id>, n, part}   n = 0 .. partCount-1; the parts joined in
   //                             order are one Core.exportJSON(...) text (note photos included), each at most
-  //                             800,000 chars. Parts are only ever read or deleted by id (Core.backupPartIds).
+  //                             300,000 chars (at most 3 UTF-8 bytes a char: under Firestore's 1 MiB doc limit). Parts are only ever read or deleted by id (Core.backupPartIds).
   // <id> is the day key ('2026-12-10') or a pre-restore snapshot ('2026-12-10-pre-restore-143205', '-2' added
   // if that id is taken). Ids never contain '_'. The head is written after its parts, so a head means the
   // parts are there; an existing head is never rewritten. Pre-restore snapshots count toward the 30 kept
   // (they sort inside their day), so the store never grows past 30 heads however many times she restores.
-  Core.BACKUP_PART_SIZE = 800000;
+  Core.BACKUP_PART_SIZE = 300000;
   Core.isBackupHead = function (id) { return typeof id === 'string' && id !== '' && id.indexOf('_') < 0; };
   Core.splitBackup = function (text, size) {
     const t = str(text), n = Number.isInteger(size) && size > 0 ? size : Core.BACKUP_PART_SIZE, out = [];
@@ -1870,25 +1878,44 @@ const ART = (function () {
 </script>
 
 <script id="store">
-// Store interface (LocalStore now, FireStore in Task 14):
-//   init() -> {uid,name}|null · signIn() · signOut()
+// Store interface (LocalStore in TEST_MODE, FireStore otherwise):
+//   init() -> {uid,name}|null · signIn() -> {uid,name}|null (null: a redirect sign-in is under way) · signOut()
+//   onAuth(cb)   later sign-in/sign-out changes after init (cb({uid,name}|null)); LocalStore: never fires
+//   onDenied(cb) a listener was refused (permission-denied); LocalStore: never fires
 //   watch(col, cb) -> unsubscribe   (cb(docs[]) once right away, then after every change; docs normalized)
-//   get(col, id) -> doc|null   (one-shot read of one doc by id; T14: a single getDoc from the server, not a
-//                               collection listing. Used for backup parts, which are never listed.)
+//   get(col, id) -> doc|null   (one-shot read of one doc by id; FireStore: a single getDoc from the server,
+//                               falling back to the cache offline. Used for backup parts, which are never listed.)
 //   set(col, id, doc) · update(col, id, patch) · remove(col, id)
 //   watchSettings(cb) -> unsubscribe · updateSettings(patch)
 // Collections: books, sessions, openSessions, notes, backups (backup heads), backupParts (backup parts,
 //   read and deleted by id only; shapes in Core "dated backups").
+// update(): shallow merge of the patch's top-level fields + updatedAt; a missing doc is a no-op.
+// updateSettings(): each top-level field of the patch replaces that setting as a whole.
+const STORE_COLS = ['books', 'sessions', 'openSessions', 'notes', 'backups', 'backupParts'];
+function storeIsObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+function storeCheckCol(col) { if (STORE_COLS.indexOf(col) < 0) throw new Error('Unknown collection: ' + col); }
+function storeCheckId(id) { if (typeof id !== 'string' || !id) throw new Error('A document id must be a non-empty string'); }
+// One normalized doc; the doc id is its identity (books/sessions/notes: id, openSessions: bookId). Both stores.
+function storeNormDoc(col, id, raw) {
+  if (!storeIsObj(raw)) return null;
+  if (col === 'backups' || col === 'backupParts') {
+    const b = Object.assign({}, raw, { id: id });
+    return typeof b.id === 'string' && b.id ? b : null;
+  }
+  if (col === 'openSessions') return Object.assign(Core.normalizeOpenSession(raw), { bookId: id });
+  const n = col === 'books' ? Core.normalizeBook(raw) : col === 'sessions' ? Core.normalizeSession(raw) : Core.normalizeNote(raw);
+  n.id = id;
+  return n;
+}
+
 const LocalStore = (function () {
   const PREFIX = 'booknook-test:';
-  const COLS = ['books', 'sessions', 'openSessions', 'notes', 'backups', 'backupParts'];
+  const COLS = STORE_COLS;
   const USER = { uid: 'test', name: 'Test reader' };
   const listeners = {};            // col | 'settings' -> Set of callbacks
   let user = null;
 
-  function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
-  function checkCol(col) { if (COLS.indexOf(col) < 0) throw new Error('Unknown collection: ' + col); }
-  function checkId(id) { if (typeof id !== 'string' || !id) throw new Error('A document id must be a non-empty string'); }
+  const isObj = storeIsObj, checkCol = storeCheckCol, checkId = storeCheckId, normDoc = storeNormDoc;
 
   function readKey(key) {
     try { const v = JSON.parse(localStorage.getItem(PREFIX + key) || '{}'); return isObj(v) ? v : {}; }
@@ -1896,18 +1923,6 @@ const LocalStore = (function () {
   }
   function writeKey(key, value) { localStorage.setItem(PREFIX + key, JSON.stringify(value)); }
 
-  // One normalized doc; the map key is the doc's identity (books/sessions/notes: id, openSessions: bookId).
-  function normDoc(col, id, raw) {
-    if (!isObj(raw)) return null;
-    if (col === 'backups' || col === 'backupParts') {
-      const b = Object.assign({}, raw, { id: id });
-      return typeof b.id === 'string' && b.id ? b : null;
-    }
-    if (col === 'openSessions') return Object.assign(Core.normalizeOpenSession(raw), { bookId: id });
-    const n = col === 'books' ? Core.normalizeBook(raw) : col === 'sessions' ? Core.normalizeSession(raw) : Core.normalizeNote(raw);
-    n.id = id;
-    return n;
-  }
   function docs(col) {
     const map = readKey(col), out = [];
     Object.keys(map).forEach(function (id) { const d = id && normDoc(col, id, map[id]); if (d) out.push(d); });
@@ -1944,6 +1959,8 @@ const LocalStore = (function () {
     init: function () { user = USER; return Promise.resolve(user); },
     signIn: function () { user = USER; return Promise.resolve(user); },
     signOut: function () { user = null; return Promise.resolve(); },
+    onAuth: function () {},
+    onDenied: function () {},
     watch: function (col, cb) { checkCol(col); return subscribe(col, cb); },
     get: function (col, id) {
       return Promise.resolve().then(function () {
@@ -1992,8 +2009,144 @@ const LocalStore = (function () {
   };
 })();
 
-// Task 14 swaps this for FireStore when a Firebase config is present and TEST_MODE is off.
-let Store = LocalStore;
+// Firestore under users/{uid}/<col>/{id}, settings at users/{uid}/meta/settings, with the offline cache.
+// The Firebase SDK is fetched (dynamic import) only on init(), and init() only runs when TEST_MODE is off.
+// Writes resolve as soon as they are issued: the local cache has them at once (watchers see them), and
+// Firestore's own promise only settles on the server's answer, which never comes while offline. A write
+// the server later refuses is logged and toasted. Only checks made before issuing a write can reject.
+const FireStore = (function () {
+  const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
+  let fb = null;                   // {auth, db, A: auth module, F: firestore module}
+  let user = null;                 // Firebase user
+  let initRun = null, authCb = null, deniedCb = null;
+
+  function pub(u) { return u ? { uid: u.uid, name: u.displayName || '' } : null; }
+  function load() {
+    if (!BN_FB_CONFIG || TEST_MODE) return Promise.reject(new Error('FireStore needs a Firebase config outside test mode'));
+    return Promise.all([import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js'), import(SDK + 'firebase-firestore.js')]).then(function (m) {
+      const app = m[0].initializeApp(BN_FB_CONFIG), F = m[2];
+      const db = F.initializeFirestore(app, {
+        localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }),
+        ignoreUndefinedProperties: true
+      });
+      fb = { auth: m[1].getAuth(app), db: db, A: m[1], F: F };
+    });
+  }
+  function uidNow() { if (!fb || !user) throw new Error('Not signed in'); return user.uid; }
+  function docRef(col, id) { return fb.F.doc(fb.db, 'users', uidNow(), col, id); }
+  function settingsRef() { return fb.F.doc(fb.db, 'users', uidNow(), 'meta', 'settings'); }
+  function issue(p, missingOk) {
+    p.catch(function (err) {
+      if (missingOk && err && err.code === 'not-found') return;   // update of a missing doc: a no-op, as in LocalStore
+      console.error('Store write failed', err);
+      toast('Could not save — try again');
+    });
+  }
+  function listenFailed(what, err) {
+    console.error('Store listener failed: ' + what, err);
+    if (err && err.code === 'permission-denied') { if (deniedCb) deniedCb(err); }
+    else toast('Could not open your library');
+  }
+  function deliver(cb, value) { try { cb(value); } catch (e) { console.error('Store listener failed', e); } }
+
+  function init() {
+    if (!initRun) {
+      initRun = load().then(function () {
+        return fb.A.getRedirectResult(fb.auth).catch(function (err) { console.error('Sign-in redirect failed', err); });
+      }).then(function () {
+        return new Promise(function (resolve) {
+          let first = true;
+          fb.A.onAuthStateChanged(fb.auth, function (u) {
+            const was = user ? user.uid : null;
+            user = u || null;
+            if (first) { first = false; resolve(pub(user)); return; }
+            if ((user ? user.uid : null) !== was && authCb) authCb(pub(user));
+          });
+        });
+      });
+      initRun.catch(function () { initRun = null; });   // a failed SDK load is tried again next time
+    }
+    return initRun;
+  }
+  function standalone() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+  }
+
+  return {
+    init: init,
+    signIn: function () {
+      return init().then(function () {
+        const A = fb.A, provider = new A.GoogleAuthProvider();
+        const redirect = function () { return A.signInWithRedirect(fb.auth, provider).then(function () { return null; }); };
+        if (standalone()) return redirect();   // installed app: popups are unreliable
+        return A.signInWithPopup(fb.auth, provider).then(function (cred) { user = cred.user; return pub(user); }, function (err) {
+          const code = err && err.code;
+          if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-environment') return redirect();
+          throw err;
+        });
+      });
+    },
+    signOut: function () {
+      if (!fb) { user = null; return Promise.resolve(); }
+      return fb.A.signOut(fb.auth).then(function () { user = null; });   // cloud data and the local cache stay
+    },
+    onAuth: function (cb) { authCb = cb; },
+    onDenied: function (cb) { deniedCb = cb; },
+    watch: function (col, cb) {
+      storeCheckCol(col);
+      return fb.F.onSnapshot(fb.F.collection(fb.db, 'users', uidNow(), col), function (snap) {
+        const out = [];
+        snap.forEach(function (d) { const n = storeNormDoc(col, d.id, d.data()); if (n) out.push(n); });
+        deliver(cb, out);
+      }, function (err) { listenFailed(col, err); });
+    },
+    get: function (col, id) {
+      return Promise.resolve().then(function () {
+        storeCheckCol(col); storeCheckId(id);
+        return fb.F.getDoc(docRef(col, id));
+      }).then(function (snap) { return snap.exists() ? storeNormDoc(col, snap.id, snap.data()) : null; });
+    },
+    set: function (col, id, doc) {
+      return Promise.resolve().then(function () {
+        storeCheckCol(col); storeCheckId(id);
+        const d = storeNormDoc(col, id, doc);
+        if (!d) throw new Error('A document must be an object');
+        issue(fb.F.setDoc(docRef(col, id), d));
+      });
+    },
+    update: function (col, id, patch) {
+      return Promise.resolve().then(function () {
+        storeCheckCol(col); storeCheckId(id);
+        // Top-level fields only, like LocalStore's Object.assign: a nested map in the patch replaces that field.
+        issue(fb.F.updateDoc(docRef(col, id), Object.assign({}, storeIsObj(patch) ? patch : {}, { updatedAt: Date.now() })), true);
+      });
+    },
+    remove: function (col, id) {
+      return Promise.resolve().then(function () {
+        storeCheckCol(col); storeCheckId(id);
+        issue(fb.F.deleteDoc(docRef(col, id)));
+      });
+    },
+    watchSettings: function (cb) {
+      return fb.F.onSnapshot(settingsRef(), function (snap) {
+        deliver(cb, Core.normalizeSettings(snap.exists() ? snap.data() : {}));   // also when the doc doesn't exist yet
+      }, function (err) { listenFailed('settings', err); });
+    },
+    updateSettings: function (patch) {
+      return Promise.resolve().then(function () {
+        const p = {};
+        Object.keys(storeIsObj(patch) ? patch : {}).forEach(function (k) { if (patch[k] !== undefined) p[k] = patch[k]; });
+        const keys = Object.keys(p);
+        if (!keys.length) return;
+        // mergeFields, not merge:true: each listed setting is replaced whole (a year removed from
+        // yearlyGoals stays removed), the rest of the doc is kept, and the doc is created if missing.
+        issue(fb.F.setDoc(settingsRef(), p, { mergeFields: keys }));
+      });
+    }
+  };
+})();
+
+let Store = TEST_MODE ? LocalStore : FireStore;
 
 // TEST_MODE only: fill the library with the prototype's sample books (skips titles already present).
 // Concurrent calls share one run, so a double tap cannot add duplicates.
@@ -2040,6 +2193,9 @@ async function seedDemoRun() {
 <script id="ui">
 // ---- app state: rebuilt from the store watchers. Never hold a reference into S across an await. ----
 const S = { user: null, books: [], sessions: [], opens: [], notes: [], settings: Core.normalizeSettings({}), booksById: {} };
+// Sign-in gate (never in TEST_MODE): 'loading' until the first auth answer, 'signin' signed out,
+// 'denied' when this Google account may not open the library, null once the library is open.
+const GATE = { mode: TEST_MODE ? null : 'loading' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
@@ -2169,10 +2325,15 @@ function applyTheme() {
   const t = p !== 'system' ? p : (themeMQ && themeMQ.matches ? 'light' : 'dark');
   document.documentElement.setAttribute('data-theme', t);
 }
-function setTheme(pref) {
+// Keep the preference on this device and show it (no store write).
+function useThemePref(pref) {
   const p = pref === 'light' || pref === 'dark' ? pref : 'system';
   try { if (p === 'system') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, p); } catch (e) {}
   applyTheme();
+  return p;
+}
+function setTheme(pref) {
+  const p = useThemePref(pref);
   render();
   Store.updateSettings({ theme: p }).catch(function (e) { console.error(e); });
 }
@@ -2239,7 +2400,7 @@ function buildNav() {
 }
 function updateNav() {
   const nav = $('#nav');
-  nav.hidden = route.name === 'timer';
+  nav.hidden = route.name === 'timer' || !!GATE.mode;
   nav.querySelectorAll('button[data-nav]').forEach(function (b) {
     const on = b.getAttribute('data-nav') === route.name;
     b.classList.toggle('on', on);
@@ -2264,6 +2425,11 @@ function render() {
   const app = $('#app');
   if (!app) return;
   renderDirty = false; editGroup = null;
+  if (GATE.mode) {   // signed out (or refused): the sign-in gate is the whole app
+    stopTick(); wakeRelease(); updateNav();
+    app.innerHTML = gateHtml();
+    return;
+  }
   if (route.name === 'timer' && isWide()) {   // the full-screen timer is phone-only; wide screens use the book page
     route = route.id ? { name: 'book', id: route.id } : { name: 'home' };
     history.replaceState({ route: route }, '');
@@ -5013,6 +5179,7 @@ async function restoreFromFile(f) {
 const SEEN_KEY = 'booknook:lastSeenVer';
 let wnTries = 0;
 function maybeWhatsNew() {
+  if (GATE.mode || !allLoaded) return;   // signed out meanwhile
   let seen;
   try { seen = localStorage.getItem(SEEN_KEY); } catch (e) { return; }
   if (seen === APP_DISPLAY) return;
@@ -5074,15 +5241,31 @@ Object.assign(ACTIONS, {
       state = Core.importJSON(text);
     } catch (err) {
       console.error(err);
-      toast(/^This backup/.test(err.message) ? err.message : 'This backup couldn\'t be read. Try another one.');
+      if (src !== 'device' && navigator.onLine === false) toast('Connect to the internet to restore this copy');   // parts not in the offline cache
+      else toast(/^This backup/.test(err.message) ? err.message : 'This backup couldn\'t be read. Try another one.');
       return;
     }
     await runRestore(state, Core.backupSummary(Core.backupCounts(state), id));
   },
   'set-signout': async function () {
-    if (!(await confirmSheet('Sign out of Book Nook on this device?', 'Sign out'))) return;
-    await Store.signOut();
-    location.reload();   // drops every watcher; the app starts again signed out
+    if (!(await confirmSheet('Sign out of Book Nook? Your library stays saved online.', 'Sign out'))) return;
+    leaveLibrary('signin');   // watchers off and data cleared before the sign-out, so nothing is refused mid-way
+    try { await Store.signOut(); } catch (err) { console.error('Sign-out failed', err); }
+  },
+  'gate-signin': async function () {
+    try {
+      const u = await Store.signIn();
+      if (u) onUser(u);   // null: a redirect sign-in is under way and the page is leaving
+    } catch (err) {
+      const code = err && err.code;
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
+      console.error('Sign-in failed', err);
+      toast('Couldn\'t sign in. Try again.');
+    }
+  },
+  'gate-switch': async function () {
+    try { await Store.signOut(); } catch (err) { console.error('Sign-out failed', err); }
+    leaveLibrary('signin');
   },
   'wn-close': function () { closeSheet(); },
   'nudge-download': function () { return downloadEverything(); },
@@ -5108,7 +5291,15 @@ function allReady(k) {
 document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') maybeSnapshot(); });
 
 // ---- watchers -> S ----
+// Unsubscribe functions of the running watchers, so a sign-out (and a later sign-in) never doubles them.
+let watchOffs = [];
+function stopWatchers() {
+  watchOffs.forEach(function (off) { try { off(); } catch (e) { console.error(e); } });
+  watchOffs = [];
+  dataReady = false; allLoaded = false; allLoadedSet.clear();
+}
 function startWatchers() {
+  stopWatchers();
   // The forgotten-timer check (R5) runs once books, sessions, open timers and settings have all loaded.
   const loaded = new Set();
   const ready = function (k) {
@@ -5116,15 +5307,75 @@ function startWatchers() {
     loaded.add(k);
     if (loaded.size === 4) { dataReady = true; setTimeout(checkForgotten, 0); }
   };
-  Store.watch('books', function (list) {
-    const byId = {};
-    list.forEach(function (b) { byId[b.id] = b; });
-    S.books = list; S.booksById = byId; scheduleRender(); ready('books'); allReady('books');
-  });
-  Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); allReady('sessions'); });
-  Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); allReady('opens'); });
-  Store.watch('notes', function (list) { S.notes = list; scheduleRender(); allReady('notes'); });
-  Store.watchSettings(function (s) { S.settings = s; scheduleRender(); ready('settings'); allReady('settings'); });
+  try {
+    watchOffs.push(Store.watch('books', function (list) {
+      const byId = {};
+      list.forEach(function (b) { byId[b.id] = b; });
+      S.books = list; S.booksById = byId; scheduleRender(); ready('books'); allReady('books');
+    }));
+    watchOffs.push(Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); allReady('sessions'); }));
+    watchOffs.push(Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); allReady('opens'); }));
+    watchOffs.push(Store.watch('notes', function (list) { S.notes = list; scheduleRender(); allReady('notes'); }));
+    watchOffs.push(Store.watchSettings(function (s) {
+      S.settings = s;
+      if (s.theme !== themePref()) useThemePref(s.theme);   // the saved theme wins; nothing is written back
+      scheduleRender(); ready('settings'); allReady('settings');
+    }));
+  } catch (err) { console.error('Store watch failed', err); toast('Could not open your library'); }
+}
+
+// ---- sign-in gate ----
+function gateHtml() {
+  const m = GATE.mode;
+  return '<section class="gate" aria-labelledby="gate-title"><div class="gate-in">'
+    + '<div class="gate-pip">' + ART.pipRead + '</div><div class="plank gate-plank"></div>'
+    + '<h1 id="gate-title" class="gate-name">Book Nook</h1>'
+    + (m === 'denied'
+      ? '<p class="gate-msg">This Google account can\'t open this library.</p>'
+        + '<button type="button" class="btn" data-act="gate-switch"' + busyAttr('gate-switch') + '>Use another account</button>'
+      : m === 'signin'
+        ? '<button type="button" class="btn" data-act="gate-signin"' + busyAttr('gate-signin') + '>Sign in with Google</button>'
+        : '')   // 'loading': name and Pip only, until the first auth answer
+    + '</div></section>';
+}
+// The library is open for `u` ({uid,name}) or nobody (null). Safe to call again with the same answer.
+function onUser(u) {
+  if (u) {
+    if (S.user && S.user.uid === u.uid && !GATE.mode) return;
+    if (S.user) leaveLibrary(null);   // a different account
+    S.user = u; GATE.mode = null;
+    updateNav();
+    startWatchers();
+    render();
+    return;
+  }
+  if (TEST_MODE) return;
+  if (!S.user && GATE.mode === 'signin') return;
+  leaveLibrary('signin');
+}
+// Close the library: watchers off, data and drafts dropped, back to Home, then the gate (or none).
+// Nothing in the cloud or in IndexedDB is deleted.
+function leaveLibrary(mode) {
+  stopWatchers();
+  hideSheet(); sheetEntry = false;
+  stopScan(); stopTick(); wakeRelease();
+  S.user = null; S.books = []; S.sessions = []; S.opens = []; S.notes = []; S.booksById = {};
+  S.settings = Core.normalizeSettings({});
+  RESTORE = { cloud: [], device: [] };
+  keptGoing.clear(); lastForgotCheck = 0; snapFailedDay = '';
+  NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null;
+  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = '';
+  resetSettingsDrafts();
+  route = { name: 'home' };
+  afterHistory(function () { history.replaceState({ route: { name: 'home' } }, ''); });   // after a closing sheet's own Back
+  GATE.mode = mode;
+  updateNav();
+  render();
+}
+// A listener was refused: this account may not open the library (rules allow one address).
+function onStoreDenied() {
+  if (GATE.mode === 'denied') return;
+  leaveLibrary('denied');
 }
 </script>
 
@@ -5132,12 +5383,14 @@ function startWatchers() {
 (function () {
   history.replaceState({ route: { name: 'home' } }, '');
   buildNav();
-  render();
-  Store.init().then(function (user) {
-    S.user = user;
-    startWatchers();
-    scheduleRender();
-  }).catch(function (e) { console.error('Store init failed', e); toast('Could not open your library'); });
+  render();   // TEST_MODE: Home; otherwise the gate until the first auth answer
+  Store.onAuth(onUser);
+  Store.onDenied(onStoreDenied);
+  Store.init().then(onUser).catch(function (e) {
+    console.error('Store init failed', e);
+    toast('Could not open your library');
+    if (!TEST_MODE && GATE.mode === 'loading') { GATE.mode = 'signin'; render(); }   // Sign in tries the load again
+  });
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('SW registration failed', e); });
   }
