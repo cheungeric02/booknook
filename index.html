@@ -200,6 +200,84 @@ a.btn{text-decoration:none}
 .stars.big .stars-fg{top:4px}
 .rate-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .banner{border:1px solid var(--brass);color:var(--brass);border-radius:12px;padding:10px 14px;font-family:var(--serif);font-size:20px;font-weight:700;text-align:center}
+
+/* home: one column (hero, tiles, shelves, highlights, today, picker) <700px; shelves left + side panel wider */
+.home-grid{display:flex;flex-direction:column}
+.home-main,.home-side{display:contents}
+.home-grid [data-o=hero]{order:1} .home-grid [data-o=tiles]{order:2} .home-grid [data-o=shelf]{order:3}
+.home-grid [data-o=hl]{order:4} .home-grid [data-o=today]{order:5} .home-grid [data-o=picker]{order:6}
+.home-grid .week{display:none}
+@media (min-width:700px){
+  #app:has(.home-grid){max-width:1100px}
+  .home-grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;align-items:start}
+  .home-main,.home-side{display:flex;flex-direction:column;min-width:0}
+  .home-grid .week{display:flex}
+}
+.hero{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;padding:18px;border-radius:28px;background:linear-gradient(135deg,var(--green-soft),var(--surface))}
+.hero .cover.l{width:120px;font-size:17px}
+@media (max-width:420px){ .hero .cover.l{width:100px;font-size:15px} }
+.hero-cover{align-self:start;border-radius:4px 8px 8px 4px}
+.hero-body{display:flex;flex-direction:column;gap:8px;min-width:0}
+.hero-body h2{font-size:26px;line-height:1.05}
+.hero-title{font:inherit;text-align:left;overflow-wrap:anywhere}
+.hero-line{font-size:14px}
+.hero-go{grid-column:1/-1}
+.hero-empty{align-items:center}
+.hero-pip .pip{width:84px;height:116px}
+.hero-acts{display:flex;flex-wrap:wrap;gap:10px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:96px;padding:12px 6px;border-radius:18px;background:var(--surface);border:1px solid var(--line);text-align:center;color:var(--text);min-width:0}
+.tile b{font-family:var(--serif);font-size:24px;line-height:1.1;font-weight:700;white-space:nowrap}
+.tile b.set{font-size:18px;white-space:normal}
+.tile .of{font-size:15px;color:var(--muted)}
+.tile .sub{font-size:12px}
+.tile.brass{border-color:var(--brass)}
+.tile.brass b{color:var(--brass)}
+.tile .flame{filter:grayscale(1);opacity:.45;transition:opacity var(--dur-2) var(--ease),filter var(--dur-2) var(--ease)}
+.tile.lit .flame{filter:none;opacity:1}
+.ring{display:block}
+.week .wds{display:flex;justify-content:space-between}
+.wd{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--muted)}
+.wd i{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:11px;background:var(--surface2);border:1px solid var(--line);color:var(--green-ink)}
+.wd i.r{background:var(--green);border-color:var(--green)}
+.wd i.f{background:transparent;color:var(--muted)}
+.wd i.u{background:transparent;border-style:dashed}
+.wd i.t{outline:2px solid var(--brass);outline-offset:1px}
+.shelf{position:relative;margin:6px 0 24px}
+.shelf-h{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin-bottom:2px}
+.shelf-h h3{font-size:20px;min-width:0}
+.shelf-h h3 .sub{font-family:var(--sans);font-size:12px;font-weight:400}
+.shelf.also .shelf-h{padding-right:56px}
+.see{flex:none;min-height:40px;padding:8px 14px;border-radius:999px;background:var(--green-soft);color:var(--text);font-size:13px;font-weight:600}
+.ivy{position:absolute;right:0;top:-12px;width:56px;height:56px;pointer-events:none;opacity:.95;z-index:0}
+.books{position:relative;z-index:1;display:flex;gap:14px;align-items:flex-end;padding:10px 10px 0;min-height:150px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+.books::-webkit-scrollbar{display:none}
+.plank{height:16px;border-radius:3px;background:linear-gradient(180deg,var(--wood1),var(--wood2));box-shadow:0 8px 12px rgba(0,0,0,.35)}
+.sh-item{position:relative;flex:none;display:flex;flex-direction:column;align-items:center;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.sh-item.r .cover{width:88px} .sh-item.n .cover{width:80px} .sh-item.w .cover{width:72px}
+.sh-item .cover img{pointer-events:none;-webkit-user-drag:none}
+.sh-cover{display:block;border-radius:4px 8px 8px 4px}
+.sh-tag{max-width:100%;margin:4px 0 6px;font-size:11px;color:var(--muted);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sh-hint{flex:0 1 200px;align-self:center;padding:0 4px}
+.sh-item .play{position:absolute;right:-8px;bottom:22px;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--green);color:var(--green-ink);box-shadow:0 3px 8px rgba(0,0,0,.4)}
+.open-badge{position:absolute;left:-4px;top:6px;z-index:2;padding:2px 7px;border-radius:999px;background:var(--text);color:var(--bg);font-size:11px;font-weight:600;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.35);pointer-events:none}
+.pin{position:absolute;top:-6px;right:-8px;z-index:2;width:28px;height:28px;border:2px solid var(--bg);border-radius:50%;display:grid;place-items:center;background:var(--surface2);color:var(--text)}
+.pin:after{content:"";position:absolute;inset:-8px}
+.pin.on{background:var(--green);color:var(--green-ink)}
+.pot{display:flex;align-items:flex-end;flex:none;margin-left:auto}
+.pip{display:block;flex:none;margin-bottom:-2px}
+.sh-item.dragging{z-index:5}
+.sh-item.dragging .cover{transform:scale(1.06);box-shadow:0 14px 26px rgba(0,0,0,.5)}
+.today{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:0 0 14px}
+.picker-btn{width:100%;margin-bottom:14px}
+.highlights .hl{display:flex;flex-direction:column;gap:4px;padding-top:10px;border-top:1px solid var(--line)}
+.highlights h3+.hl{padding-top:0;border-top:0}
+.hl p{white-space:pre-line;overflow-wrap:anywhere}
+.hl.q p{font-family:var(--serif);font-size:18px;font-style:italic;border-left:3px solid var(--brass);padding-left:10px}
+.hl-book{align-self:flex-start;min-height:32px;text-align:left}
+.nxt-res{display:flex;gap:14px;align-items:center}
+.nxt-res .meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.nxt-res .t{font-family:var(--serif);font-size:20px;line-height:1.15}
 </style>
 </head>
 <body>
@@ -1184,11 +1262,129 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return { goodreads: 'https://www.goodreads.com/search?q=' + q, amazon: 'https://www.amazon.ca/s?k=' + q };
   };
 
+  // ---- Home ----
+  function idCmp(a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; }
+  // Most recently read first (then most recently changed).
+  function byRecent(a, b) { return (b.lastReadAt - a.lastReadAt) || (b.updatedAt - a.updatedAt) || idCmp(a, b); }
+  // The want-to-read queue: pinned first, then `order` ascending. order 0 = never placed:
+  // after the placed ones, oldest added first.
+  Core.upNext = function (books) {
+    return (Array.isArray(books) ? books : []).map(Core.normalizeBook).filter(function (b) {
+      return b.status === 'want';
+    }).sort(function (a, b) {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      const ao = a.order > 0 ? a.order : Infinity, bo = b.order > 0 ? b.order : Infinity;
+      if (ao !== bo) return ao < bo ? -1 : 1;
+      if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+      const at = a.title.toLowerCase(), bt = b.title.toLowerCase();
+      return at < bt ? -1 : at > bt ? 1 : idCmp(a, b);
+    });
+  };
+  // The book for the Home hero card. A pinned `reading` book wins, else the most recently
+  // read `reading` book; with nothing being read, the first pinned Up next book.
+  Core.heroBook = function (books) {
+    const list = (Array.isArray(books) ? books : []).map(Core.normalizeBook);
+    const reading = list.filter(function (b) { return b.status === 'reading'; }).sort(byRecent);
+    const pinned = reading.filter(function (b) { return b.pinned; });
+    if (pinned.length) return { book: pinned[0], mode: 'reading' };
+    if (reading.length) return { book: reading[0], mode: 'reading' };
+    const next = Core.upNext(list).filter(function (b) { return b.pinned; });
+    if (next.length) return { book: next[0], mode: 'upnext' };
+    return { book: null, mode: 'empty' };
+  };
+  // New `order` values after moving the book at index `from` to index `to` of `list` (one
+  // shelf in its shown order). Returns {id: order} for the books whose order changes: the
+  // moved book alone when its new neighbours leave a gap, otherwise the shelf renumbered 1..n.
+  Core.reorder = function (list, from, to) {
+    const a = (Array.isArray(list) ? list : []).map(function (b) { const o = obj(b); return { id: str(o.id), order: num(o.order) }; });
+    if (!Number.isInteger(from) || from < 0 || from >= a.length || !Number.isInteger(to)) return {};
+    const t = Math.max(0, Math.min(a.length - 1, to));
+    if (t === from) return {};
+    const m = a.splice(from, 1)[0];
+    a.splice(t, 0, m);
+    const prev = a[t - 1], next = a[t + 1];
+    let v = null;
+    if (prev && next) { if (prev.order > 0 && next.order > prev.order) v = (prev.order + next.order) / 2; }
+    else if (next) { if (next.order > 0) v = next.order / 2; }
+    else if (prev && prev.order > 0) v = prev.order + 1;
+    const out = {};
+    if (v !== null && v > 0 && isFinite(v) && (!prev || v > prev.order) && (!next || v < next.order)) {
+      out[m.id] = v;
+      return out;
+    }
+    a.forEach(function (b, i) { if (b.order !== i + 1) out[b.id] = i + 1; });
+    return out;
+  };
+
   globalThis.Core = Core;
 })();
 </script>
 
 <script id="art">
+// Pip, the shelf figurine (original art from prototype/icons-and-mascot-PROTOTYPE.html), plus
+// shelf decorations. Every read of an ART.pip* property returns a fresh SVG string whose
+// gradient/filter ids carry a unique suffix, so any number can sit on one page.
+const ART = (function () {
+  let n = 0;
+  const shade = (s) => `<defs><radialGradient id="pBody${s}" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#e7eabf"/><stop offset=".6" stop-color="#d0d9a0"/><stop offset="1" stop-color="#95ca72"/></radialGradient>`
+    + `<radialGradient id="pLeaf${s}" cx=".3" cy=".3" r=".9"><stop offset="0" stop-color="#95ca72"/><stop offset="1" stop-color="#558343"/></radialGradient>`
+    + `<filter id="pSoft${s}"><feGaussianBlur stdDeviation="1.6"/></filter></defs>`;
+  const blob = (s, cx, cy, rx, ry, rot) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="url(#pBody${s})" transform="rotate(${rot || 0} ${cx} ${cy})"/>`;
+  const shadow = (s, cx, cy, rx) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="2.6" fill="#000" opacity=".35" filter="url(#pSoft${s})"/>`;
+  // Head centred at (0,0) with the tiny sprout on top; eyes: open | closed | happy.
+  const head = (s, eyes) => {
+    const e = eyes === 'closed' ? '<path d="M-8.5 4q2.5 2 5 0M3.5 4q2.5 2 5 0" stroke="#296328" stroke-width="1.3" fill="none" stroke-linecap="round"/>'
+      : eyes === 'happy' ? '<path d="M-8.5 5q2.5-3 5 0M3.5 5q2.5-3 5 0" stroke="#296328" stroke-width="1.3" fill="none" stroke-linecap="round"/>'
+      : '<ellipse cx="-6" cy="3.5" rx="1.5" ry="1.9" fill="#296328"/><ellipse cx="6" cy="3.5" rx="1.5" ry="1.9" fill="#296328"/><circle cx="-5.5" cy="2.8" r=".45" fill="#fff"/><circle cx="6.5" cy="2.8" r=".45" fill="#fff"/>';
+    return `<path d="M0-11.5c0-2 .8-3.2 2-3.8" stroke="#558343" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M1.8-15c1.6-1.6 4.2-1.6 5.2-.5-1.6 1.6-3.7 1.6-5.2.5z" fill="url(#pLeaf${s})"/>`
+      + `<ellipse cx="0" cy="2" rx="15" ry="14" fill="url(#pBody${s})"/><ellipse cx="-6" cy="-6" rx="5" ry="2.2" fill="#fff" opacity=".3" transform="rotate(-20 -6 -6)"/>`
+      + e + '<ellipse cx="-10" cy="8" rx="3" ry="1.6" fill="#95ca72" opacity=".55"/><ellipse cx="10" cy="8" rx="3" ry="1.6" fill="#95ca72" opacity=".55"/>'
+      + (eyes === 'closed' ? '' : '<path d="M-1.5 9q1.5 1.2 3 0" stroke="#296328" stroke-width="1" fill="none" stroke-linecap="round"/>');
+  };
+  const book = (x, y, w, h, c, rot) => `<g transform="rotate(${rot || 0} ${x + w / 2} ${y + h / 2})"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5" fill="${c}"/><rect x="${x + 2}" y="${y + 1.2}" width="${w - 2}" height="${h - 2.4}" fill="#f4ead3" opacity=".9"/><rect x="${x}" y="${y}" width="3" height="${h}" rx="1" fill="${c}"/></g>`;
+  const svg = (w, h, vb, label, body) => `<svg class="pip" width="${w}" height="${h}" viewBox="${vb}" role="img" aria-label="${label}">${body}</svg>`;
+
+  const POSES = {
+    pipRead: (s) => svg(42, 58, '-25 52 50 70', 'Pip reading', shade(s) + shadow(s, 0, 119, 20)
+      + blob(s, -11, 114, 7, 4.5) + blob(s, 11, 114, 7, 4.5) + blob(s, 0, 100, 15, 15)
+      + `<g transform="translate(0 76) rotate(6)">${head(s)}</g>`
+      + '<path d="M-15 98l15 4 15-4v12l-15 4-15-4z" fill="#558343"/><path d="M-13 99.5l12 3.2v9.6l-12-3.2zM13 99.5l-12 3.2v9.6l12-3.2z" fill="#f6eedb"/>'
+      + blob(s, -15, 104, 4.5, 4) + blob(s, 15, 104, 4.5, 4)),
+    pipWater: (s) => svg(73, 58, '-22 52 88 70', 'Pip watering the plant', shade(s) + shadow(s, 0, 119, 18)
+      + blob(s, -6, 115, 6, 4) + blob(s, 8, 115, 6, 4) + blob(s, 0, 100, 14, 15)
+      + `<g transform="translate(0 76) rotate(10)">${head(s)}</g>`
+      + '<g transform="rotate(20 22 98)"><path d="M12 92h18v14a4 4 0 01-4 4H16a4 4 0 01-4-4z" fill="#558343"/><path d="M30 96l16-8" stroke="#558343" stroke-width="3.6" stroke-linecap="round"/><path d="M14 92q7-9 14 0" stroke="#296328" stroke-width="2.4" fill="none"/><ellipse cx="17" cy="97" rx="2" ry="4" fill="#fff" opacity=".2"/></g>'
+      + blob(s, 13, 101, 4.5, 4)
+      + [[56, 86], [60, 93], [54, 97], [62, 101]].map((p) => `<ellipse cx="${p[0]}" cy="${p[1]}" rx="1.3" ry="2.6" fill="#8cc8e6"/>`).join('')),
+    pipNap: (s) => svg(84, 68, '44 34 112 90', 'Pip napping on a book', shade(s) + shadow(s, 100, 119, 45)
+      + book(48, 104, 104, 14, '#2e3b55')
+      + blob(s, 118, 96, 20, 10) + blob(s, 138, 100, 6, 4, 20) + blob(s, 130, 102, 5, 3.5, 10)
+      + `<g transform="translate(84 88) rotate(-70)">${head(s, 'closed')}</g>`
+      + blob(s, 100, 100, 4.5, 3.5)
+      + '<text x="104" y="62" font-family="Cormorant Garamond,Georgia,serif" font-size="14" fill="#c9b48a" opacity=".8">z</text><text x="114" y="50" font-family="Cormorant Garamond,Georgia,serif" font-size="18" fill="#c9b48a" opacity=".6">z</text>'),
+    pipEdge: (s) => svg(42, 72, '-24 46 48 82', 'Pip sitting on the edge', shade(s) + shadow(s, 0, 101, 18)
+      + blob(s, -7, 110, 5, 11, 4) + blob(s, 8, 111, 5, 11, -4) + blob(s, -7, 121, 5.5, 4) + blob(s, 8, 122, 5.5, 4)
+      + blob(s, 0, 90, 14, 13)
+      + `<g transform="translate(0 66) rotate(-6)">${head(s)}</g>`
+      + blob(s, -14, 97, 4.5, 4) + blob(s, 14, 97, 4.5, 4)),
+    pipCheer: (s) => svg(70, 80, '-48 14 96 110', 'Pip cheering', shade(s) + shadow(s, 0, 119, 20)
+      + blob(s, -7, 115, 6, 4) + blob(s, 7, 115, 6, 4) + blob(s, 0, 102, 14, 14)
+      + `<g transform="translate(0 80)">${head(s, 'happy')}</g>`
+      + blob(s, -15, 88, 4, 7, -25) + blob(s, 15, 88, 4, 7, 25)
+      + `<g transform="rotate(-8 0 50)">${book(-18, 40, 36, 24, '#8a2f36')}</g>`
+      + [[-40, 40], [40, 36], [-30, 70], [32, 72], [0, 22]].map((p) => `<path d="M${p[0]} ${p[1] - 5}l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4z" fill="#d4a85a"/>`).join(''))
+  };
+  const api = {
+    plant: '<svg class="plant" width="46" height="58" viewBox="0 0 46 58" aria-hidden="true"><path d="M10 40h26l-4 17H14z" fill="#9a5b34"/><rect x="8" y="36" width="30" height="6" rx="2" fill="#b06a3d"/>'
+      + '<path d="M23 36C23 24 14 16 6 14c4 8 8 14 17 22zM23 36c0-14 8-24 17-27-3 9-8 18-17 27zM23 36c-2-12 0-24 0-34 4 10 4 22 0 34z" fill="#4f8a5c"/></svg>',
+    ivy: '<svg class="ivy" viewBox="0 0 120 120" aria-hidden="true"><path d="M110 4 C 90 30, 100 50, 80 70 S 60 100, 70 118" stroke="#3f6b45" stroke-width="2.5" fill="none"/>'
+      + [[104, 16], [96, 32], [94, 48], [84, 62], [74, 78], [66, 94], [70, 110]].map((p, i) => `<ellipse cx="${p[0] + (i % 2 ? -7 : 7)}" cy="${p[1]}" rx="8" ry="5" fill="${i % 2 ? '#4f8a5c' : '#3c7148'}" transform="rotate(${i % 2 ? 30 : -30} ${p[0]} ${p[1]})"/>`).join('') + '</svg>'
+  };
+  Object.keys(POSES).forEach(function (k) {
+    Object.defineProperty(api, k, { enumerable: true, get: function () { n++; return POSES[k]('-' + n); } });
+  });
+  return Object.freeze(api);
+})();
 </script>
 
 <script id="store">
@@ -1557,9 +1753,6 @@ function header(title, extra) {
   return '<header class="topbar"><h1>' + esc(title) + '</h1>' + (extra || '') + '</header>';
 }
 const SCREENS = {
-  home: function () {
-    return header(TITLES.home, '<button type="button" class="iconbtn" data-go="settings" aria-label="Settings" title="Settings">' + ICON_GEAR + '</button>');
-  },
   settings: function () {
     const p = themePref();
     const seg = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) {
@@ -1713,6 +1906,7 @@ const PATHS = {
   list: 'M3 5h18v2H3zm0 6h18v2H3zm0 6h18v2H3z',
   edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
   play: 'M8 5v14l11-7z',
+  pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
   search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'
 };
 function icon(name, size) {
@@ -2224,6 +2418,7 @@ function setDraft(path, v) {
     return;
   }
   if (path === 'pos.v') { if (POS) POS.v = v; return; }
+  if (path === 'goal.v') { if (GOAL) GOAL.v = v; return; }
   if (path === 'dnf.reason') { if (DNF) DNF.reason = v; return; }
   if (path === 'fin.review') { if (FIN) FIN.review = v; return; }
   if (path === 'fin.finish') {
@@ -2610,6 +2805,339 @@ Object.assign(ACTIONS, {
     closeSheet();
     toast('Added to your library');
     afterHistory(function () { if (route.name === 'add') history.back(); });   // back to where Add was opened
+  }
+});
+
+// ---- Home ----
+const MAX_PINS = 2;
+const NEXT_PICK = { maxPages: 0, format: '', tag: '', resultId: '' };   // "What should I read next?" sheet
+let GOAL = null;   // {year, v}: yearly goal sheet draft
+function shortDate(ts) { return ts > 0 ? new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; }
+function openFor(id) { return S.opens.find(function (o) { return o.bookId === id; }) || null; }
+function readingByRecent() {
+  return S.books.filter(function (b) { return b.status === 'reading'; }).sort(function (a, b) {
+    return (b.lastReadAt - a.lastReadAt) || (b.updatedAt - a.updatedAt) || (a.id < b.id ? -1 : 1);
+  });
+}
+function pinnedWantCount() { return S.books.filter(function (b) { return b.status === 'want' && b.pinned; }).length; }
+function homeHero(h, now) {
+  if (h.mode === 'empty') {
+    return '<section class="card hero hero-empty" data-o="hero"><div class="hero-pip">' + ART.pipRead + '</div>'
+      + '<div class="hero-body"><h2>What\'s next?</h2><p class="sub">' + (S.books.length ? 'Nothing on the go right now.' : 'Your shelves are empty. Add a book to get started.') + '</p>'
+      + '<div class="hero-acts"><button type="button" class="btn" data-act="home-picker" data-v="now">Pick for me</button>'
+      + '<button type="button" class="btn tonal" data-go="add">' + icon('plus', 18) + 'Add a book</button></div></div></section>';
+  }
+  const b = S.booksById[h.book.id] || h.book, id = esc(b.id);
+  const f = Core.fraction(b, b.currentPos), reading = h.mode === 'reading';
+  const pred = Core.predict(b, S.sessions, S.booksById, S.settings, now);
+  const showPred = !!pred && isFinite(pred.msLeft) && pred.msLeft > 0 && isFinite(pred.finishDate) && pred.finishDate > 0;
+  const open = openFor(b.id);
+  const bits = [];
+  if (b.authors.length) bits.push(esc(b.authors.join(', ')));
+  if (b.formats.length) bits.push(esc(b.formats.map(function (x) { return FORMAT_LABELS[x]; }).join(', ')));
+  return '<section class="card hero" data-o="hero">'
+    + '<button type="button" class="hero-cover" data-go="book" data-id="' + id + '" aria-label="' + esc(bookLabel(b)) + '">' + coverEl(b, 'l') + '</button>'
+    + '<div class="hero-body"><p class="sub">' + (reading ? (open && open.running ? 'Reading now' : 'Pick up where you left off') : 'Up next') + '</p>'
+    + '<h2><button type="button" class="hero-title" data-go="book" data-id="' + id + '">' + esc(b.title || 'Untitled') + '</button></h2>'
+    + (bits.length ? '<p class="sub">' + bits.join(' · ') + '</p>' : '')
+    + (reading && f !== null ? '<div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(f * 100) + '"><span style="width:' + (f * 100) + '%"></span></div>' : '')
+    + (reading ? '<p class="hero-line">' + esc(progressText(b)) + '</p>' : (b.pageCount > 0 ? '<p class="hero-line">' + esc(fmtNum(b.pageCount)) + ' pages</p>' : ''))
+    + (showPred ? '<p class="sub">' + esc(fmtDur(pred.msLeft)) + ' left · done ~' + esc(shortDate(pred.finishDate)) + '</p>' : '')
+    + '</div>'
+    + '<button type="button" class="btn hero-go" data-act="home-start" data-id="' + id + '">' + icon('play', 20) + (hasOpenTimer(b.id) ? 'Resume' : 'Start reading') + '</button></section>';
+}
+function homeTiles(now, todayKey, readSet) {
+  const st = S.settings, s = Core.streak(S.sessions, st, now), lit = readSet.has(todayKey);
+  const goalMs = Math.max(0, fin(st.dailyGoalMin)) * 60000, todayMs = Core.todayMs(S.sessions, st, now);
+  const pct = goalMs > 0 ? Math.min(1, todayMs / goalMs) : 0, met = goalMs > 0 && todayMs >= goalMs;
+  const year = new Date(now).getFullYear(), goal = st.yearlyGoals[String(year)];
+  let yearTile;
+  if (goal > 0) {
+    const p = Core.yearlyProgress(S.books, year, goal, now);
+    const pace = p.delta < 0 ? -p.delta + ' behind' : p.delta > 0 ? p.delta + ' ahead' : 'on track';
+    yearTile = '<button type="button" class="tile' + (p.done >= p.goal ? ' brass' : '') + '" data-act="home-goal" aria-label="' + p.done + ' of ' + p.goal + ' books in ' + year + ', ' + pace + '. Change goal">'
+      + '<b>' + p.done + '<span class="of">/' + p.goal + '</span></b><span class="sub">' + year + ' · ' + esc(pace) + '</span></button>';
+  } else {
+    yearTile = '<button type="button" class="tile" data-act="home-goal"><b class="set">Set a goal</b><span class="sub">books in ' + year + '</span></button>';
+  }
+  return '<div class="tiles" data-o="tiles">'
+    + '<div class="tile' + (s.current >= 7 ? ' brass' : '') + (lit ? ' lit' : '') + '" role="img" aria-label="' + s.current + ' day streak' + (lit ? ', read today' : '') + '">'
+    + '<b><span class="flame" aria-hidden="true">🔥</span> ' + s.current + '</b><span class="sub">day streak</span></div>'
+    + '<div class="tile" role="img" aria-label="' + Math.round(todayMs / 60000) + ' of ' + fin(st.dailyGoalMin) + ' minutes today">'
+    + '<svg class="ring" width="44" height="44" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" stroke="var(--surface2)" stroke-width="5" fill="none"/>'
+    + (pct > 0 ? '<circle cx="18" cy="18" r="15" stroke="' + (met ? 'var(--brass)' : 'var(--green)') + '" stroke-width="5" fill="none" stroke-dasharray="' + (pct * 94.25).toFixed(2) + ' 100" transform="rotate(-90 18 18)" stroke-linecap="round"/>' : '')
+    + '</svg><span class="sub">' + Math.round(todayMs / 60000) + '/' + fin(st.dailyGoalMin) + ' min</span></div>'
+    + yearTile + '</div>';
+}
+function homeWeek(todayKey, readSet, rest, weekStart) {
+  const wk = Core.weekKey(todayKey, weekStart), m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(wk);
+  if (!m) return '';
+  let html = '';
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(+m[1], +m[2] - 1, +m[3] + i, 12), k = localKey(d.getTime());
+    const read = readSet.has(k), r = !read && rest.has(k), fut = k > todayKey;
+    const label = d.toLocaleDateString(undefined, { weekday: 'narrow' });
+    const what = read ? 'read' : r ? 'rest day' : fut ? 'to come' : 'not read';
+    html += '<div class="wd" role="img" aria-label="' + esc(d.toLocaleDateString(undefined, { weekday: 'long' }) + ': ' + what) + '"><span aria-hidden="true">' + esc(label) + '</span>'
+      + '<i class="' + (read ? 'r' : r ? 'f' : fut ? 'u' : '') + (k === todayKey ? ' t' : '') + '" aria-hidden="true">' + (read ? '✓' : r ? '❄' : '') + '</i></div>';
+  }
+  return '<section class="card week" data-o="week"><h3>This week</h3><div class="wds">' + html + '</div></section>';
+}
+function shelfHead(title, extra, seeStatus, n) {
+  return '<div class="shelf-h"><h3>' + esc(title) + (extra ? ' <span class="sub">' + esc(extra) + '</span>' : '') + '</h3>'
+    + (seeStatus && n ? '<button type="button" class="see" data-act="home-see" data-v="' + seeStatus + '">See all ' + n + ' →</button>' : '') + '</div>';
+}
+function shelfItem(b, size, inner, tag, drag) {
+  return '<div class="sh-item ' + size + '" data-id="' + esc(b.id) + '"' + (drag ? ' data-drag="1"' : '') + '>'
+    + '<button type="button" class="sh-cover" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b)) + '">' + coverEl(b, 'm') + '</button>'
+    + inner + '<div class="sh-tag">' + tag + '</div></div>';
+}
+function pinBtn(b, on) {
+  return '<button type="button" class="pin' + (on ? ' on' : '') + '" data-act="home-pin" data-id="' + esc(b.id) + '" aria-pressed="' + on + '"'
+    + ' aria-label="' + (on ? 'Unpin ' : 'Pin ') + esc(b.title || 'book') + '" title="' + (on ? 'Unpin from Up next' : 'Pin to Up next') + '"' + busyAttr('home-pin:' + b.id) + '>' + icon('pin', 16) + '</button>';
+}
+function homeShelves(h, now) {
+  let out = '';
+  const others = readingByRecent().filter(function (b) { return !h.book || b.id !== h.book.id; });
+  const nReading = S.books.filter(function (b) { return b.status === 'reading'; }).length;
+  if (others.length) {
+    out += '<section class="shelf also" data-o="shelf">' + ART.ivy + shelfHead('Also reading', '', 'reading', nReading)
+      + '<div class="books" data-list="reading">' + others.map(function (b) {
+        const f = Core.fraction(b, b.currentPos), o = openFor(b.id);
+        const badge = o ? '<span class="open-badge">' + (o.running ? '⏱ ' : '⏸ ') + esc(fmtDur(Core.elapsedMs(o, now))) + '</span>' : '';
+        const play = '<button type="button" class="play" data-act="home-play" data-id="' + esc(b.id) + '" aria-label="' + (o ? 'Resume ' : 'Start reading ') + esc(b.title || 'book') + '">' + icon('play', 18) + '</button>';
+        const tag = (f !== null ? Math.min(f < 1 ? 99 : 100, Math.round(f * 100)) + '% · ' : '') + esc(posShort(b.unit, b.currentPos));
+        return shelfItem(b, 'r', badge + play, tag, false);
+      }).join('') + '<div class="pot">' + ART.pipWater + ART.plant + '</div></div><div class="plank"></div></section>';
+  }
+  const want = Core.upNext(S.books);
+  if (want.length) {
+    const pinned = want.filter(function (b) { return b.pinned; }), rest = want.filter(function (b) { return !b.pinned; });
+    out += '<section class="shelf" data-o="shelf">' + shelfHead('Up next', pinned.length > 1 ? 'drag to reorder' : '', '', 0)
+      + '<div class="books" data-list="next">' + pinned.map(function (b) {
+        return shelfItem(b, 'n', pinBtn(b, true), '📌 pinned', true);
+      }).join('') + (pinned.length ? '' : '<p class="sh-hint sub">Pin up to ' + MAX_PINS + ' books from Want to read.</p>')
+      + '<div class="pot">' + ART.pipRead + '</div></div><div class="plank"></div></section>';
+    if (rest.length) {
+      out += '<section class="shelf" data-o="shelf">' + shelfHead('Want to read', '', 'want', want.length)
+        + '<div class="books" data-list="want">' + rest.map(function (b) {
+          return shelfItem(b, 'w', pinBtn(b, false), b.owned ? 'owned' : 'not owned yet', true);
+        }).join('') + '</div><div class="plank"></div></section>';
+    }
+  }
+  return out;
+}
+function homeHighlights(todayKey) {
+  const list = Core.dailyHighlights(S.notes, todayKey, 3, S.settings.dayEndsHour);
+  if (!list.length) return '';
+  return '<section class="card highlights" data-o="hl"><h3>From your notes</h3>' + list.map(function (n) {
+    const b = S.booksById[n.bookId];
+    return '<blockquote class="hl' + (n.type === 'note' ? '' : ' q') + '"><p>' + esc(n.text) + '</p>'
+      + (b ? '<button type="button" class="sub hl-book" data-go="book" data-id="' + esc(b.id) + '">' + esc(b.title || 'Untitled') + '</button>' : '') + '</blockquote>';
+  }).join('') + '</section>';
+}
+SCREENS.home = function () {
+  const now = Date.now(), st = S.settings, todayKey = Core.dayKey(now, st.dayEndsHour);
+  const readSet = Core.readDays(S.sessions, st), h = Core.heroBook(S.books);
+  const top = '<header class="topbar"><h1>' + esc(TITLES.home) + '</h1>'
+    + '<button type="button" class="iconbtn" data-go="add" aria-label="Add a book" title="Add a book">' + icon('plus', 22) + '</button>'
+    + '<button type="button" class="iconbtn" data-go="settings" aria-label="Settings" title="Settings">' + ICON_GEAR + '</button></header>';
+  if (!S.user) return top + '<p class="status">Loading…</p>';
+  const done = readSet.has(todayKey);
+  const today = '<div class="today" data-o="today">' + (done
+    ? '<button type="button" class="btn tonal" disabled>✓ You read today</button>'
+    : '<button type="button" class="btn tonal" data-act="home-tick"' + busyAttr('home-tick') + '>✓ I read today</button><span class="sub">for untimed reading</span>') + '</div>';
+  const picker = '<button type="button" class="btn ghost picker-btn" data-act="home-picker" data-o="picker">What should I read next?</button>';
+  return top + '<div class="home-grid"><div class="home-main">' + homeHero(h, now) + homeShelves(h, now) + today + picker + '</div>'
+    + '<aside class="home-side">' + homeTiles(now, todayKey, readSet) + homeWeek(todayKey, readSet, Core.streak(S.sessions, st, now).rest, st.weekStart) + homeHighlights(todayKey) + '</aside></div>';
+};
+
+// -- "What should I read next?" sheet --
+function nextSheetHtml() {
+  const want = S.books.filter(function (b) { return b.status === 'want'; });
+  const fmts = FORMAT_ORDER.filter(function (f) { return want.some(function (b) { return b.formats.indexOf(f) >= 0; }); });
+  const tags = {};
+  want.forEach(function (b) { b.tags.forEach(function (t) { tags[t] = true; }); });
+  const tagList = Object.keys(tags).sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+  if (NEXT_PICK.format && fmts.indexOf(NEXT_PICK.format) < 0) NEXT_PICK.format = '';
+  if (NEXT_PICK.tag && !tags[NEXT_PICK.tag]) NEXT_PICK.tag = '';
+  let res = '';
+  if (!want.length) res = '<p class="sub">Add books to Want to read first, then Pip can pick one.</p>';
+  else if (NEXT_PICK.resultId === '-') res = '<p class="sub">Nothing on your list matches. Try fewer filters.</p>';
+  else if (NEXT_PICK.resultId && S.booksById[NEXT_PICK.resultId]) {
+    const b = S.booksById[NEXT_PICK.resultId];
+    res = '<div class="nxt-res">' + coverEl(b, 's') + '<div class="meta"><strong class="t">' + esc(b.title || 'Untitled') + '</strong>'
+      + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '')
+      + '<span class="sub">' + (b.pageCount > 0 ? esc(fmtNum(b.pageCount)) + ' pages · ' : '') + (b.owned ? 'owned' : 'not owned yet') + '</span></div></div>'
+      + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="nxt-go">Pick again</button>'
+      + '<button type="button" class="btn" data-act="nxt-start" data-id="' + esc(b.id) + '">' + icon('play', 18) + 'Start reading</button></div>';
+  }
+  return '<h3>What should I read next?</h3>'
+    + '<span class="label">Length</span><div class="chips wrap">' + [[0, 'Any length'], [300, 'Under 300 pages'], [450, 'Under 450 pages']].map(function (o) {
+      return chip('nxt-len', o[0], o[1], NEXT_PICK.maxPages === o[0]);
+    }).join('') + '</div>'
+    + (fmts.length > 1 ? '<span class="label">Format</span><div class="chips wrap">' + chip('nxt-fmt', '', 'Any format', !NEXT_PICK.format)
+      + fmts.map(function (f) { return chip('nxt-fmt', f, FORMAT_LABELS[f], NEXT_PICK.format === f); }).join('') + '</div>' : '')
+    + (tagList.length ? '<span class="label">Tag</span><div class="chips wrap">' + chip('nxt-tag', '', 'Any tag', !NEXT_PICK.tag)
+      + tagList.map(function (t) { return chip('nxt-tag', t, t, NEXT_PICK.tag === t); }).join('') + '</div>' : '')
+    + '<div class="nxt-out">' + res + '</div>'
+    + (NEXT_PICK.resultId && NEXT_PICK.resultId !== '-' ? '' : '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Close</button>'
+      + (want.length ? '<button type="button" class="btn" data-act="nxt-go">Pick for me</button>' : '') + '</div>');
+}
+function runNextPick() {
+  const filter = { maxPages: NEXT_PICK.maxPages, format: NEXT_PICK.format, tag: NEXT_PICK.tag };
+  const prev = NEXT_PICK.resultId;
+  let b = Core.pickNext(S.books, filter);
+  for (let i = 0; i < 5 && b && b.id === prev; i++) b = Core.pickNext(S.books, filter);   // a different book when there is one
+  NEXT_PICK.resultId = b ? b.id : '-';
+}
+function openNextSheet(now) {
+  NEXT_PICK.resultId = '';
+  if (now) runNextPick();
+  sheet(nextSheetHtml());
+}
+function repaintNext() { if (sheetOpen()) sheet(nextSheetHtml()); }
+
+// -- yearly goal sheet --
+function openGoalSheet() {
+  const y = new Date().getFullYear(), cur = S.settings.yearlyGoals[String(y)];
+  GOAL = { year: y, v: cur > 0 ? String(cur) : '' };
+  sheet('<h3>Reading goal for ' + y + '</h3><label class="field"><span>Books to finish this year</span>'
+    + '<input class="input" id="goal-v" type="number" inputmode="numeric" min="1" max="999" step="1" data-draft="goal.v" data-enter="goal-save" value="' + esc(GOAL.v) + '"></label>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
+    + '<button type="button" class="btn" data-act="goal-save">Save</button></div>');
+}
+
+// -- Up next / Want to read drag reorder: long-press (touch) or drag (mouse) a cover --
+// Sideways scrolling wins until the hold completes; on drop only the moved books' `order` is written.
+let DRAG = null;
+let suppressClickUntil = 0;
+function dragItems(list) { return Array.prototype.slice.call(list.querySelectorAll('.sh-item[data-drag]')); }
+function dragShelfBooks(kind) {
+  return Core.upNext(S.books).filter(function (b) { return kind === 'next' ? b.pinned : !b.pinned; });
+}
+function dragActivate() {
+  const d = DRAG;
+  if (!d || d.active) return;
+  d.active = true;
+  clearTimeout(d.timer);
+  const r = d.el.getBoundingClientRect();
+  d.grab = d.x - r.left;
+  d.el.classList.add('dragging');
+  d.list.classList.add('drag-on');
+  try { d.el.setPointerCapture(d.pid); } catch (e) {}
+  haptic();
+}
+function dragMove(x) {
+  const d = DRAG, list = d.list;
+  const lr = list.getBoundingClientRect();
+  if (x < lr.left + 40) list.scrollLeft -= 10; else if (x > lr.right - 40) list.scrollLeft += 10;
+  const others = dragItems(list).filter(function (n) { return n !== d.el; });
+  let before = null;
+  for (let i = 0; i < others.length; i++) {
+    const r = others[i].getBoundingClientRect();
+    if (x < r.left + r.width / 2) { before = others[i]; break; }
+  }
+  const anchor = before || (others.length ? others[others.length - 1].nextSibling : d.el.nextSibling);
+  if (d.el.nextSibling !== anchor && d.el !== anchor) {
+    list.insertBefore(d.el, anchor);
+    try { d.el.setPointerCapture(d.pid); } catch (e) {}   // moving the node releases capture
+  }
+  d.el.style.transform = '';
+  const nr = d.el.getBoundingClientRect();
+  d.el.style.transform = 'translateX(' + Math.round(x - d.grab - nr.left) + 'px)';
+}
+function dragEnd(commit) {
+  const d = DRAG;
+  DRAG = null;
+  if (!d) return;
+  clearTimeout(d.timer);
+  if (!d.active) return;
+  suppressClickUntil = Date.now() + 500;
+  d.el.classList.remove('dragging');
+  d.list.classList.remove('drag-on');
+  d.el.style.transform = '';
+  if (!commit) { render(); return; }
+  const to = dragItems(d.list).indexOf(d.el);
+  const shelf = dragShelfBooks(d.kind);
+  const from = shelf.findIndex(function (b) { return b.id === d.id; });
+  const patch = from < 0 || to < 0 ? {} : Core.reorder(shelf, from, to);
+  const ids = Object.keys(patch);
+  if (!ids.length) { render(); return; }
+  Promise.all(ids.map(function (id) { return Store.update('books', id, { order: patch[id] }); }))
+    .catch(function (err) { console.error(err); toast('Couldn\'t save the new order'); render(); });
+}
+document.addEventListener('pointerdown', function (e) {
+  if (route.name !== 'home' || DRAG || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const el = e.target.closest && e.target.closest('.sh-item[data-drag]');
+  if (!el || e.target.closest('.pin')) return;
+  const list = el.parentNode;
+  DRAG = { el: el, list: list, kind: list.getAttribute('data-list'), id: el.getAttribute('data-id'), pid: e.pointerId,
+    touch: e.pointerType !== 'mouse', x: e.clientX, y: e.clientY, active: false, timer: null, grab: 0 };
+  if (DRAG.touch) DRAG.timer = setTimeout(dragActivate, 300);
+});
+document.addEventListener('pointermove', function (e) {
+  const d = DRAG;
+  if (!d || e.pointerId !== d.pid) return;
+  if (!d.active) {
+    const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+    if (d.touch) { if (moved > 8) dragEnd(false); return; }   // a swipe: let the shelf scroll
+    if (moved < 6) return;
+    dragActivate();
+  }
+  e.preventDefault();
+  dragMove(e.clientX);
+});
+document.addEventListener('pointerup', function (e) { if (DRAG && e.pointerId === DRAG.pid) dragEnd(true); });
+document.addEventListener('pointercancel', function (e) { if (DRAG && e.pointerId === DRAG.pid) dragEnd(false); });
+document.addEventListener('click', function (e) {
+  if (Date.now() < suppressClickUntil && e.target.closest && e.target.closest('.books')) { e.preventDefault(); e.stopPropagation(); suppressClickUntil = 0; }
+}, true);
+document.addEventListener('contextmenu', function (e) { if (e.target.closest && e.target.closest('.sh-item[data-drag]')) e.preventDefault(); });
+document.addEventListener('dragstart', function (e) { if (e.target.closest && e.target.closest('.books')) e.preventDefault(); });
+// The page must not scroll under a held cover (touchmove needs a non-passive listener).
+AFTER_RENDER.home = function () {
+  document.querySelectorAll('#app .books[data-list="next"], #app .books[data-list="want"]').forEach(function (list) {
+    list.addEventListener('touchmove', function (e) { if (DRAG && DRAG.active && e.cancelable) e.preventDefault(); }, { passive: false });
+  });
+};
+
+Object.assign(ACTIONS, {
+  'home-start': function (el) { haptic(); startTimer(el.getAttribute('data-id')); },
+  'home-play': function (el) { haptic(); startTimer(el.getAttribute('data-id')); },
+  'home-pin': function (el) {
+    const b = S.booksById[el.getAttribute('data-id')];
+    if (!b || b.status !== 'want') return;
+    if (!b.pinned && pinnedWantCount() >= MAX_PINS) { toast('Only ' + MAX_PINS + ' pins — unpin one first'); return; }
+    haptic();
+    return Store.update('books', b.id, { pinned: !b.pinned }).catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+  },
+  'home-see': function (el) {
+    LIB.q = ''; LIB.status = el.getAttribute('data-v') || ''; LIB.format = ''; LIB.tag = ''; LIB.rating = 0; LIB.year = 0;
+    go({ name: 'library' });
+  },
+  'home-tick': function () {
+    const t = Core.tickSession(Date.now());
+    haptic();
+    return Store.set('sessions', t.id, t).then(function () { toast('Nice — today counts'); })
+      .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+  },
+  'home-picker': function (el) { openNextSheet(el.getAttribute('data-v') === 'now'); },
+  'nxt-len': function (el) { NEXT_PICK.maxPages = Number(el.getAttribute('data-v')) || 0; NEXT_PICK.resultId = ''; repaintNext(); },
+  'nxt-fmt': function (el) { NEXT_PICK.format = el.getAttribute('data-v') || ''; NEXT_PICK.resultId = ''; repaintNext(); },
+  'nxt-tag': function (el) { NEXT_PICK.tag = el.getAttribute('data-v') || ''; NEXT_PICK.resultId = ''; repaintNext(); },
+  'nxt-go': function () { haptic(); runNextPick(); repaintNext(); },
+  'nxt-start': function (el) { const id = el.getAttribute('data-id'); closeSheet(); startTimer(id); },
+  'home-goal': function () { openGoalSheet(); },
+  'goal-save': function () {
+    if (!GOAL) return;
+    const raw = String(GOAL.v).trim(), n = Number(raw);
+    if (!/^\d+$/.test(raw) || n < 1 || n > 999) { toast('Type a number from 1 to 999'); return; }
+    const goals = Object.assign({}, S.settings.yearlyGoals);
+    goals[String(GOAL.year)] = n;
+    GOAL = null;
+    closeSheet();
+    return Store.updateSettings({ yearlyGoals: goals }).catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
   }
 });
 
