@@ -309,6 +309,25 @@ a.btn{text-decoration:none}
 .flag{color:var(--brass);font-size:12px;font-weight:700}
 .needs-review{border-color:var(--brass)}
 .sheet-actions.stack{flex-direction:column;align-items:stretch}
+
+/* notes: quotes in italic serif with a brass bar, thoughts in sans with a pencil */
+.note-sort{max-width:260px}
+.note{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--line);min-width:0}
+.rows .note:first-child{border-top:0;padding-top:0}
+.note-text{white-space:pre-line;overflow-wrap:anywhere}
+.note.q .note-text{font-family:var(--serif);font-size:18px;font-style:italic;border-left:3px solid var(--brass);padding-left:10px}
+.note.t .note-text:before{content:"\270E\00a0";color:var(--muted);font-style:normal}
+.note-meta{display:flex;flex-wrap:wrap;gap:4px 10px}
+.note-book{align-self:flex-start;display:inline-flex;align-items:center;min-height:40px;text-align:left;font-weight:600;color:var(--text);overflow-wrap:anywhere}
+.note-photo{align-self:flex-start;width:96px;height:96px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--surface2)}
+.note-photo img,.photo-prev img{width:100%;height:100%;object-fit:cover;display:block}
+.photo-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.photo-prev{width:72px;height:72px;border-radius:10px;overflow:hidden;border:1px solid var(--line);flex:none}
+label.btn{cursor:pointer;position:relative}
+.photo-in{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.photo-full{width:100%;max-height:70vh;object-fit:contain;border-radius:12px;background:#000}
+.notes-search{margin-bottom:10px}
+.notes-all .note-sort{margin-bottom:12px}
 </style>
 </head>
 <body>
@@ -1042,6 +1061,65 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return pool.slice(0, count);
   };
 
+  // ---- notes ----
+  function notePos(v) { return typeof v === 'number' && isFinite(v) && v >= 0 ? v : null; }
+  // Trimmed, empties dropped, first spelling kept when two differ only by case.
+  function noteTags(v) {
+    const out = [], seen = {};
+    (Array.isArray(v) ? v : []).forEach(function (t) {
+      const s = str(t).trim(), k = s.toLowerCase();
+      if (s && !hasOwn(seen, k)) { seen[k] = true; out.push(s); }
+    });
+    return out;
+  }
+  Core.newNote = function (f, now) {
+    const d = obj(f);
+    return Core.normalizeNote({
+      id: Core.uid(), bookId: str(d.bookId), type: d.type, text: str(d.text).trim(),
+      createdAt: now, editedAt: 0, position: notePos(d.position), unit: d.unit,
+      tags: noteTags(d.tags), photo: str(d.photo), source: 'app'
+    });
+  };
+  // Only type/text/position/unit/tags/photo can change; id, book and createdAt never do.
+  Core.editNote = function (note, patch, now) {
+    const n = Core.normalizeNote(note), p = obj(patch), out = Object.assign({}, n);
+    if (hasOwn(p, 'type')) out.type = p.type;
+    if (hasOwn(p, 'text')) out.text = str(p.text).trim();
+    if (hasOwn(p, 'position')) out.position = notePos(p.position);
+    if (hasOwn(p, 'unit')) out.unit = p.unit;
+    if (hasOwn(p, 'tags')) out.tags = noteTags(p.tags);
+    if (hasOwn(p, 'photo')) out.photo = str(p.photo);
+    out.editedAt = now;
+    return Core.normalizeNote(out);
+  };
+  // Case-insensitive substring match on the text, any tag, or the book's title. Empty query = all.
+  Core.searchNotes = function (notes, booksById, q) {
+    const list = (Array.isArray(notes) ? notes : []).map(Core.normalizeNote), k = str(q).trim().toLowerCase(), books = obj(booksById);
+    if (!k) return list;
+    return list.filter(function (n) {
+      const b = hasOwn(books, n.bookId) ? obj(books[n.bookId]) : {};
+      return n.text.toLowerCase().indexOf(k) >= 0 || str(b.title).toLowerCase().indexOf(k) >= 0
+        || n.tags.some(function (t) { return t.toLowerCase().indexOf(k) >= 0; });
+    });
+  };
+  // 'position': lowest position first, notes without one last; ties (and the unplaced) newest first.
+  // 'date' (default): newest first.
+  Core.sortNotes = function (notes, by) {
+    const list = (Array.isArray(notes) ? notes : []).map(Core.normalizeNote);
+    const newest = function (a, b) { return b.createdAt - a.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); };
+    return list.sort(by === 'position' ? function (a, b) {
+      if (a.position === null || b.position === null) return a.position === b.position ? newest(a, b) : a.position === null ? 1 : -1;
+      return a.position - b.position || newest(a, b);
+    } : newest);
+  };
+  // Photo size: the longer side scaled down to `max` (default 800), never up.
+  Core.shrinkTarget = function (w, h, max) {
+    const m = typeof max === 'number' && isFinite(max) && max > 0 ? max : 800;
+    if (!(w > 0 && h > 0 && isFinite(w) && isFinite(h))) return { w: 0, h: 0 };
+    const s = Math.min(1, m / Math.max(w, h));
+    return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
+  };
+
   // ---- backup export / import ----
   const BACKUP_VERSION = 1;
   function arr(v) { return Array.isArray(v) ? v : []; }
@@ -1634,8 +1712,8 @@ const S = { user: null, books: [], sessions: [], opens: [], notes: [], settings:
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes' };
 const NAV = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['calendar', '▦', 'Calendar'], ['stats', '◔', 'Stats']];
 const ICON_GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>';
 
@@ -2007,6 +2085,7 @@ const PATHS = {
   pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
   stop: 'M6 6h12v12H6z',
   pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
+  note: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
   search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'
 };
 function icon(name, size) {
@@ -2119,7 +2198,8 @@ function paintLib() {
 }
 SCREENS.library = function () {
   const other = LIB.view === 'list' ? 'grid' : 'list';
-  return header(TITLES.library, '<button type="button" class="iconbtn" id="lib-view" data-act="lib-view" aria-label="Show as ' + other + '" title="Show as ' + other + '">' + icon(other, 22) + '</button>')
+  return header(TITLES.library, '<button type="button" class="iconbtn" data-go="notes" aria-label="All notes" title="All notes">' + icon('note', 22) + '</button>'
+    + '<button type="button" class="iconbtn" id="lib-view" data-act="lib-view" aria-label="Show as ' + other + '" title="Show as ' + other + '">' + icon(other, 22) + '</button>')
     + (S.books.length ? libFiltersHtml() : '')
     + '<div id="lib-list">' + libListHtml() + '</div><div class="fab-space"></div>'
     + '<button type="button" class="fab" data-go="add" aria-label="Add a book" title="Add a book">' + icon('plus', 26) + '</button>';
@@ -2241,11 +2321,209 @@ SCREENS.book = function () {
   const sessCard = '<section class="card" id="book-sessions"><div class="card-h"><h3>Sessions</h3>'
     + '<button type="button" class="btn tonal small" data-act="sess-add" data-id="' + id + '">' + icon('plus', 18) + 'Add a past session</button></div>'
     + (sess.length ? '<ul class="rows">' + sess.map(sessionRow).join('') + '</ul>' : '<p class="sub">No reading sessions yet.</p>') + '</section>';
-  const notesCard = '<section class="card" id="book-notes"><h3>Notes</h3><p class="sub">No notes yet.</p></section>';   // Task 11 fills this
+  const notesCard = bookNotesCard(b);
   return backHeader(b.title || 'Untitled', '<button type="button" class="iconbtn" data-act="book-edit" data-id="' + id + '" aria-label="Edit book" title="Edit book">' + icon('edit', 20) + '</button>')
     + head + progress + status + details + readsCard + sessCard + notesCard
     + '<button type="button" class="btn ghost bk-del" data-act="book-delete" data-id="' + id + '">Delete book</button>';
 };
+
+// ---- Notes ----
+// NOTE is the open note sheet's draft: {id (null = new), bookId, type, unit, text, pos, tags, photo}.
+// Typed text writes into it via data-draft="note.<key>", so a redraw never loses it.
+let NOTE = null;
+const NOTES_UI = { q: '', sort: 'date', bookSort: 'position' };   // all-notes search/sort, per-book sort
+const NOTE_PHOTO_MAX = 200 * 1024;   // a photo's JPEG data URL, in characters
+function safePhoto(src) { return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(src || '')) ? src : ''; }
+function noteById(id) { return S.notes.find(function (n) { return n.id === id; }) || null; }
+function noteMeta(n) {
+  const bits = n.createdAt > 0 ? [fmtDate(n.createdAt) + ', ' + clockTime(n.createdAt)] : [];
+  if (n.position !== null) bits.push(posShort(n.unit, n.position));
+  if (n.editedAt > 0) bits.push('edited');
+  return bits.join(' · ');
+}
+function noteHtml(n, withBook) {
+  const id = esc(n.id), quote = n.type !== 'note', photo = safePhoto(n.photo), b = withBook ? S.booksById[n.bookId] : null;
+  return '<li class="note ' + (quote ? 'q' : 't') + '">'
+    + (withBook ? (b ? '<button type="button" class="note-book" data-go="book" data-id="' + esc(b.id) + '">' + esc(b.title || 'Untitled') + '</button>' : '<span class="sub">Deleted book</span>') : '')
+    + (n.text ? '<p class="note-text"><span class="vh">' + (quote ? 'Quote: ' : 'Thought: ') + '</span>' + esc(n.text) + '</p>' : '')
+    + (photo ? '<button type="button" class="note-photo" data-act="note-photo-view" data-id="' + id + '" aria-label="View photo"><img src="' + esc(photo) + '" alt=""></button>' : '')
+    + (n.tags.length ? '<div class="chips wrap">' + n.tags.map(function (t) { return '<span class="chip tag">' + esc(t) + '</span>'; }).join('') + '</div>' : '')
+    + '<span class="sub note-meta">' + esc(noteMeta(n)) + '</span>'
+    + '<div class="row-acts"><button type="button" class="btn tonal small" data-act="note-edit" data-id="' + id + '">Edit</button>'
+    + '<button type="button" class="btn ghost small" data-act="note-delete" data-id="' + id + '"' + busyAttr('note-delete:' + n.id) + '>Delete</button></div></li>';
+}
+function noteSortSeg(scope, cur) {
+  return '<div class="seg note-sort" role="group" aria-label="Sort notes">' + [['position', 'By page'], ['date', 'Newest']].map(function (o) {
+    const on = cur === o[0];
+    return '<button type="button" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '" data-act="note-sort" data-scope="' + scope + '" data-v="' + o[0] + '"'
+      + ' data-focus-key="note-sort-' + scope + '-' + o[0] + '">' + o[1] + '</button>';
+  }).join('') + '</div>';
+}
+function bookNotesCard(b) {
+  const list = S.notes.filter(function (n) { return n.bookId === b.id; });
+  return '<section class="card" id="book-notes"><div class="card-h"><h3>Notes</h3>'
+    + '<button type="button" class="btn tonal small" data-act="note-add" data-id="' + esc(b.id) + '">' + icon('plus', 18) + 'Add a note</button></div>'
+    + (list.length > 1 ? noteSortSeg('book', NOTES_UI.bookSort) : '')
+    + (list.length ? '<ul class="rows">' + Core.sortNotes(list, NOTES_UI.bookSort).map(function (n) { return noteHtml(n, false); }).join('') + '</ul>' : '<p class="sub">No notes yet.</p>')
+    + '</section>';
+}
+// -- all-notes screen (from Library) --
+function notesListHtml() {
+  if (!S.notes.length) return '<div class="empty"><h2>No notes yet</h2><p>Add a quote or a thought from a book\'s page, or while the timer runs.</p></div>';
+  const list = Core.sortNotes(Core.searchNotes(S.notes, S.booksById, NOTES_UI.q), NOTES_UI.sort);
+  if (!list.length) return '<div class="empty"><h2>No notes match</h2><p>Try a different word.</p></div>';
+  return '<section class="card"><ul class="rows">' + list.map(function (n) { return noteHtml(n, true); }).join('') + '</ul></section>';
+}
+function paintNotes() {
+  const el = document.getElementById('notes-list');
+  if (el && route.name === 'notes') el.innerHTML = notesListHtml();
+}
+SCREENS.notes = function () {
+  return backHeader(TITLES.notes) + '<div class="notes-all">'
+    + (S.notes.length ? '<div class="search notes-search"><span class="sic">' + icon('search', 20) + '</span>'
+      + '<input id="notes-q" class="input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search notes, tags or book titles" aria-label="Search your notes" value="' + esc(NOTES_UI.q) + '"></div>'
+      + noteSortSeg('all', NOTES_UI.sort) : '')
+    + '<div id="notes-list">' + notesListHtml() + '</div></div>';
+};
+// -- the note sheet (book page, timer, edit) --
+function notePhotoHtml() {
+  const src = NOTE && safePhoto(NOTE.photo);
+  if (src) return '<span class="photo-prev"><img src="' + esc(src) + '" alt="Photo for this note"></span>'
+    + '<button type="button" class="btn ghost small" data-act="note-photo-remove">Remove photo</button>';
+  return '<label class="btn ghost small">Add a photo<input type="file" id="note-photo-in" class="photo-in" accept="image/*" capture="environment"></label>';
+}
+function paintNotePhoto() { const el = document.getElementById('note-photo'); if (el) el.innerHTML = notePhotoHtml(); }
+function noteTypeBtn(v, label) {
+  const on = v === 'quote' ? NOTE.type !== 'note' : NOTE.type === 'note';
+  return '<button type="button" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '" data-act="note-type" data-v="' + v + '">' + label + '</button>';
+}
+function setNoteType(v) {
+  if (!NOTE) return;
+  if (v === 'quote' ? NOTE.type === 'note' : NOTE.type !== 'note') NOTE.type = v;   // a 'highlight' stays one unless switched to Thought
+  document.querySelectorAll('#sheet [data-act="note-type"]').forEach(function (btn) {
+    const q = btn.getAttribute('data-v') === 'quote', on = q ? NOTE.type !== 'note' : NOTE.type === 'note';
+    btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', String(on));
+  });
+}
+function openNoteSheet(bookId, n) {
+  const b = S.booksById[bookId];
+  if (!b && !n) return;
+  NOTE = n
+    ? { id: n.id, bookId: n.bookId, type: n.type, unit: n.position !== null ? n.unit : (b ? b.unit : n.unit), text: n.text,
+        pos: n.position === null ? '' : String(n.position), tags: n.tags.join(', '), photo: n.photo }
+    : { id: null, bookId: b.id, type: 'note', unit: b.unit, text: '', pos: '', tags: '', photo: '' };
+  const hint = b && b.unit === NOTE.unit && b.currentPos > 0 ? 'last: ' + posShort(b.unit, b.currentPos) : '';
+  sheet('<h3>' + (n ? 'Edit note' : 'New note') + '</h3><p class="sub">' + esc(b ? b.title || 'Untitled' : 'Deleted book') + '</p>'
+    + '<div class="seg" role="group" aria-label="Kind of note">' + noteTypeBtn('quote', 'Quote') + noteTypeBtn('note', 'Thought') + '</div>'
+    + '<label class="field"><span>Note</span><textarea class="input" id="note-text" rows="4" data-draft="note.text">' + esc(NOTE.text) + '</textarea></label>'
+    + '<div class="row-acts"><button type="button" class="btn tonal small" data-act="note-paste">Paste</button></div>'
+    + '<div class="row2"><label class="field"><span>' + esc(UNIT_WORD[NOTE.unit] || 'Page') + ' (optional)</span>'
+    + '<input class="input" id="note-pos" type="number" inputmode="decimal" min="0" step="any" data-draft="note.pos" placeholder="' + esc(hint) + '" value="' + esc(NOTE.pos) + '"></label>'
+    + '<label class="field"><span>Tags</span><input class="input" id="note-tags" autocomplete="off" placeholder="comma, separated" data-draft="note.tags" value="' + esc(NOTE.tags) + '"></label></div>'
+    + '<div class="photo-row" id="note-photo">' + notePhotoHtml() + '</div>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
+    + '<button type="button" class="btn" data-act="note-save">Save</button></div>');
+  if (!n) focusSheetField('note-text');
+}
+// Photo: drawn at shrinkTarget (800 px) as JPEG 0.7; one more pass at 600 px if still over 200 KB, else rejected.
+function loadPhoto(file) {
+  const viaImg = function () {
+    return new Promise(function (resolve, reject) {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Image failed to load')); };
+      img.src = url;
+    });
+  };
+  return typeof createImageBitmap === 'function' ? createImageBitmap(file).catch(viaImg) : viaImg();
+}
+function photoJpeg(img, max) {
+  const t = Core.shrinkTarget(img.naturalWidth || img.width, img.naturalHeight || img.height, max);
+  if (!t.w) throw new Error('Image has no size');
+  const c = document.createElement('canvas');
+  c.width = t.w; c.height = t.h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, t.w, t.h);   // transparent PNGs get a white page, not black
+  ctx.drawImage(img, 0, 0, t.w, t.h);
+  return c.toDataURL('image/jpeg', 0.7);
+}
+async function addNotePhoto(file) {
+  const draft = NOTE;
+  if (!draft) return;
+  let url = '';
+  try {
+    const img = await loadPhoto(file);
+    url = photoJpeg(img, 800);
+    if (url.length > NOTE_PHOTO_MAX) url = photoJpeg(img, 600);
+    if (typeof img.close === 'function') img.close();
+  } catch (err) { console.error(err); toast('Couldn\'t read that photo'); return; }
+  if (url.length > NOTE_PHOTO_MAX) { toast('That photo is too big to save. Try another.'); return; }
+  if (NOTE !== draft) return;   // the sheet was closed meanwhile
+  draft.photo = url;
+  paintNotePhoto();
+}
+Object.assign(ACTIONS, {
+  'note-add': function (el) { haptic(); openNoteSheet(el.getAttribute('data-id'), null); },
+  'note-edit': function (el) { const n = noteById(el.getAttribute('data-id')); if (n) openNoteSheet(n.bookId, n); },
+  'note-type': function (el) { haptic(); setNoteType(el.getAttribute('data-v')); },
+  'note-paste': function () {
+    const draft = NOTE;
+    if (!draft) return;
+    const fail = function () { toast('Paste didn\'t work — long-press the box to paste'); };
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') { fail(); return; }
+    navigator.clipboard.readText().then(function (text) {
+      if (NOTE !== draft) return;
+      if (!text) { fail(); return; }
+      const ta = document.getElementById('note-text');
+      if (ta) { ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end'); draft.text = ta.value; }
+      else draft.text += text;
+      setNoteType('quote');
+    }, fail);
+  },
+  'note-photo-remove': function () { if (NOTE) { NOTE.photo = ''; paintNotePhoto(); } },
+  'note-photo-view': function (el) {
+    const n = noteById(el.getAttribute('data-id')), src = n && safePhoto(n.photo);
+    if (!src) return;
+    sheet('<img class="photo-full" src="' + esc(src) + '" alt="Photo for this note">'
+      + '<div class="sheet-actions"><button type="button" class="btn" data-act="sheet-cancel">Close</button></div>');
+  },
+  'note-save': function () {
+    const d = NOTE;
+    if (!d) return;
+    const text = d.text.trim();
+    if (!text && !d.photo) { toast('Write something first'); focusSheetField('note-text'); return; }
+    const raw = String(d.pos).trim(), pos = raw === '' ? null : readPos(raw);   // R1: saved only if filled
+    if (raw !== '' && pos === null) { toast('Type a number'); focusSheetField('note-pos'); return; }
+    const fields = { type: d.type, text: text, position: pos, unit: d.unit, tags: splitList(d.tags), photo: d.photo };
+    let doc;
+    if (d.id) {
+      const old = noteById(d.id);
+      if (!old) { NOTE = null; closeSheet(); toast('This note was deleted'); return; }
+      doc = Core.editNote(old, fields, Date.now());
+    } else {
+      if (!S.booksById[d.bookId]) { NOTE = null; closeSheet(); toast('This book is no longer in your library'); return; }
+      doc = Core.newNote(Object.assign({ bookId: d.bookId }, fields), Date.now());
+    }
+    return Store.set('notes', doc.id, doc).then(function () {
+      if (NOTE === d) { NOTE = null; closeSheet(); }
+      toast(d.id ? 'Note updated' : 'Note saved');
+    }, function (err) { console.error(err); toast('Couldn\'t save the note. Try again.'); });
+  },
+  'note-delete': async function (el) {
+    const n = noteById(el.getAttribute('data-id'));
+    if (!n) return;
+    const ok = await confirmSheet('Delete this note? This can\'t be undone.', 'Delete');
+    if (!ok) return;
+    try { await Store.remove('notes', n.id); } catch (err) { console.error(err); toast('Couldn\'t delete the note. Try again.'); return; }
+    toast('Note deleted');
+  },
+  'note-sort': function (el) {
+    haptic();
+    const v = el.getAttribute('data-v') === 'position' ? 'position' : 'date';
+    if (el.getAttribute('data-scope') === 'all') NOTES_UI.sort = v; else NOTES_UI.bookSort = v;
+    renderKeep();
+  }
+});
 
 // ---- Reading timer ----
 // One open session per book (S.opens); at most one runs. All times shown come from the open
@@ -2549,7 +2827,7 @@ Object.assign(ACTIONS, {
   'timer-resume': function (el) { haptic(); return startTimer(el.getAttribute('data-id'), true); },
   'timer-pause': function (el) { haptic(); return pauseTimer(el.getAttribute('data-id')); },
   'timer-stop': function (el) { haptic(); openStopSheet(el.getAttribute('data-id')); },
-  'timer-note': function () { toast('Notes come in the next build'); },
+  'timer-note': function (el) { haptic(); openNoteSheet(el.getAttribute('data-id'), null); },
   'timer-tap': function () {
     timerDetails = !timerDetails;
     const st = document.getElementById('t-stats'); if (st) st.hidden = !timerDetails;
@@ -2913,7 +3191,7 @@ Object.assign(ACTIONS, {
     toast('Book deleted');
     afterHistory(function () { if (route.name === 'book' && route.id === id) history.back(); });
   },
-  'sheet-cancel': function () { POS = null; FIN = null; DNF = null; TD = null; closeSheet(); },
+  'sheet-cancel': function () { POS = null; FIN = null; DNF = null; TD = null; NOTE = null; closeSheet(); },
   'pos-save': async function () {
     if (!POS) return;
     const b = S.booksById[POS.bookId]; if (!b) return;
@@ -3010,6 +3288,11 @@ function setDraft(path, v) {
     return;
   }
   if (path === 'goal.v') { if (GOAL) GOAL.v = v; return; }
+  if (path.indexOf('note.') === 0) {
+    const k = path.slice(5);
+    if (NOTE && (k === 'text' || k === 'pos' || k === 'tags')) NOTE[k] = v;
+    return;
+  }
   if (path === 'dnf.reason') { if (DNF) DNF.reason = v; return; }
   if (path === 'fin.review') { if (FIN) FIN.review = v; return; }
   if (path === 'fin.finish') {
@@ -3750,6 +4033,7 @@ document.addEventListener('input', function (e) {
   const t = e.target;
   if (!t || !t.getAttribute) return;
   if (t.getAttribute('data-lib') === 'q') { LIB.q = t.value; paintLib(); return; }
+  if (t.id === 'notes-q') { NOTES_UI.q = t.value; paintNotes(); return; }
   const d = t.getAttribute('data-draft');
   if (!d) return;
   setDraft(d, t.value);
@@ -3758,6 +4042,7 @@ document.addEventListener('input', function (e) {
 document.addEventListener('change', function (e) {
   const t = e.target;
   if (!t || !t.getAttribute) return;
+  if (t.id === 'note-photo-in') { const f = t.files && t.files[0]; t.value = ''; if (f) addNotePhoto(f); return; }
   const k = t.getAttribute('data-lib');
   if (k && k !== 'q') {
     LIB[k] = k === 'rating' || k === 'year' ? (parseInt(t.value, 10) || 0) : t.value;
