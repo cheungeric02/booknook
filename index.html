@@ -26,7 +26,7 @@
   --sans:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
   --r:20px;
 }
-[data-theme=dark]{
+[data-theme=dark],.timer-screen{
   --bg:#17110c; --bg2:#1f1711; --surface:#2a1f17; --surface2:#33261c; --line:#4a3726;
   --text:#efe4cc; --muted:#b5a385; --green:#3f7a55; --green-ink:#dff0e2; --green-soft:#24402f;
   --brass:#c9a45c; --wood1:#5a3b22; --wood2:#3b2615; --paper:#2a1f17;
@@ -278,6 +278,36 @@ a.btn{text-decoration:none}
 .nxt-res{display:flex;gap:14px;align-items:center}
 .nxt-res .meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .nxt-res .t{font-family:var(--serif);font-size:20px;line-height:1.15}
+
+/* reading timer: the full-screen timer is always dark (it re-declares the dark theme variables above) */
+.timer-screen{position:fixed;inset:0;z-index:30;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);color:var(--text)}
+.t-wrap{max-width:560px;margin:0 auto;padding:18px 18px calc(24px + env(safe-area-inset-bottom))}
+.t-panel{min-height:calc(100vh - 42px);min-height:calc(100dvh - 42px);display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
+.t-panel .topbar{width:100%;margin-bottom:0}
+.t-panel > .cover{align-self:center}
+.t-title{flex:1;min-width:0;font-family:var(--serif);font-size:20px;font-weight:600;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-clock{min-height:44px;padding:4px 10px;border-radius:16px;font-family:var(--serif);font-size:76px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1}
+@media (max-width:380px){ .t-clock{font-size:64px} }
+.t-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:100%}
+.t-stats[hidden]{display:none}
+.t-stat{display:flex;flex-direction:column;gap:2px;min-width:0;padding:10px 6px;border-radius:16px;background:var(--surface);border:1px solid var(--line)}
+.t-stat b{font-family:var(--serif);font-size:19px;line-height:1.15;overflow-wrap:anywhere}
+.t-ctrls{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
+.t-ctrls .btn{min-width:128px;min-height:56px}
+.t-hint{margin-top:auto;padding-top:8px}
+.t-more{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:28px 0 8px}
+.t-more .t-stat{padding:14px 10px;text-align:center}
+.t-wake{flex:none;min-height:44px;padding:0 4px;gap:10px;font-size:13px;color:var(--muted)}
+.t-compact{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.t-compact .t-mini{display:flex;flex-direction:column;min-width:96px}
+.t-compact .t-mini b{font-family:var(--serif);font-size:28px;font-weight:600;line-height:1.05;font-variant-numeric:tabular-nums}
+@media (min-width:700px){ .only-narrow{display:none!important} }
+@media (max-width:699px){ .only-wide{display:none!important} }
+.card-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.row-acts{display:flex;flex-wrap:wrap;gap:8px}
+.flag{color:var(--brass);font-size:12px;font-weight:700}
+.needs-review{border-color:var(--brass)}
+.sheet-actions.stack{flex-direction:column;align-items:stretch}
 </style>
 </head>
 <body>
@@ -794,6 +824,50 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       id: Core.sessionId('tick', t), bookId: null, readId: '', start: t, end: t, pausedMs: 0,
       durationMs: 0, fromPos: 0, toPos: 0, unit: 'page', device: '', source: 'tick', needsReview: false
     });
+  };
+
+  // Edits a saved session. durationMs moves `end` (start stays put; pausedMs is kept);
+  // fromPos/toPos are clamped to the book in the session's own unit; needsReview is a boolean.
+  // id, start, unit and source never change. Fields left out are kept.
+  Core.editSession = function (session, book, fields) {
+    const s = Core.normalizeSession(session), f = obj(fields);
+    const b = Object.assign({}, Core.normalizeBook(book), { unit: s.unit });
+    if (finiteTs(f.durationMs)) { s.durationMs = Math.max(0, f.durationMs); s.end = s.start + s.pausedMs + s.durationMs; }
+    if (finiteTs(f.fromPos)) s.fromPos = Core.clampPos(b, f.fromPos);
+    if (finiteTs(f.toPos)) s.toPos = Core.clampPos(b, f.toPos);
+    if (typeof f.needsReview === 'boolean') s.needsReview = f.needsReview;
+    return s;
+  };
+
+  // Timer clock face: 'm:ss' under an hour, else 'h:mm:ss'.
+  Core.fmtClock = function (ms) {
+    const t = Math.floor(num(ms) / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60;
+    const two = function (n) { return (n < 10 ? '0' : '') + n; };
+    return h ? h + ':' + two(m) + ':' + two(sec) : m + ':' + two(sec);
+  };
+
+  // Open timers that need attention now, by Core.timerState: {autostop: [...], ask: [...]}.
+  Core.forgottenTimers = function (opens, now, settings) {
+    const out = { autostop: [], ask: [] };
+    openList(opens).forEach(function (o) {
+      const st = Core.timerState(o, now, settings);
+      if (st === 'autostop' || st === 'ask') out[st].push(o);
+    });
+    return out;
+  };
+
+  // A picked local clock time 'HH:MM' as the latest moment in [start, now] with that time
+  // (a session may cross midnight), or null when no such moment exists.
+  Core.clockTimeIn = function (hhmm, start, now) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(str(hhmm));
+    if (!m || +m[1] > 23 || +m[2] > 59 || !finiteTs(start) || !finiteTs(now) || now < start) return null;
+    const d = new Date(now);
+    for (let back = 0; back < 400; back++) {
+      const t = new Date(d.getFullYear(), d.getMonth(), d.getDate() - back, +m[1], +m[2]).getTime();
+      if (t < start) return null;
+      if (t <= now) return t;
+    }
+    return null;
   };
 
   // ---- stats ----
@@ -1548,6 +1622,8 @@ async function seedDemoRun() {
 // ---- app state: rebuilt from the store watchers. Never hold a reference into S across an await. ----
 const S = { user: null, books: [], sessions: [], opens: [], notes: [], settings: Core.normalizeSettings({}), booksById: {} };
 let route = { name: 'home' };
+// Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
+let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
 const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit'];
 const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book' };
 const NAV = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['calendar', '▦', 'Calendar'], ['stats', '◔', 'Stats']];
@@ -1696,6 +1772,8 @@ function cleanRoute(r) {
 }
 let fadeTimer = null;
 function showRoute(r) {
+  stopTick();                                   // the 1 s timer tick never outlives its screen
+  if (r.name === 'timer' && route.name !== 'timer') timerDetails = false;
   route = r;
   if (r.name !== 'add') { stopScan(); clearTimeout(searchTimer); }   // camera and pending search never outlive Add
   hideSheet();
@@ -1773,9 +1851,12 @@ function render() {
   const app = $('#app');
   if (!app) return;
   renderDirty = false; editGroup = null;
+  stopTick();
+  if (route.name !== 'timer') wakeRelease();
   const fn = SCREENS[route.name];
   app.innerHTML = fn ? fn() : header(TITLES[route.name] || '');
   if (AFTER_RENDER[route.name]) AFTER_RENDER[route.name]();
+  startTick();
 }
 const AFTER_RENDER = {};   // per-screen hooks that need the fresh DOM (e.g. re-attaching the camera)
 function isField(el) {
@@ -1906,6 +1987,8 @@ const PATHS = {
   list: 'M3 5h18v2H3zm0 6h18v2H3zm0 6h18v2H3z',
   edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
   play: 'M8 5v14l11-7z',
+  pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
+  stop: 'M6 6h12v12H6z',
   pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
   search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'
 };
@@ -2077,9 +2160,21 @@ function readRow(b, r) {
     + (r.status === 'dnf' ? '<p class="sub">Stopped at ' + esc(posShort(b.unit, r.dnfPos)) + (r.dnfReason ? ' · ' + esc(r.dnfReason) : '') + '</p>' : '')
     + (r.review ? '<p class="review">' + esc(r.review) + '</p>' : '') + '</li>';
 }
+function sessionRange(s) { return posShort(s.unit, s.fromPos) + ' → ' + posShort(s.unit, s.toPos).replace(/^(p\.|loc\.) /, ''); }
+// A session row with its actions: Confirm / Trim / Delete while it needs review, else Edit / Delete.
+function sessionActs(s) {
+  const id = esc(s.id);
+  return '<div class="row-acts">' + (s.needsReview
+    ? '<button type="button" class="btn small" data-act="sess-confirm" data-id="' + id + '"' + busyAttr('sess-confirm:' + s.id) + '>Confirm</button>'
+      + '<button type="button" class="btn tonal small" data-act="sess-trim" data-id="' + id + '">Trim</button>'
+    : '<button type="button" class="btn tonal small" data-act="sess-edit" data-id="' + id + '">Edit</button>')
+    + '<button type="button" class="btn ghost small" data-act="sess-delete" data-id="' + id + '"' + busyAttr('sess-delete:' + s.id) + '>Delete</button></div>';
+}
 function sessionRow(s) {
   return '<li class="row"><div class="row-main"><strong>' + esc(fmtDate(s.start)) + '</strong><span class="sub">' + esc(fmtDur(s.durationMs)) + '</span></div>'
-    + '<span class="sub">' + esc(posShort(s.unit, s.fromPos) + ' → ' + posShort(s.unit, s.toPos).replace(/^(p\.|loc\.) /, '')) + '</span></li>';
+    + '<span class="sub">' + esc(sessionRange(s)) + '</span>'
+    + (s.needsReview ? '<span class="flag">Needs review · the timer ran too long and was stopped. Not counted until you confirm it.</span>' : '')
+    + sessionActs(s) + '</li>';
 }
 SCREENS.book = function () {
   const b = S.booksById[route.id];
@@ -2096,7 +2191,11 @@ SCREENS.book = function () {
     + '<p class="sub">' + esc(meta.join(' · ')) + '</p></div></div>';
   let main = '';
   if (done) main = '<button type="button" class="btn" data-act="book-again" data-id="' + id + '"' + busyAttr('book-again:' + b.id) + '>Read again</button>';
-  else if (b.status !== 'dnf') main = '<button type="button" class="btn" data-act="book-start" data-id="' + id + '">' + icon('play', 20) + (hasOpenTimer(b.id) ? 'Resume' : 'Start reading') + '</button>';
+  else if (b.status !== 'dnf') {
+    // Phones get one button that opens the full-screen timer; wide screens (>= 700px) a compact control in place.
+    main = '<button type="button" class="btn only-narrow" data-act="book-start" data-id="' + id + '"' + busyAttr('book-start:' + b.id) + '>' + icon('play', 20) + (hasOpenTimer(b.id) ? 'Resume' : 'Start reading') + '</button>'
+      + compactTimer(b);
+  }
   const progress = '<section class="card"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round((f || 0) * 100) + '"><span style="width:' + ((f || 0) * 100) + '%"></span></div>'
     + '<p>' + esc(progressText(b)) + '</p>'
     + (pred && pred.msLeft > 0 ? '<p class="sub">' + esc(fmtDur(pred.msLeft)) + ' left · Finish around ' + esc(fmtDate(pred.finishDate)) + '</p>' : '')
@@ -2122,7 +2221,8 @@ SCREENS.book = function () {
   const readsCard = '<section class="card"><h3>' + (n ? 'Read ' + n + '×' : 'Reads') + '</h3>'
     + (reads.length ? '<ul class="rows">' + reads.map(function (r) { return readRow(b, r); }).join('') + '</ul>' : '<p class="sub">Not started yet.</p>') + '</section>';
   const sess = S.sessions.filter(function (s) { return s.bookId === b.id; }).sort(function (x, y) { return y.start - x.start; });
-  const sessCard = '<section class="card"><h3>Sessions</h3>'
+  const sessCard = '<section class="card" id="book-sessions"><div class="card-h"><h3>Sessions</h3>'
+    + '<button type="button" class="btn tonal small" data-act="sess-add" data-id="' + id + '">' + icon('plus', 18) + 'Add a past session</button></div>'
     + (sess.length ? '<ul class="rows">' + sess.map(sessionRow).join('') + '</ul>' : '<p class="sub">No reading sessions yet.</p>') + '</section>';
   const notesCard = '<section class="card" id="book-notes"><h3>Notes</h3><p class="sub">No notes yet.</p></section>';   // Task 11 fills this
   return backHeader(b.title || 'Untitled', '<button type="button" class="iconbtn" data-act="book-edit" data-id="' + id + '" aria-label="Edit book" title="Edit book">' + icon('edit', 20) + '</button>')
@@ -2130,8 +2230,452 @@ SCREENS.book = function () {
     + '<button type="button" class="btn ghost bk-del" data-act="book-delete" data-id="' + id + '">Delete book</button>';
 };
 
-// Task 10 replaces this with the real timer.
-function startTimer(bookId) { toast('Timer comes in a later build'); }
+// ---- Reading timer ----
+// One open session per book (S.opens); at most one runs. All times shown come from the open
+// session's timestamps (Core.elapsedMs), never from a counter, so a reload or a sleeping phone
+// can't drift the clock.
+const wideMQ = window.matchMedia ? window.matchMedia('(min-width:700px)') : null;
+function isWide() { return wideMQ ? wideMQ.matches : window.innerWidth >= 700; }
+if (wideMQ) {
+  const onWide = function () { requestRender(); };
+  if (wideMQ.addEventListener) wideMQ.addEventListener('change', onWide); else if (wideMQ.addListener) wideMQ.addListener(onWide);
+}
+function openKey(o) { return o.bookId + '_' + o.start; }
+function saveOpens(list) { return Promise.all(list.map(function (o) { return Store.set('openSessions', o.bookId, o); })); }
+function clockTime(ts) { return new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).toLowerCase(); }
+function startedAt(ts) { return (localKey(ts) === localKey(Date.now()) ? '' : shortDate(ts) + ', ') + clockTime(ts); }
+function hhmm(ts) { const d = new Date(ts); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function posStr(v) { return String(v ? Math.round(v * 10) / 10 : 0); }
+function readPos(raw) { const t = String(raw == null ? '' : raw).trim(), n = Number(t); return t === '' || !isFinite(n) || n < 0 ? null : n; }
+function focusSheetField(id) { const i = document.getElementById(id); if (i) i.focus({ preventScroll: true }); }
+
+// R1: Start/Resume. Starting one book pauses any other running timer, never stops it.
+// `stay` keeps the current screen (Resume on the timer screen or the compact control).
+async function startTimer(bookId, stay) {
+  const b = S.booksById[bookId];
+  if (!b || b.status === 'read' || b.status === 'dnf') return;   // finished/DNF books start via Read again
+  const now = Date.now();
+  const patch = b.status === 'want' || b.status === 'paused' ? Core.startReading(b, now) : { lastReadAt: now };
+  const cr = Core.currentRead(Object.assign({}, b, patch));
+  try {
+    await saveOpens(Core.startOrResume(S.opens, b.id, cr ? cr.readId : '', now));
+    await Store.update('books', b.id, patch);
+  } catch (err) { console.error(err); toast('Couldn\'t start the timer. Try again.'); return; }
+  if (stay) return;
+  if (!isWide()) go({ name: 'timer', id: bookId });
+  else if (!(route.name === 'book' && route.id === bookId)) go({ name: 'book', id: bookId });   // the compact control lives there
+}
+function pauseTimer(bookId) {
+  return saveOpens(Core.pause(S.opens, bookId, Date.now()).filter(function (o) { return o.bookId === bookId; }))
+    .catch(function (err) { console.error(err); toast('Couldn\'t pause. Try again.'); });
+}
+
+// -- the 1 s tick (R4): runs only while a running timer's clock is on screen --
+function liveTodayMs(now) {
+  const h = S.settings.dayEndsHour, today = Core.dayKey(now, h);
+  let ms = Core.todayMs(S.sessions, S.settings, now);
+  S.opens.forEach(function (o) { if (Core.dayKey(o.start, h) === today) ms += Core.elapsedMs(o, now); });
+  return ms;
+}
+function paintTick() {
+  const now = Date.now();
+  document.querySelectorAll('#app [data-elapsed]').forEach(function (el) {
+    const o = openFor(el.getAttribute('data-elapsed'));
+    el.textContent = Core.fmtClock(o ? Core.elapsedMs(o, now) : 0);
+  });
+  const t = document.querySelector('#app [data-today]');
+  if (t) t.textContent = fmtDur(liveTodayMs(now));
+}
+function stopTick() { if (tickTimer) { clearInterval(tickTimer); tickTimer = null; } }
+function startTick() {
+  stopTick();
+  const on = Array.prototype.some.call(document.querySelectorAll('#app [data-elapsed]'), function (el) {
+    const o = openFor(el.getAttribute('data-elapsed'));
+    return !!o && o.running && el.getClientRects().length > 0;
+  });
+  if (on) tickTimer = setInterval(paintTick, 1000);
+}
+
+// -- keep the screen awake on the timer screen (Screen Wake Lock; the toggle is hidden without it) --
+const WAKE_OK = !!(navigator.wakeLock && typeof navigator.wakeLock.request === 'function');
+function wakeAcquire() {
+  if (!WAKE_OK || !wakeOn || wakeSentinel || route.name !== 'timer' || document.visibilityState !== 'visible') return;
+  wakeSentinel = 'pending';
+  navigator.wakeLock.request('screen').then(function (s) {
+    if (wakeSentinel !== 'pending' || !wakeOn || route.name !== 'timer') { s.release().catch(function () {}); if (wakeSentinel === 'pending') wakeSentinel = null; return; }
+    wakeSentinel = s;
+    s.addEventListener('release', function () { if (wakeSentinel === s) wakeSentinel = null; });
+  }).catch(function (err) {
+    wakeSentinel = null; console.warn('Wake lock failed', err);
+    if (wakeOn) { wakeOn = false; toast('Couldn\'t keep the screen on'); render(); }
+  });
+}
+function wakeRelease() {
+  const s = wakeSentinel; wakeSentinel = null;
+  if (s && s !== 'pending') s.release().catch(function () {});
+}
+
+// -- full-screen timer (phones; always dark) --
+function tStat(label, valueHtml) { return '<div class="t-stat"><span class="sub">' + esc(label) + '</span><b>' + valueHtml + '</b></div>'; }
+function paceText(b) {
+  const pph = Core.pagesPerHour(S.sessions, S.booksById, b.id);
+  if (!(pph > 0)) return '–';
+  if (b.unit === 'percent' && b.pageCount > 0) return fmtNum(pph / b.pageCount * 100) + '%/hr';
+  return Math.round(pph) + ' pages/hr';
+}
+function posValue(b) {
+  const total = Core.total(b);
+  return b.unit === 'percent' ? fmtNum(b.currentPos) + '%' : fmtNum(b.currentPos) + (total > 0 ? ' / ' + fmtNum(total) : '');
+}
+SCREENS.timer = function () {
+  const b = S.booksById[route.id];
+  const top = function (title, extra) {
+    return '<header class="topbar"><button type="button" class="iconbtn" data-act="back" aria-label="Back" title="Back">' + icon('back', 22) + '</button>'
+      + '<span class="t-title">' + esc(title) + '</span>' + (extra || '') + '</header>';
+  };
+  const shell = function (inner, more) {
+    return '<div class="timer-screen" data-act="timer-tap"><div class="t-wrap"><div class="t-panel">' + inner + '</div>' + (more || '') + '</div></div>';
+  };
+  if (!b) return shell(top(TITLES.timer) + '<p class="status">' + (S.user ? 'This book is not in your library.' : 'Loading…') + '</p>');
+  const o = openFor(b.id), id = esc(b.id), now = Date.now();
+  if (!o) {
+    return shell(top(b.title || 'Untitled') + coverEl(b, 'l') + '<p class="sub">No timer is running for this book.</p>'
+      + (b.status === 'read' || b.status === 'dnf' ? '' : '<button type="button" class="btn" data-act="timer-resume" data-id="' + id + '"' + busyAttr('timer-resume:' + b.id) + '>' + icon('play', 20) + 'Start reading</button>'));
+  }
+  const wake = WAKE_OK ? '<button type="button" class="toggle-row t-wake" role="switch" aria-checked="' + wakeOn + '" data-act="timer-wake">'
+    + '<span>Keep screen on</span><span class="switch" aria-hidden="true" aria-checked="' + wakeOn + '"></span></button>' : '';
+  const pred = Core.predict(b, S.sessions, S.booksById, S.settings, now);
+  const left = pred && pred.msLeft > 0 ? fmtDur(pred.msLeft) : '–';
+  const finish = pred && pred.finishDate > 0 && pred.msLeft > 0 ? shortDate(pred.finishDate) : '–';
+  return shell(top(b.title || 'Untitled', wake) + coverEl(b, 'l')
+    + '<p class="sub">' + (o.running ? 'This session' : 'Paused') + '</p>'
+    + '<button type="button" class="t-clock" data-act="timer-tap" aria-expanded="' + timerDetails + '" aria-controls="t-stats"><span data-elapsed="' + id + '">' + Core.fmtClock(Core.elapsedMs(o, now)) + '</span></button>'
+    + '<div class="t-stats" id="t-stats"' + (timerDetails ? '' : ' hidden') + '>'
+    + tStat('Today', '<span data-today>' + esc(fmtDur(liveTodayMs(now))) + '</span>') + tStat(UNIT_WORD[b.unit], esc(posValue(b))) + tStat('Time left', esc(left)) + '</div>'
+    + '<div class="t-ctrls">' + (o.running
+      ? '<button type="button" class="btn tonal" data-act="timer-pause" data-id="' + id + '"' + busyAttr('timer-pause:' + b.id) + '>' + icon('pause', 20) + 'Pause</button>'
+      : '<button type="button" class="btn tonal" data-act="timer-resume" data-id="' + id + '"' + busyAttr('timer-resume:' + b.id) + '>' + icon('play', 20) + 'Resume</button>')
+    + '<button type="button" class="btn" data-act="timer-stop" data-id="' + id + '">' + icon('stop', 20) + 'Stop</button></div>'
+    + '<button type="button" class="btn ghost" data-act="timer-note" data-id="' + id + '">' + icon('plus', 18) + 'Note</button>'
+    + '<p class="sub t-hint">Scroll down for pace and finish date</p>',
+    '<section class="t-more" aria-label="Pace">' + tStat('Pace', esc(paceText(b))) + tStat('Finish around', esc(finish)) + '</section>');
+};
+AFTER_RENDER.timer = function () { wakeAcquire(); };
+
+// -- compact control on the book page (>= 700px) --
+function compactTimer(b) {
+  const o = openFor(b.id), id = esc(b.id);
+  if (!o) return '<button type="button" class="btn only-wide" data-act="timer-resume" data-id="' + id + '"' + busyAttr('timer-resume:' + b.id) + '>' + icon('play', 20) + 'Start reading</button>';
+  return '<div class="t-compact only-wide"><span class="t-mini"><span class="sub">' + (o.running ? 'This session' : 'Paused') + '</span>'
+    + '<b data-elapsed="' + id + '">' + Core.fmtClock(Core.elapsedMs(o, Date.now())) + '</b></span>'
+    + (o.running
+      ? '<button type="button" class="btn tonal" data-act="timer-pause" data-id="' + id + '"' + busyAttr('timer-pause:' + b.id) + '>' + icon('pause', 20) + 'Pause</button>'
+      : '<button type="button" class="btn tonal" data-act="timer-resume" data-id="' + id + '"' + busyAttr('timer-resume:' + b.id) + '>' + icon('play', 20) + 'Resume</button>')
+    + '<button type="button" class="btn" data-act="timer-stop" data-id="' + id + '">' + icon('stop', 20) + 'Stop</button></div>';
+}
+
+// -- timer sheets: Stop, pace check, Still reading?, session edit/trim, past session --
+let TD = null;   // the open timer sheet's draft; text fields write into it via data-draft="td.<key>"
+function posInput(b, key, val, enter, elId, label) {
+  const total = Core.total(b);
+  return '<label class="field"><span>' + esc(label) + (total > 0 ? ' (of ' + fmtNum(total) + ')' : '') + '</span>'
+    + '<input class="input" id="' + elId + '" type="number" inputmode="decimal" min="0"' + (total > 0 ? ' max="' + total + '"' : '') + ' step="any"'
+    + ' data-draft="td.' + key + '"' + (enter ? ' data-enter="' + enter + '"' : '') + ' value="' + esc(val) + '"></label>';
+}
+function minsInput(label, enter) {
+  return '<label class="field"><span>' + esc(label) + '</span><input class="input" id="td-mins" type="number" inputmode="numeric" min="1" step="1"'
+    + ' data-draft="td.mins"' + (enter ? ' data-enter="' + enter + '"' : '') + ' value="' + esc(TD.mins) + '"></label>';
+}
+function openStopSheet(bookId) {
+  const b = S.booksById[bookId], o = openFor(bookId);
+  if (!b || !o) return;
+  const now = Date.now();
+  TD = { kind: 'stop', bookId: b.id, start: o.start, endAt: now, v: posStr(b.currentPos), mins: '', session: null, pos: 0 };
+  sheet('<h3>Where did you stop?</h3><p class="sub">' + esc(fmtDur(Core.elapsedMs(o, now))) + ' this session · started at ' + esc(startedAt(o.start)) + '</p>'
+    + posInput(b, 'v', TD.v, 'stop-save', 'td-v', UNIT_WORD[b.unit])
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Keep reading</button>'
+    + '<button type="button" class="btn" data-act="stop-save">Save</button></div>');
+  focusSheetField('td-v');
+}
+function forgotSheetHtml(b, usual) {
+  const s = TD.session, pages = Core.equivPages(b, s.fromPos, s.toPos);
+  return '<h3>Did you forget to stop the timer?</h3>'
+    + '<p class="sub">' + esc(fmtDur(s.durationMs)) + ' for ' + esc(fmtNum(pages)) + ' page' + (pages === 1 ? '' : 's') + ' is much slower than your usual '
+    + esc(Math.round(usual)) + ' pages an hour. Trim it to the time you actually read.</p>'
+    + minsInput('Minutes you read', 'forgot-trim')
+    + '<div class="sheet-actions stack"><button type="button" class="btn" data-act="forgot-trim">Trim and save</button>'
+    + '<button type="button" class="btn ghost" data-act="forgot-keep">Keep ' + esc(fmtDur(s.durationMs)) + '</button></div>';
+}
+// Saves a closed session: the session first (so nothing is lost), then the book's position,
+// then the open session is removed. A position at the end of the book opens Finished!.
+async function commitStop(bookId, session, pos) {
+  const b = S.booksById[bookId];
+  try {
+    await Store.set('sessions', session.id, session);
+    if (b) await Store.update('books', b.id, Core.setPos(b, pos, Date.now()));
+    await Store.remove('openSessions', session.bookId);
+  } catch (err) { console.error(err); toast('Couldn\'t save. Try again.'); return; }
+  TD = null;
+  const total = b ? Core.total(b) : 0;
+  const finished = !!b && total > 0 && Core.clampPos(b, pos) >= total && b.status !== 'read';
+  toast('Session saved');
+  const then = finished ? function () { const f = S.booksById[bookId]; if (f && f.status !== 'read') openFinished(f); } : null;
+  if (route.name === 'timer') { closeSheet(); leaveTimer(then); }
+  else if (then) then();   // Finished! replaces this sheet in place
+  else closeSheet();
+}
+// Back to the screen the timer was opened from, then run `then` (e.g. open Finished!).
+function leaveTimer(then) {
+  afterHistory(function () {
+    if (route.name !== 'timer') { if (then) then(); return; }
+    const once = function () { window.removeEventListener('popstate', once); setTimeout(function () { if (then) then(); }, 0); };
+    window.addEventListener('popstate', once);
+    history.back();
+  });
+}
+
+// -- forgotten timers (R5): on boot and whenever the app becomes visible --
+const keptGoing = new Set();   // "Keep going" answers this app run (openKey); asked again on the next app open
+let forgottenBusy = false, dataReady = false;
+function checkForgotten() {
+  if (!dataReady || forgottenBusy) return;
+  const f = Core.forgottenTimers(S.opens, Date.now(), S.settings);
+  const auto = f.autostop.filter(function (o) { return !!S.booksById[o.bookId]; });
+  const ask = f.ask.filter(function (o) { return !!S.booksById[o.bookId] && !keptGoing.has(openKey(o)); });
+  if (!auto.length && (!ask.length || sheetOpen())) return;
+  forgottenBusy = true;
+  (async function () {
+    try {
+      for (const o of auto) {
+        const b = S.booksById[o.bookId];
+        if (!b) continue;
+        const s = Core.autoStop(o, b, S.settings);   // needsReview: excluded from stats until she confirms
+        await Store.set('sessions', s.id, s);
+        await Store.remove('openSessions', o.bookId);
+      }
+      if (auto.length) toast((auto.length === 1 ? 'A timer' : auto.length + ' timers') + ' ran over ' + S.settings.timerAutoStopHours + ' h and stopped. Review on Home.');
+      if (ask.length && !sheetOpen()) {
+        const o = openFor(ask[0].bookId);
+        if (o && o.start === ask[0].start) openAskSheet(o);
+      }
+    } catch (err) { console.error(err); }
+    finally { forgottenBusy = false; }
+  })();
+}
+function openAskSheet(o) {
+  const b = S.booksById[o.bookId];
+  if (!b) return;
+  TD = { kind: 'ask', bookId: o.bookId, start: o.start, v: posStr(b.currentPos), time: '' };
+  sheet('<h3>Still reading?</h3><p>' + esc(b.title || 'Untitled') + '</p>'
+    + '<p class="sub">You started at ' + esc(startedAt(o.start)) + '. The timer has run for ' + esc(fmtDur(Core.elapsedMs(o, Date.now()))) + '.</p>'
+    + '<div class="sheet-actions stack"><button type="button" class="btn" data-act="ask-keep">Keep going</button>'
+    + '<button type="button" class="btn tonal" data-act="ask-pick">Stop at a time I pick</button>'
+    + '<button type="button" class="btn ghost" data-act="ask-discard">Discard</button></div>');
+}
+function askOpen() {
+  const o = TD && openFor(TD.bookId);
+  return o && o.start === TD.start ? o : null;
+}
+
+// -- session edit / trim / past session --
+function sessById(id) { return S.sessions.find(function (s) { return s.id === id; }) || null; }
+function openSessSheet(s, mode) {
+  const b = Object.assign({}, S.booksById[s.bookId] || {}, { unit: s.unit });
+  TD = { kind: mode, sessionId: s.id, mins: String(Math.max(1, Math.round(s.durationMs / 60000))), from: posStr(s.fromPos), to: posStr(s.toPos) };
+  const when = '<p class="sub">' + esc(fmtDate(s.start) + ', ' + clockTime(s.start)) + '</p>';
+  sheet(mode === 'trim'
+    ? '<h3>Trim session</h3>' + when + '<p class="sub">The timer ran ' + esc(fmtDur(s.durationMs)) + '. How long did you actually read?</p>' + minsInput('Minutes you read', 'sess-save')
+      + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button><button type="button" class="btn" data-act="sess-save">Save</button></div>'
+    : '<h3>Edit session</h3>' + when + minsInput('Minutes', 'sess-save')
+      + '<div class="row2">' + posInput(b, 'from', TD.from, 'sess-save', 'td-from', 'From') + posInput(b, 'to', TD.to, 'sess-save', 'td-to', 'To') + '</div>'
+      + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button><button type="button" class="btn" data-act="sess-save">Save</button></div>');
+}
+function openManualSheet(b) {
+  TD = { kind: 'manual', bookId: b.id, date: localKey(Date.now()), start: '', end: '', mins: '', from: posStr(b.currentPos), to: posStr(b.currentPos) };
+  sheet('<h3>Add a past session</h3>'
+    + '<label class="field"><span>Date</span><input class="input" id="td-date" type="date" max="' + localKey(Date.now()) + '" data-draft="td.date" value="' + esc(TD.date) + '"></label>'
+    + '<div class="row2"><label class="field"><span>Start</span><input class="input" id="td-start" type="time" data-draft="td.start"></label>'
+    + '<label class="field"><span>End</span><input class="input" id="td-end" type="time" data-draft="td.end"></label></div>'
+    + minsInput('Or minutes read', 'manual-save')
+    + '<div class="row2">' + posInput(b, 'from', TD.from, 'manual-save', 'td-from', 'From') + posInput(b, 'to', TD.to, 'manual-save', 'td-to', 'To') + '</div>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button><button type="button" class="btn" data-act="manual-save">Save</button></div>');
+}
+// 'YYYY-MM-DD' + 'HH:MM' (+ days) -> local epoch ms, or null.
+function atLocal(key, time, plusDays) {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || '')), t = /^(\d{1,2}):(\d{2})$/.exec(String(time || ''));
+  if (!d || !t) return null;
+  const ms = new Date(+d[1], +d[2] - 1, +d[3] + (plusDays || 0), +t[1], +t[2]).getTime();
+  return isFinite(ms) ? ms : null;
+}
+// R2: a status change from the book page first closes that book's open timer at `toPos` and saves it.
+async function stopOpenForStatus(b, toPos) {
+  const o = openFor(b.id);
+  if (!o) return false;
+  const s = Core.closeSession(o, b, toPos, Date.now());
+  await Store.set('sessions', s.id, s);
+  await Store.remove('openSessions', b.id);
+  return true;
+}
+
+Object.assign(ACTIONS, {
+  'timer-resume': function (el) { haptic(); return startTimer(el.getAttribute('data-id'), true); },
+  'timer-pause': function (el) { haptic(); return pauseTimer(el.getAttribute('data-id')); },
+  'timer-stop': function (el) { haptic(); openStopSheet(el.getAttribute('data-id')); },
+  'timer-note': function () { toast('Notes come in the next build'); },
+  'timer-tap': function () {
+    timerDetails = !timerDetails;
+    const st = document.getElementById('t-stats'); if (st) st.hidden = !timerDetails;
+    const c = document.querySelector('#app .t-clock'); if (c) c.setAttribute('aria-expanded', String(timerDetails));
+    if (timerDetails) paintTick();
+  },
+  'timer-wake': function () {
+    haptic();
+    wakeOn = !wakeOn;
+    if (wakeOn) wakeAcquire(); else wakeRelease();
+    render();
+  },
+  'stop-save': function () {
+    if (!TD || TD.kind !== 'stop') return;
+    const b = S.booksById[TD.bookId], o = openFor(TD.bookId);
+    if (!b || !o || o.start !== TD.start) { TD = null; closeSheet(); toast('This timer was already stopped'); return; }
+    const n = readPos(TD.v);
+    if (n === null) { toast('Type a number'); return; }
+    const session = Core.closeSession(o, b, n, TD.endAt, { endAt: TD.endAt });
+    const usual = Core.pagesPerHour(S.sessions, S.booksById, b.id);
+    if (b.pageCount > 0 && Core.paceLooksForgotten(session, b, usual)) {
+      const pages = Core.equivPages(b, session.fromPos, session.toPos);
+      TD.kind = 'forgot'; TD.session = session; TD.pos = n;
+      TD.mins = String(Math.max(1, Math.min(Math.round(session.durationMs / 60000), Math.round(pages / usual * 60))));
+      sheet(forgotSheetHtml(b, usual));
+      return;
+    }
+    return commitStop(b.id, session, n);
+  },
+  'forgot-keep': function () {
+    if (!TD || TD.kind !== 'forgot') return;
+    return commitStop(TD.bookId, TD.session, TD.pos);
+  },
+  'forgot-trim': function () {
+    if (!TD || TD.kind !== 'forgot') return;
+    const raw = String(TD.mins).trim(), mins = Number(raw);
+    if (raw === '' || !isFinite(mins) || mins <= 0) { toast('Type the minutes you read'); return; }
+    const ms = Math.round(mins * 60000);
+    if (ms > TD.session.durationMs) { toast('That\'s longer than the timer ran'); return; }
+    const b = S.booksById[TD.bookId] || {};
+    return commitStop(TD.bookId, Core.editSession(TD.session, b, { durationMs: ms }), TD.pos);
+  },
+  'ask-keep': function () {
+    if (TD && TD.kind === 'ask') keptGoing.add(TD.bookId + '_' + TD.start);
+    TD = null; closeSheet();
+    setTimeout(checkForgotten, 0);   // another timer may be waiting to ask
+  },
+  'ask-pick': function () {
+    const o = askOpen(), b = o && S.booksById[o.bookId];
+    if (!o || !b) { TD = null; closeSheet(); return; }
+    TD.kind = 'pick';
+    TD.time = hhmm(Math.min(o.start + 3600000, Date.now()));
+    sheet('<h3>When did you stop?</h3><p class="sub">' + esc(b.title || 'Untitled') + ' · started at ' + esc(startedAt(o.start)) + '</p>'
+      + '<label class="field"><span>Stopped at</span><input class="input" id="td-time" type="time" data-draft="td.time" value="' + esc(TD.time) + '"></label>'
+      + posInput(b, 'v', TD.v, 'stopat-save', 'td-v', 'Where did you stop? ' + UNIT_WORD[b.unit])
+      + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="ask-back">Back</button>'
+      + '<button type="button" class="btn" data-act="stopat-save">Save</button></div>');
+  },
+  'ask-back': function () { const o = askOpen(); if (o) openAskSheet(o); else { TD = null; closeSheet(); } },
+  'stopat-save': function () {
+    if (!TD || TD.kind !== 'pick') return;
+    const o = askOpen(), b = o && S.booksById[o.bookId];
+    if (!o || !b) { TD = null; closeSheet(); toast('This timer was already stopped'); return; }
+    const endAt = Core.clockTimeIn(TD.time, o.start, Date.now());
+    if (endAt === null) { toast('Pick a time between ' + clockTime(o.start) + ' and now'); return; }
+    const n = readPos(TD.v);
+    if (n === null) { toast('Type a number'); return; }
+    return commitStop(b.id, Core.closeSession(o, b, n, endAt, { endAt: endAt }), n);
+  },
+  'ask-discard': async function () {
+    const o = askOpen();
+    if (!o) { TD = null; closeSheet(); return; }
+    const bookId = o.bookId, start = o.start;
+    const ok = await confirmSheet('Discard this timer? Its ' + fmtDur(Core.elapsedMs(o, Date.now())) + ' won\'t be saved. This can\'t be undone.', 'Discard');
+    const again = openFor(bookId);
+    if (!ok) { if (again && again.start === start) openAskSheet(again); return; }
+    if (!again || again.start !== start) return;
+    try { await Store.remove('openSessions', bookId); } catch (err) { console.error(err); toast('Couldn\'t discard. Try again.'); return; }
+    TD = null;
+    toast('Timer discarded');
+    if (route.name === 'timer' && route.id === bookId) leaveTimer(null);
+  },
+  'sess-add': function (el) { const b = bookFromEl(el); if (b) openManualSheet(b); },
+  'sess-edit': function (el) { const s = sessById(el.getAttribute('data-id')); if (s) openSessSheet(s, 'edit'); },
+  'sess-trim': function (el) { const s = sessById(el.getAttribute('data-id')); if (s) openSessSheet(s, 'trim'); },
+  'sess-confirm': function (el) {
+    const s = sessById(el.getAttribute('data-id'));
+    if (!s) return;
+    haptic();
+    return Store.update('sessions', s.id, { needsReview: false }).then(function () { toast('Session confirmed'); })
+      .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+  },
+  'sess-delete': async function (el) {
+    const s = sessById(el.getAttribute('data-id'));
+    if (!s) return;
+    const id = s.id;
+    const ok = await confirmSheet('Delete this session (' + fmtDur(s.durationMs) + ' on ' + fmtDate(s.start) + ')? This can\'t be undone.', 'Delete');
+    if (!ok) return;
+    try { await Store.remove('sessions', id); } catch (err) { console.error(err); toast('Couldn\'t delete. Try again.'); return; }
+    toast('Session deleted');
+  },
+  'sess-save': function () {
+    if (!TD || (TD.kind !== 'edit' && TD.kind !== 'trim')) return;
+    const s = sessById(TD.sessionId);
+    if (!s) { TD = null; closeSheet(); return; }
+    const raw = String(TD.mins).trim(), mins = Number(raw);
+    if (raw === '' || !isFinite(mins) || mins <= 0) { toast('Type the minutes'); return; }
+    const fields = { durationMs: Math.round(mins * 60000) };
+    if (TD.kind === 'trim') {
+      if (fields.durationMs > s.durationMs) { toast('That\'s longer than the timer ran'); return; }
+      fields.needsReview = false;
+    } else {
+      const f = readPos(TD.from), t = readPos(TD.to);
+      if (f === null || t === null) { toast('Type a number'); return; }
+      fields.fromPos = f; fields.toPos = t;
+    }
+    const next = Core.editSession(s, S.booksById[s.bookId] || {}, fields);
+    TD = null; closeSheet();
+    return Store.set('sessions', next.id, next).then(function () { toast('Session saved'); })
+      .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+  },
+  'manual-save': function () {
+    if (!TD || TD.kind !== 'manual') return;
+    const b = S.booksById[TD.bookId];
+    if (!b) { TD = null; closeSheet(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(TD.date)) { toast('Pick a date'); return; }
+    const now = Date.now(), raw = String(TD.mins).trim(), mins = Number(raw);
+    const dur = raw !== '' && isFinite(mins) && mins > 0 ? Math.round(mins * 60000) : 0;
+    const st = atLocal(TD.date, TD.start), en = atLocal(TD.date, TD.end);
+    const fields = {};
+    if (st !== null && en !== null) { fields.start = st; fields.end = en > st ? en : atLocal(TD.date, TD.end, 1); }   // past midnight
+    else if (dur && st !== null) { fields.start = st; fields.durationMs = dur; }
+    else if (dur && en !== null) { fields.start = en - dur; fields.durationMs = dur; }
+    else if (dur) { fields.start = TD.date === localKey(now) ? now - dur : atLocal(TD.date, '12:00'); fields.durationMs = dur; }
+    else { toast('Add an end time or the minutes you read'); return; }
+    const end = fields.end != null ? fields.end : fields.start + fields.durationMs;
+    if (end > now + 60000) { toast('That time hasn\'t happened yet'); return; }
+    const f = readPos(TD.from), t = readPos(TD.to);
+    if (f === null || t === null) { toast('Type a number'); return; }
+    fields.fromPos = Core.clampPos(b, f); fields.toPos = t;
+    let s = Core.manualSession(b, fields);
+    while (sessById(s.id)) {   // never overwrite another session that started the same millisecond
+      fields.start += 1; if (fields.end != null) fields.end += 1;
+      s = Core.manualSession(b, fields);
+    }
+    TD = null; closeSheet();
+    return Store.set('sessions', s.id, s).then(function () { toast('Session added'); })
+      .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+  }
+});
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState !== 'visible') return;
+  paintTick(); wakeAcquire(); checkForgotten();
+});
 
 // -- sheets: progress, Finished!, Did not finish. Drafts live here so a redraw never loses typing. --
 let POS = null;   // {bookId, v}
@@ -2295,7 +2839,7 @@ function editPatch(b) {
 function bookFromEl(el) { return S.booksById[el.getAttribute('data-id')] || null; }
 
 Object.assign(ACTIONS, {
-  'book-start': function (el) { haptic(); startTimer(el.getAttribute('data-id')); },
+  'book-start': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
   'book-again': function (el) {
     const b = bookFromEl(el); if (!b) return;
     haptic();
@@ -2311,7 +2855,10 @@ Object.assign(ACTIONS, {
     const now = Date.now();
     const patch = v === 'want' ? Core.markWant(b) : v === 'paused' ? Core.pauseRead(b, now)
       : Core.startReading(b, now);   // from Read/DNF this undoes the finish; Read again is the only way to add a read
-    return Store.update('books', b.id, patch).catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+    // R2: an open timer is closed and saved at the current position before the status changes.
+    return stopOpenForStatus(b, b.currentPos)
+      .then(function (stopped) { return Store.update('books', b.id, patch).then(function () { if (stopped) toast('Timer stopped and saved'); }); })
+      .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
   },
   'book-edit': function (el) { const b = bookFromEl(el); if (!b) return; EDIT = initEdit(b); go({ name: 'edit', id: b.id }); },
   'book-delete': async function (el) {
@@ -2333,7 +2880,7 @@ Object.assign(ACTIONS, {
     toast('Book deleted');
     afterHistory(function () { if (route.name === 'book' && route.id === id) history.back(); });
   },
-  'sheet-cancel': function () { POS = null; FIN = null; DNF = null; closeSheet(); },
+  'sheet-cancel': function () { POS = null; FIN = null; DNF = null; TD = null; closeSheet(); },
   'pos-save': async function () {
     if (!POS) return;
     const b = S.booksById[POS.bookId]; if (!b) return;
@@ -2352,19 +2899,24 @@ Object.assign(ACTIONS, {
     const b = S.booksById[FIN.bookId]; if (!b) { FIN = null; closeSheet(); return; }
     const f = FIN, now = Date.now();
     el.disabled = true;
+    let stopped = false;
     try {
+      stopped = await stopOpenForStatus(b, Core.total(b));   // R2: a running timer is saved at the end of the book first
       await Store.update('books', b.id, Core.finishRead(b, { rating: f.rating, review: f.review.trim(), finish: keyToTs(f.finish) || now }, now));
     } catch (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; return; }
-    FIN = null; closeSheet(); toast('Finished! Nicely done.');
+    FIN = null; closeSheet(); toast(stopped ? 'Timer stopped and saved. Finished! Nicely done.' : 'Finished! Nicely done.');
   },
   'dnf-save': async function (el) {
     if (!DNF) return;
     const b = S.booksById[DNF.bookId]; if (!b) { DNF = null; closeSheet(); return; }
     const reason = DNF.reason;
     el.disabled = true;
-    try { await Store.update('books', b.id, Core.dnfRead(b, { reason: reason }, Date.now())); }
-    catch (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; return; }
-    DNF = null; closeSheet(); toast('Marked as did not finish');
+    let stopped = false;
+    try {
+      stopped = await stopOpenForStatus(b, b.currentPos);   // R2
+      await Store.update('books', b.id, Core.dnfRead(b, { reason: reason }, Date.now()));
+    } catch (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; return; }
+    DNF = null; closeSheet(); toast(stopped ? 'Timer stopped and saved. Marked as did not finish.' : 'Marked as did not finish');
   },
   'edit-format': function (el) {
     if (!EDIT) return;
@@ -2418,6 +2970,7 @@ function setDraft(path, v) {
     return;
   }
   if (path === 'pos.v') { if (POS) POS.v = v; return; }
+  if (path.indexOf('td.') === 0) { const k = path.slice(3); if (TD && hasProp(TD, k) && typeof TD[k] === 'string') TD[k] = v; return; }
   if (path === 'goal.v') { if (GOAL) GOAL.v = v; return; }
   if (path === 'dnf.reason') { if (DNF) DNF.reason = v; return; }
   if (path === 'fin.review') { if (FIN) FIN.review = v; return; }
@@ -2936,6 +3489,19 @@ function homeHighlights(todayKey) {
       + (b ? '<button type="button" class="sub hl-book" data-go="book" data-id="' + esc(b.id) + '">' + esc(b.title || 'Untitled') + '</button>' : '') + '</blockquote>';
   }).join('') + '</section>';
 }
+// Sessions the timer auto-stopped: not counted in stats until she confirms, trims or deletes them.
+function homeReview() {
+  const list = S.sessions.filter(function (s) { return s.needsReview; }).sort(function (a, b) { return b.start - a.start; });
+  if (!list.length) return '';
+  return '<section class="card needs-review" aria-label="Needs review"><h3>Needs review</h3>'
+    + '<p class="sub">' + (list.length === 1 ? 'A timer' : list.length + ' timers') + ' ran too long and stopped on ' + (list.length === 1 ? 'its' : 'their') + ' own. Not counted until you confirm.</p>'
+    + '<ul class="rows">' + list.map(function (s) {
+      const b = S.booksById[s.bookId];
+      return '<li class="row"><div class="row-main"><strong>' + esc(b ? b.title || 'Untitled' : 'Deleted book') + '</strong>'
+        + '<span class="sub">' + esc(fmtDate(s.start) + ', ' + clockTime(s.start) + ' · ' + fmtDur(s.durationMs) + ' · ' + sessionRange(s)) + '</span></div>'
+        + sessionActs(s) + '</li>';
+    }).join('') + '</ul></section>';
+}
 SCREENS.home = function () {
   const now = Date.now(), st = S.settings, todayKey = Core.dayKey(now, st.dayEndsHour);
   const readSet = Core.readDays(S.sessions, st), h = Core.heroBook(S.books);
@@ -2948,7 +3514,7 @@ SCREENS.home = function () {
     ? '<button type="button" class="btn tonal" disabled>✓ You read today</button>'
     : '<button type="button" class="btn tonal" data-act="home-tick"' + busyAttr('home-tick') + '>✓ I read today</button><span class="sub">for untimed reading</span>') + '</div>';
   const picker = '<button type="button" class="btn ghost picker-btn" data-act="home-picker" data-o="picker">What should I read next?</button>';
-  return top + '<div class="home-grid"><div class="home-main">' + homeHero(h, now) + homeShelves(h, now) + today + picker + '</div>'
+  return top + homeReview() + '<div class="home-grid"><div class="home-main">' + homeHero(h, now) + homeShelves(h, now) + today + picker + '</div>'
     + '<aside class="home-side">' + homeTiles(now, todayKey, readSet) + homeWeek(todayKey, readSet, Core.streak(S.sessions, st, now).rest, st.weekStart) + homeHighlights(todayKey) + '</aside></div>';
 };
 
@@ -3103,8 +3669,8 @@ AFTER_RENDER.home = function () {
 };
 
 Object.assign(ACTIONS, {
-  'home-start': function (el) { haptic(); startTimer(el.getAttribute('data-id')); },
-  'home-play': function (el) { haptic(); startTimer(el.getAttribute('data-id')); },
+  'home-start': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
+  'home-play': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
   'home-pin': function (el) {
     const b = S.booksById[el.getAttribute('data-id')];
     if (!b || b.status !== 'want') return;
@@ -3169,15 +3735,22 @@ document.addEventListener('keydown', function (e) {
 
 // ---- watchers -> S ----
 function startWatchers() {
+  // The forgotten-timer check (R5) runs once books, sessions, open timers and settings have all loaded.
+  const loaded = new Set();
+  const ready = function (k) {
+    if (dataReady) return;
+    loaded.add(k);
+    if (loaded.size === 4) { dataReady = true; setTimeout(checkForgotten, 0); }
+  };
   Store.watch('books', function (list) {
     const byId = {};
     list.forEach(function (b) { byId[b.id] = b; });
-    S.books = list; S.booksById = byId; scheduleRender();
+    S.books = list; S.booksById = byId; scheduleRender(); ready('books');
   });
-  Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); });
-  Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); });
+  Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); });
+  Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); });
   Store.watch('notes', function (list) { S.notes = list; scheduleRender(); });
-  Store.watchSettings(function (s) { S.settings = s; scheduleRender(); });
+  Store.watchSettings(function (s) { S.settings = s; scheduleRender(); ready('settings'); });
 }
 </script>
 

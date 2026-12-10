@@ -285,3 +285,46 @@ test('never NaN on garbage input', () => {
   ];
   vals.forEach(v => assert.ok(v === null || Number.isFinite(v), String(v)));
 });
+
+// --- Task 10 helpers ---
+test('editSession: duration moves end, positions clamp in the session unit, review flag', () => {
+  const s = sess('A', 100, 150, 2 * H, 10 * H, { pausedMs: 5 * M, needsReview: true });
+  const e = C.editSession(s, book, { durationMs: 30 * M });
+  assert.equal(e.durationMs, 30 * M); assert.equal(e.start, s.start); assert.equal(e.end, s.start + 5 * M + 30 * M);
+  assert.equal(e.id, s.id); assert.equal(e.needsReview, true); assert.equal(e.toPos, 150);
+  const p = C.editSession(s, book, { fromPos: -3, toPos: 9999, needsReview: false });
+  assert.equal(p.fromPos, 0); assert.equal(p.toPos, 400); assert.equal(p.needsReview, false); assert.equal(p.durationMs, 2 * H);
+  assert.equal(C.editSession(s, book, { durationMs: -5 }).durationMs, 0);
+  const pctBook = C.normalizeBook({ id: 'A', unit: 'percent', pageCount: 400 });
+  assert.equal(C.editSession(s, pctBook, { toPos: 300 }).toPos, 300);   // session is in pages: clamp to 400
+  assert.equal(snap(C.editSession(s, book, {})), snap(C.normalizeSession(s)));
+});
+test('fmtClock', () => {
+  assert.equal(C.fmtClock(0), '0:00');
+  assert.equal(C.fmtClock(65 * 1000 + 999), '1:05');
+  assert.equal(C.fmtClock(H + 2 * M + 3000), '1:02:03');
+  assert.equal(C.fmtClock(NaN), '0:00'); assert.equal(C.fmtClock(-5), '0:00');
+});
+test('forgottenTimers groups opens by timerState', () => {
+  const st = C.normalizeSettings({});
+  const opens = [
+    { bookId: 'A', readId: 'r', start: 0, pauses: [], running: true },
+    { bookId: 'B', readId: 'r', start: 2 * H, pauses: [], running: true },
+    { bookId: 'C', readId: 'r', start: 8 * H, pauses: [], running: true },
+    { bookId: 'D', readId: 'r', start: 0, pauses: [{ from: H, to: null }], running: false }
+  ];
+  const f = C.forgottenTimers(opens, 9 * H, st);
+  assert.deepEqual(f.autostop.map(o => o.bookId), ['A']);
+  assert.deepEqual(f.ask.map(o => o.bookId), ['B']);
+  assert.deepEqual(C.forgottenTimers(null, 1, st), { autostop: [], ask: [] });
+});
+test('clockTimeIn picks the latest matching moment in [start, now]', () => {
+  const day = Date.UTC(2026, 11, 10);
+  assert.equal(C.clockTimeIn('14:30', day + 14 * H, day + 16 * H), day + 14 * H + 30 * M);
+  assert.equal(C.clockTimeIn('23:30', day + 23 * H, day + DAY + H), day + 23 * H + 30 * M);   // across midnight
+  assert.equal(C.clockTimeIn('00:30', day + 23 * H, day + DAY + H), day + DAY + 30 * M);
+  assert.equal(C.clockTimeIn('13:00', day + 14 * H, day + 16 * H), null);   // before start
+  assert.equal(C.clockTimeIn('17:00', day + 14 * H, day + 16 * H), null);   // after now
+  assert.equal(C.clockTimeIn('25:00', day, day + H), null);
+  assert.equal(C.clockTimeIn('bad', day, day + H), null);
+});
