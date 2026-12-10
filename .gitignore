@@ -1,0 +1,5 @@
+docs/
+prototype/
+node_modules/
+deploy.bat
+.superpowers/
