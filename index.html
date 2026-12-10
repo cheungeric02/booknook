@@ -62,6 +62,151 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.VERSION_OK = function (appVersion, patchNotes) {
     return !!(patchNotes && patchNotes.length) && patchNotes[0].v === appVersion;
   };
+
+  // ---- ids ----
+  const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  Core.uid = function () {
+    const n = 20, out = [];
+    const cr = globalThis.crypto;
+    if (cr && typeof cr.getRandomValues === 'function') {
+      const buf = new Uint32Array(n);
+      cr.getRandomValues(buf);
+      for (let i = 0; i < n; i++) out.push(ID_CHARS[buf[i] % ID_CHARS.length]);
+    } else {
+      for (let i = 0; i < n; i++) out.push(ID_CHARS[Math.floor(Math.random() * ID_CHARS.length)]);
+    }
+    return out.join('');
+  };
+
+  // ---- coercion helpers ----
+  function obj(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+  function str(v) { return typeof v === 'string' ? v : ''; }
+  function num(v) { return typeof v === 'number' && isFinite(v) && v > 0 ? v : 0; }    // finite, >= 0
+  function pos(v, d) { return typeof v === 'number' && isFinite(v) && v > 0 ? v : d; } // finite, > 0 else default
+  function oneOf(v, list) { return list.indexOf(v) >= 0 ? v : list[0]; }
+  function strArr(v) { return Array.isArray(v) ? v.filter(function (s) { return typeof s === 'string' && s !== ''; }) : []; }
+  function bTrue(v) { return v !== false; }   // default true
+  function bFalse(v) { return v === true; }   // default false
+  function intIn(v, lo, hi, d) { return Number.isInteger(v) && v >= lo && v <= hi ? v : d; }
+
+  const BOOK_STATUS = ['want', 'reading', 'read', 'dnf', 'paused'];
+  const UNITS = ['page', 'percent', 'location'];
+  const FORMATS = ['paperback', 'hardcover', 'kindle', 'audiobook'];
+  const SOURCES = ['owned', 'library', 'ku', 'borrowed'];
+  const READ_STATUS = ['reading', 'paused', 'read', 'dnf'];
+  const SESSION_SOURCES = ['timer', 'manual', 'tick', 'import'];
+  const NOTE_TYPES = ['note', 'quote', 'highlight'];
+  const THEMES = ['system', 'light', 'dark'];
+
+  // ---- normalizers (return a new object; never mutate input) ----
+  Core.normalizeRead = function (raw) {
+    const r = obj(raw);
+    const rating = Math.round(Math.min(5, num(r.rating)) * 2) / 2;
+    return {
+      readId: str(r.readId), start: num(r.start), finish: num(r.finish),
+      status: oneOf(r.status, READ_STATUS), rating: rating,
+      review: str(r.review), dnfReason: str(r.dnfReason), dnfPos: num(r.dnfPos)
+    };
+  };
+
+  Core.normalizeBook = function (raw) {
+    const b = obj(raw);
+    return {
+      id: str(b.id), title: str(b.title), subtitle: str(b.subtitle), authors: strArr(b.authors),
+      cover: str(b.cover), isbn10: str(b.isbn10), isbn13: str(b.isbn13), publisher: str(b.publisher),
+      publishedDate: str(b.publishedDate), pageCount: num(b.pageCount),
+      formats: Array.isArray(b.formats) ? b.formats.filter(function (f) { return FORMATS.indexOf(f) >= 0; }) : [],
+      kindleLocations: num(b.kindleLocations), tags: strArr(b.tags), language: str(b.language),
+      description: str(b.description), series: str(b.series),
+      seriesNumber: typeof b.seriesNumber === 'number' && isFinite(b.seriesNumber) ? b.seriesNumber : null,
+      status: oneOf(b.status, BOOK_STATUS), unit: oneOf(b.unit, UNITS),
+      owned: bTrue(b.owned), source: oneOf(b.source, SOURCES),
+      pinned: bFalse(b.pinned), order: num(b.order), currentPos: num(b.currentPos), lastReadAt: num(b.lastReadAt),
+      reads: Array.isArray(b.reads) ? b.reads.map(Core.normalizeRead) : [],
+      createdAt: num(b.createdAt), updatedAt: num(b.updatedAt)
+    };
+  };
+
+  Core.normalizeSession = function (raw) {
+    const s = obj(raw);
+    return {
+      id: str(s.id), bookId: typeof s.bookId === 'string' ? s.bookId : null, readId: str(s.readId),
+      start: num(s.start), end: num(s.end), pausedMs: num(s.pausedMs), durationMs: num(s.durationMs),
+      fromPos: num(s.fromPos), toPos: num(s.toPos), unit: oneOf(s.unit, UNITS),
+      device: str(s.device), source: oneOf(s.source, SESSION_SOURCES), needsReview: bFalse(s.needsReview)
+    };
+  };
+
+  Core.normalizeOpenSession = function (raw) {
+    const o = obj(raw);
+    const pauses = Array.isArray(o.pauses) ? o.pauses.filter(function (p) {
+      return p && typeof p.from === 'number' && isFinite(p.from);
+    }).map(function (p) {
+      return { from: p.from, to: typeof p.to === 'number' && isFinite(p.to) ? p.to : null };
+    }) : [];
+    return {
+      bookId: typeof o.bookId === 'string' ? o.bookId : null, readId: str(o.readId),
+      start: num(o.start), pauses: pauses, running: bTrue(o.running)
+    };
+  };
+
+  Core.normalizeNote = function (raw) {
+    const n = obj(raw);
+    return {
+      id: str(n.id), bookId: str(n.bookId), type: oneOf(n.type, NOTE_TYPES), text: str(n.text),
+      createdAt: num(n.createdAt), editedAt: num(n.editedAt),
+      position: typeof n.position === 'number' && isFinite(n.position) && n.position >= 0 ? n.position : null,
+      unit: oneOf(n.unit, UNITS), tags: strArr(n.tags), photo: str(n.photo), source: str(n.source) || 'app'
+    };
+  };
+
+  Core.normalizeSettings = function (raw) {
+    const s = obj(raw);
+    const goals = {}, yg = obj(s.yearlyGoals);
+    Object.keys(yg).forEach(function (k) { if (num(yg[k]) > 0) goals[k] = yg[k]; });
+    const ss = obj(s.startingStreak);
+    const streak = num(ss.count) > 0 && typeof ss.asOf === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ss.asOf)
+      ? { count: ss.count, asOf: ss.asOf } : null;
+    return {
+      theme: oneOf(s.theme, THEMES), dayEndsHour: intIn(s.dayEndsHour, 0, 5, 0), weekStart: intIn(s.weekStart, 0, 6, 0),
+      dailyGoalMin: pos(s.dailyGoalMin, 20), yearlyGoals: goals,
+      timerAskHours: pos(s.timerAskHours, 6), timerAutoStopHours: pos(s.timerAutoStopHours, 8),
+      showLocations: bFalse(s.showLocations), startingStreak: streak,
+      geminiKey: str(s.geminiKey), backupNudge: bTrue(s.backupNudge), lastBackupDownload: num(s.lastBackupDownload)
+    };
+  };
+
+  // ---- progress model ----
+  Core.total = function (book) {
+    const b = obj(book);
+    if (b.unit === 'percent') return 100;
+    if (b.unit === 'location') return num(b.kindleLocations);
+    return num(b.pageCount);
+  };
+  Core.clampPos = function (book, p) {
+    const t = Core.total(book), v = typeof p === 'number' && isFinite(p) ? p : 0;
+    return t > 0 ? Math.min(t, Math.max(0, v)) : Math.max(0, v);
+  };
+  Core.fraction = function (book, p) {
+    const t = Core.total(book);
+    if (!(t > 0)) return null;
+    const v = typeof p === 'number' && isFinite(p) ? p : 0;
+    return Math.min(1, Math.max(0, v / t));
+  };
+  Core.equivPages = function (book, fromPos, toPos) {
+    const pc = num(obj(book).pageCount);
+    const f = Core.fraction(book, fromPos), t = Core.fraction(book, toPos);
+    if (!pc || f === null || t === null) return 0;
+    return Math.round(Math.max(0, t - f) * pc * 10) / 10;
+  };
+  Core.currentRead = function (book) {
+    const reads = Array.isArray(obj(book).reads) ? book.reads : [];
+    for (let i = reads.length - 1; i >= 0; i--) {
+      if (reads[i] && (reads[i].status === 'reading' || reads[i].status === 'paused')) return reads[i];
+    }
+    return null;
+  };
+
   globalThis.Core = Core;
 })();
 </script>
