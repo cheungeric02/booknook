@@ -87,6 +87,13 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   function strArr(v) { return Array.isArray(v) ? v.filter(function (s) { return typeof s === 'string' && s !== ''; }) : []; }
   function bTrue(v) { return v !== false; }   // default true
   function bFalse(v) { return v === true; }   // default false
+  // 'YYYY-MM-DD' naming a real calendar day (UTC round-trip, timezone-independent).
+  function isRealDate(v) {
+    const m = typeof v === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+    if (!m) return false;
+    const y = +m[1], mo = +m[2], d = +m[3], t = new Date(Date.UTC(y, mo - 1, d));
+    return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+  }
   function intIn(v, lo, hi, d) { return Number.isInteger(v) && v >= lo && v <= hi ? v : d; }
 
   const BOOK_STATUS = ['want', 'reading', 'read', 'dnf', 'paused'];
@@ -122,7 +129,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       status: oneOf(b.status, BOOK_STATUS), unit: oneOf(b.unit, UNITS),
       owned: bTrue(b.owned), source: oneOf(b.source, SOURCES),
       pinned: bFalse(b.pinned), order: num(b.order), currentPos: num(b.currentPos), lastReadAt: num(b.lastReadAt),
-      reads: Array.isArray(b.reads) ? b.reads.map(Core.normalizeRead) : [],
+      reads: Array.isArray(b.reads) ? b.reads.filter(function (r) {
+        return r && typeof r === 'object' && !Array.isArray(r) && typeof r.readId === 'string' && r.readId !== '';
+      }).map(Core.normalizeRead) : [],
       createdAt: num(b.createdAt), updatedAt: num(b.updatedAt)
     };
   };
@@ -165,7 +174,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const goals = {}, yg = obj(s.yearlyGoals);
     Object.keys(yg).forEach(function (k) { if (num(yg[k]) > 0) goals[k] = yg[k]; });
     const ss = obj(s.startingStreak);
-    const streak = num(ss.count) > 0 && typeof ss.asOf === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ss.asOf)
+    const streak = Number.isInteger(ss.count) && ss.count > 0 && isRealDate(ss.asOf)
       ? { count: ss.count, asOf: ss.asOf } : null;
     return {
       theme: oneOf(s.theme, THEMES), dayEndsHour: intIn(s.dayEndsHour, 0, 5, 0), weekStart: intIn(s.weekStart, 0, 6, 0),

@@ -145,3 +145,37 @@ test('uid is 20 alphanumeric chars and unique', () => {
   assert.match(a, /^[A-Za-z0-9]{20}$/); assert.match(b, /^[A-Za-z0-9]{20}$/);
   assert.notEqual(a, b);
 });
+
+// --- Fix round 1 ---
+test('normalizeBook drops non-object and id-less reads', () => {
+  const b = C.normalizeBook({reads:[null, 5, 'x', {status:'reading'}, {readId:'', status:'reading'}, {readId:'a', status:'read'}]});
+  assert.equal(b.reads.length, 1); assert.equal(b.reads[0].readId, 'a');
+  assert.equal(C.normalizeBook({reads:[null, 5, {readId:'a', status:'read'}]}).reads.length, 1);
+  assert.equal(C.currentRead(C.normalizeBook({reads:[null]})), null);
+});
+test('startingStreak needs a positive integer count and a real date', () => {
+  const ok = C.normalizeSettings({startingStreak:{count:5, asOf:'2024-02-29'}}).startingStreak;
+  assert.deepEqual(ok, {count:5, asOf:'2024-02-29'});
+  for (const asOf of ['2026-13-45', '2026-02-30', '2025-02-29', '2026-00-10', '2026-04-31'])
+    assert.equal(C.normalizeSettings({startingStreak:{count:5, asOf}}).startingStreak, null, asOf);
+  assert.equal(C.normalizeSettings({startingStreak:{count:2.5, asOf:'2026-12-01'}}).startingStreak, null);
+});
+test('outputs do not share arrays/objects with the input', () => {
+  const raw = {tags:['a'], authors:['x'], formats:['kindle'], reads:[{readId:'r'}]};
+  const b = C.normalizeBook(raw);
+  assert.notEqual(b.tags, raw.tags); assert.notEqual(b.authors, raw.authors);
+  assert.notEqual(b.formats, raw.formats); assert.notEqual(b.reads, raw.reads);
+  const sraw = {yearlyGoals:{'2026':50}, startingStreak:{count:3, asOf:'2026-12-01'}};
+  const s = C.normalizeSettings(sraw);
+  assert.notEqual(s.yearlyGoals, sraw.yearlyGoals); assert.notEqual(s.startingStreak, sraw.startingStreak);
+});
+test('normalizeBook is idempotent on a filled-in book', () => {
+  const x = {id:'b1', title:'T', subtitle:'S', authors:['A','B'], cover:'c.jpg', isbn10:'0123456789',
+    isbn13:'9780123456789', publisher:'P', publishedDate:'2020', pageCount:320, formats:['paperback','kindle'],
+    kindleLocations:5000, tags:['t'], language:'en', description:'d', series:'Ser', seriesNumber:2,
+    status:'reading', unit:'location', owned:false, source:'library', pinned:true, order:3, currentPos:1200,
+    lastReadAt:111, reads:[{readId:'r1', start:1, finish:2, status:'read', rating:4.5, review:'ok'},
+      {readId:'r2', start:3, status:'reading'}], createdAt:10, updatedAt:20};
+  const once = C.normalizeBook(x);
+  assert.deepEqual(C.normalizeBook(once), once);
+});
