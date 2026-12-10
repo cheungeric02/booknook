@@ -165,7 +165,41 @@ select.input{appearance:none;-webkit-appearance:none;min-height:40px;padding:8px
 .switch:after{content:"";position:absolute;top:50%;left:6px;width:16px;height:16px;border-radius:50%;background:var(--muted);transform:translateY(-50%);transition:left var(--dur-1) var(--ease),width var(--dur-1) var(--ease),height var(--dur-1) var(--ease),background-color var(--dur-1) var(--ease)}
 .switch[aria-checked=true]{background:var(--green);border-color:var(--green)}
 .switch[aria-checked=true]:after{left:22px;width:24px;height:24px;background:var(--green-ink)}
-.book-ph{display:flex;flex-direction:column;align-items:center;gap:12px;padding-top:8px}
+
+/* book page */
+.bk-head{display:flex;gap:16px;align-items:flex-start;margin-bottom:16px}
+.bk-meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.bk-meta h2{font-size:24px;line-height:1.15;overflow-wrap:anywhere}
+.bk-meta .line{display:flex;align-items:center;gap:8px}
+@media (max-width:420px){ .bk-head .cover.l{width:112px} }
+.bk-actions{display:flex;flex-wrap:wrap;gap:10px}
+.bk-actions .btn{flex:1 1 auto}
+.bar{height:10px;border-radius:999px;background:var(--surface2);overflow:hidden}
+.bar>span{display:block;height:100%;border-radius:999px;background:var(--green)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px}
+.kv dt{color:var(--muted)}
+.kv dd{min-width:0;overflow-wrap:anywhere}
+details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weight:600}
+.desc{white-space:pre-line;color:var(--muted);font-size:14px}
+.chip.tag{cursor:default}
+.rows{list-style:none;display:flex;flex-direction:column}
+.row{display:flex;flex-direction:column;gap:4px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0;padding-top:0}
+.row-main{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.review{font-size:14px;white-space:pre-line}
+.bk-del{width:100%;margin-top:4px}
+a.btn{text-decoration:none}
+.btn.small{min-height:40px;padding:8px 16px}
+.btn[hidden]{display:none}
+/* stars: muted row with a brass row clipped on top (half-stars by width) */
+.stars{position:relative;display:inline-block;width:max-content;align-self:flex-start;line-height:1;white-space:nowrap;letter-spacing:0}
+.stars-bg{color:var(--line)}
+.stars-fg{position:absolute;left:0;top:0;overflow:hidden;color:var(--brass)}
+.stars.sm{font-size:16px}
+.stars.big{font-size:52px;padding:4px 0;min-height:56px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.stars.big .stars-fg{top:4px}
+.rate-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.banner{border:1px solid var(--brass);color:var(--brass);border-radius:12px;padding:10px 14px;font-family:var(--serif);font-size:20px;font-weight:700;text-align:center}
 </style>
 </head>
 <body>
@@ -1056,6 +1090,83 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return list.sort(by);
   };
 
+  // ---- reads and statuses ----
+  // Each returns a patch for Store.update('books', id, patch). `reads` is always replaced whole,
+  // every new read gets a readId (normalizeBook drops reads without one), input is never mutated.
+  function readsCopy(b) { return b.reads.map(function (r) { return Object.assign({}, r); }); }
+  function currentIdx(reads) {
+    for (let i = reads.length - 1; i >= 0; i--) if (reads[i].status === 'reading' || reads[i].status === 'paused') return i;
+    return -1;
+  }
+  function newRead(status, start) {
+    return Core.normalizeRead({ readId: Core.uid(), status: status, start: start });
+  }
+  function curOrNew(reads, start) {
+    let i = currentIdx(reads);
+    if (i < 0) { reads.push(newRead('reading', start)); i = reads.length - 1; }
+    return reads[i];
+  }
+  Core.startReading = function (book, now) {
+    const b = Core.normalizeBook(book), t = tsOr(now), reads = readsCopy(b);
+    curOrNew(reads, t).status = 'reading';
+    return { status: 'reading', reads: reads, lastReadAt: t };
+  };
+  Core.pauseRead = function (book, now) {
+    const b = Core.normalizeBook(book), reads = readsCopy(b);
+    curOrNew(reads, tsOr(now)).status = 'paused';
+    return { status: 'paused', reads: reads };
+  };
+  // Back to Want to read: an unfinished read is kept (paused) so its time is not lost.
+  Core.markWant = function (book) {
+    const b = Core.normalizeBook(book), reads = readsCopy(b), i = currentIdx(reads);
+    if (i >= 0) reads[i].status = 'paused';
+    return { status: 'want', reads: reads };
+  };
+  Core.finishRead = function (book, fields, now) {
+    const b = Core.normalizeBook(book), f = obj(fields), t = tsOr(now), reads = readsCopy(b);
+    const i = currentIdx(reads);
+    if (i < 0) reads.push(newRead('read', 0));
+    const r = reads[i < 0 ? reads.length - 1 : i];
+    const rating = typeof f.rating === 'number' && isFinite(f.rating) ? f.rating : 0;
+    Object.assign(r, Core.normalizeRead({ readId: r.readId, start: r.start, status: 'read', rating: rating,
+      review: str(f.review), finish: finiteTs(f.finish) && f.finish > 0 ? f.finish : t }));
+    return { status: 'read', reads: reads, currentPos: Core.total(b) || b.currentPos };
+  };
+  Core.dnfRead = function (book, fields, now) {
+    const b = Core.normalizeBook(book), f = obj(fields), t = tsOr(now), reads = readsCopy(b);
+    const r = curOrNew(reads, 0);
+    r.status = 'dnf'; r.dnfPos = b.currentPos; r.dnfReason = str(f.reason).trim(); r.finish = t;
+    return { status: 'dnf', reads: reads };
+  };
+  Core.readAgain = function (book, now) {
+    const b = Core.normalizeBook(book), t = tsOr(now), reads = readsCopy(b);
+    const i = currentIdx(reads);
+    if (i >= 0) reads[i].status = 'reading'; else reads.push(newRead('reading', t));
+    return { status: 'reading', reads: reads, currentPos: 0, lastReadAt: t };
+  };
+  Core.setPos = function (book, p, now) {
+    return { currentPos: Core.clampPos(Core.normalizeBook(book), p), lastReadAt: tsOr(now) };
+  };
+  Core.timesRead = function (book) {
+    return Core.normalizeBook(book).reads.filter(function (r) { return r.status === 'read'; }).length;
+  };
+  // Position of `from` expressed in `to`'s unit (keeps the fraction read when the unit changes).
+  Core.convertPos = function (from, to) {
+    const a = Core.normalizeBook(from), b = Core.normalizeBook(to);
+    if (a.unit === b.unit) return Core.clampPos(b, a.currentPos);
+    // No old total (e.g. the page count is added in the same edit)? Read the old position against the new totals.
+    let f = Core.fraction(a, a.currentPos);
+    const t = Core.total(b);
+    if (f === null) f = Core.fraction(Object.assign({}, b, { unit: a.unit }), a.currentPos);
+    if (f === null || !(t > 0)) return 0;
+    return Math.round(f * t * 10) / 10;
+  };
+  Core.lookupUrls = function (book) {
+    const b = Core.normalizeBook(book), isbn = digits(b.isbn13);
+    const q = encodeURIComponent(isbn || (b.title + (b.authors[0] ? ' ' + b.authors[0] : '')).trim());
+    return { goodreads: 'https://www.goodreads.com/search?q=' + q, amazon: 'https://www.amazon.ca/s?k=' + q };
+  };
+
   globalThis.Core = Core;
 })();
 </script>
@@ -1224,8 +1335,8 @@ async function seedDemoRun() {
 // ---- app state: rebuilt from the store watchers. Never hold a reference into S across an await. ----
 const S = { user: null, books: [], sessions: [], opens: [], notes: [], settings: Core.normalizeSettings({}), booksById: {} };
 let route = { name: 'home' };
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book' };
 const NAV = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['calendar', '▦', 'Calendar'], ['stats', '◔', 'Stats']];
 const ICON_GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>';
 
@@ -1583,6 +1694,8 @@ const PATHS = {
   plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
   grid: 'M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z',
   list: 'M3 5h18v2H3zm0 6h18v2H3zm0 6h18v2H3z',
+  edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
+  play: 'M8 5v14l11-7z',
   search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'
 };
 function icon(name, size) {
@@ -1701,13 +1814,374 @@ SCREENS.library = function () {
     + '<button type="button" class="fab" data-go="add" aria-label="Add a book" title="Add a book">' + icon('plus', 26) + '</button>';
 };
 
-// ---- Book page (Task 8 builds it; title-only placeholder for now) ----
+// ---- Book page ----
+const BOOK_STATUS_MENU = ['want', 'reading', 'paused', 'read', 'dnf'];
+const SOURCE_LABELS = { owned: 'Bought', library: 'Library', ku: 'Kindle Unlimited', borrowed: 'Borrowed' };
+const UNIT_WORD = { page: 'Page', percent: 'Percent', location: 'Location' };
+function fin(n) { return typeof n === 'number' && isFinite(n) ? n : 0; }
+function fmtNum(n) { return (Math.round(fin(n) * 10) / 10).toLocaleString(); }
+function fmtDate(ts) { return ts > 0 ? new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }
+function fmtDur(ms) {
+  const mins = Math.max(0, Math.round(fin(ms) / 60000)), h = Math.floor(mins / 60), m = mins % 60;
+  return h ? h + ' h' + (m ? ' ' + m + ' min' : '') : m + ' min';
+}
+function localKey(ts) {
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+// 'YYYY-MM-DD' -> epoch ms (now for today, local noon for other days), or 0.
+function keyToTs(key) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ''));
+  if (!m) return 0;
+  if (key === localKey(Date.now())) return Date.now();
+  const t = new Date(+m[1], +m[2] - 1, +m[3], 12).getTime();
+  return isFinite(t) ? t : 0;
+}
+// "p. 388 of 640 · 61%"; "≈ p. 390 of 640 · 61%" for % books; "–" when there is no total.
+function posShort(unit, v) {
+  return unit === 'percent' ? fmtNum(v) + '%' : (unit === 'location' ? 'loc. ' : 'p. ') + fmtNum(v);
+}
+function progressText(b) {
+  const total = Core.total(b), f = Core.fraction(b, b.currentPos);
+  const pct = f === null ? null : (f < 1 ? Math.min(99, Math.round(f * 100)) : 100);
+  if (b.unit === 'percent') {
+    return b.pageCount > 0 ? '≈ p. ' + fmtNum(Math.round(f * b.pageCount)) + ' of ' + fmtNum(b.pageCount) + ' · ' + pct + '%' : pct + '%';
+  }
+  const pre = b.unit === 'location' ? 'loc. ' : 'p. ';
+  return total > 0 ? pre + fmtNum(b.currentPos) + ' of ' + fmtNum(total) + ' · ' + pct + '%' : pre + fmtNum(b.currentPos) + ' of –';
+}
+function starsHtml(v) {
+  const w = Math.max(0, Math.min(5, fin(v))) / 5 * 100;
+  return '<span class="stars-bg" aria-hidden="true">★★★★★</span><span class="stars-fg" aria-hidden="true" style="width:' + w + '%">★★★★★</span>';
+}
+function starsStatic(v) {
+  return '<span class="stars sm" role="img" aria-label="' + fmtNum(v) + ' stars">' + starsHtml(v) + '</span>';
+}
+function hasOpenTimer(id) { return S.opens.some(function (o) { return o.bookId === id; }); }
+function readRow(b, r) {
+  const head = r.status === 'read' ? 'Finished' : STATUS_LABELS[r.status] || '';
+  const dates = [r.start > 0 ? fmtDate(r.start) : '', r.status === 'read' || r.status === 'dnf' ? fmtDate(r.finish) : ''].filter(Boolean).join(' – ');
+  return '<li class="row"><div class="row-main"><strong>' + esc(head) + '</strong>' + (dates ? '<span class="sub">' + esc(dates) + '</span>' : '') + '</div>'
+    + (r.rating > 0 ? starsStatic(r.rating) : '')
+    + (r.status === 'dnf' ? '<p class="sub">Stopped at ' + esc(posShort(b.unit, r.dnfPos)) + (r.dnfReason ? ' · ' + esc(r.dnfReason) : '') + '</p>' : '')
+    + (r.review ? '<p class="review">' + esc(r.review) + '</p>' : '') + '</li>';
+}
+function sessionRow(s) {
+  return '<li class="row"><div class="row-main"><strong>' + esc(fmtDate(s.start)) + '</strong><span class="sub">' + esc(fmtDur(s.durationMs)) + '</span></div>'
+    + '<span class="sub">' + esc(posShort(s.unit, s.fromPos) + ' → ' + posShort(s.unit, s.toPos).replace(/^(p\.|loc\.) /, '')) + '</span></li>';
+}
 SCREENS.book = function () {
   const b = S.booksById[route.id];
   if (!b) return backHeader(TITLES.book) + '<p class="status">' + (S.user ? 'This book is not in your library.' : 'Loading…') + '</p>';
-  return backHeader(b.title || 'Untitled') + '<div class="book-ph">' + coverEl(b, 'l')
-    + (b.authors.length ? '<p class="sub">' + esc(b.authors.join(', ')) + '</p>' : '') + '</div>';
+  const id = esc(b.id), f = Core.fraction(b, b.currentPos), done = b.status === 'read';
+  const pred = b.status === 'read' || b.status === 'dnf' ? null : Core.predict(b, S.sessions, S.booksById, S.settings, Date.now());
+  const meta = [];
+  if (b.pageCount > 0) meta.push(fmtNum(b.pageCount) + ' pages'); else meta.push('– pages');
+  if (b.series) meta.push(b.series + (b.seriesNumber !== null ? ' #' + b.seriesNumber : ''));
+  const head = '<div class="bk-head">' + coverEl(b, 'l') + '<div class="bk-meta"><h2>' + esc(b.title || 'Untitled') + '</h2>'
+    + (b.subtitle ? '<p class="sub">' + esc(b.subtitle) + '</p>' : '')
+    + (b.authors.length ? '<p>' + esc(b.authors.join(', ')) + '</p>' : '')
+    + '<p class="line sub">' + formatIcons(b) + '<span>' + esc(STATUS_LABELS[b.status]) + '</span></p>'
+    + '<p class="sub">' + esc(meta.join(' · ')) + '</p></div></div>';
+  let main = '';
+  if (done) main = '<button type="button" class="btn" data-act="book-again" data-id="' + id + '"' + busyAttr('book-again:' + b.id) + '>Read again</button>';
+  else if (b.status !== 'dnf') main = '<button type="button" class="btn" data-act="book-start" data-id="' + id + '">' + icon('play', 20) + (hasOpenTimer(b.id) ? 'Resume' : 'Start reading') + '</button>';
+  const progress = '<section class="card"><div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round((f || 0) * 100) + '"><span style="width:' + ((f || 0) * 100) + '%"></span></div>'
+    + '<p>' + esc(progressText(b)) + '</p>'
+    + (pred && pred.msLeft > 0 ? '<p class="sub">' + esc(fmtDur(pred.msLeft)) + ' left · Finish around ' + esc(fmtDate(pred.finishDate)) + '</p>' : '')
+    + '<div class="bk-actions">' + main
+    + (done ? '' : '<button type="button" class="btn tonal" data-act="book-pos" data-id="' + id + '">Update progress</button>') + '</div></section>';
+  const status = '<section class="card"><h3 id="bk-st-l">Status</h3><div class="chips wrap" role="group" aria-labelledby="bk-st-l">'
+    + BOOK_STATUS_MENU.map(function (s) {
+      const on = b.status === s;
+      return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-act="book-status" data-id="' + id + '" data-v="' + s + '" aria-pressed="' + on + '"'
+        + ' data-focus-key="book-status-' + s + '"' + busyAttr('book-status:' + b.id) + '>' + esc(STATUS_LABELS[s]) + '</button>';
+    }).join('') + '</div></section>';
+  const urls = Core.lookupUrls(b);
+  const details = '<section class="card"><h3>Details</h3>'
+    + (b.tags.length ? '<div class="chips wrap">' + b.tags.map(function (t) { return '<span class="chip tag">' + esc(t) + '</span>'; }).join('') + '</div>' : '<p class="sub">No tags yet.</p>')
+    + '<dl class="kv"><dt>Source</dt><dd>' + esc(SOURCE_LABELS[b.source]) + '</dd><dt>Owned</dt><dd>' + (b.owned ? 'Yes' : 'Not yet') + '</dd>'
+    + '<dt>Pages</dt><dd>' + (b.pageCount > 0 ? fmtNum(b.pageCount) : '–') + '</dd>'
+    + (b.isbn13 || b.isbn10 ? '<dt>ISBN</dt><dd>' + esc(b.isbn13 || b.isbn10) + '</dd>' : '')
+    + (b.publisher || b.publishedDate ? '<dt>Published</dt><dd>' + esc([b.publisher, b.publishedDate].filter(Boolean).join(', ')) + '</dd>' : '') + '</dl>'
+    + (b.description ? '<details><summary>About this book</summary><p class="desc">' + esc(b.description) + '</p></details>' : '')
+    + '<div class="bk-actions"><a class="btn tonal" href="' + esc(urls.goodreads) + '" target="_blank" rel="noopener">Look up on Goodreads</a>'
+    + '<a class="btn tonal" href="' + esc(urls.amazon) + '" target="_blank" rel="noopener">Look up on Amazon</a></div></section>';
+  const n = Core.timesRead(b), reads = b.reads.slice().reverse();
+  const readsCard = '<section class="card"><h3>' + (n ? 'Read ' + n + '×' : 'Reads') + '</h3>'
+    + (reads.length ? '<ul class="rows">' + reads.map(function (r) { return readRow(b, r); }).join('') + '</ul>' : '<p class="sub">Not started yet.</p>') + '</section>';
+  const sess = S.sessions.filter(function (s) { return s.bookId === b.id; }).sort(function (x, y) { return y.start - x.start; });
+  const sessCard = '<section class="card"><h3>Sessions</h3>'
+    + (sess.length ? '<ul class="rows">' + sess.map(sessionRow).join('') + '</ul>' : '<p class="sub">No reading sessions yet.</p>') + '</section>';
+  const notesCard = '<section class="card" id="book-notes"><h3>Notes</h3><p class="sub">No notes yet.</p></section>';   // Task 11 fills this
+  return backHeader(b.title || 'Untitled', '<button type="button" class="iconbtn" data-act="book-edit" data-id="' + id + '" aria-label="Edit book" title="Edit book">' + icon('edit', 20) + '</button>')
+    + head + progress + status + details + readsCard + sessCard + notesCard
+    + '<button type="button" class="btn ghost bk-del" data-act="book-delete" data-id="' + id + '">Delete book</button>';
 };
+
+// Task 10 replaces this with the real timer.
+function startTimer(bookId) { toast('Timer comes in a later build'); }
+
+// -- sheets: progress, Finished!, Did not finish. Drafts live here so a redraw never loses typing. --
+let POS = null;   // {bookId, v}
+let FIN = null;   // {bookId, rating, review, finish:'YYYY-MM-DD'}
+let DNF = null;   // {bookId, reason}
+function openPosSheet(b) {
+  POS = { bookId: b.id, v: String(b.currentPos ? Math.round(b.currentPos * 10) / 10 : '') };
+  const total = Core.total(b), word = UNIT_WORD[b.unit];
+  sheet('<h3>Update progress</h3><label class="field"><span>' + esc(word) + (total > 0 ? ' (of ' + fmtNum(total) + ')' : '') + '</span>'
+    + '<input class="input" id="pos-v" type="number" inputmode="decimal" min="0"' + (total > 0 ? ' max="' + total + '"' : '') + ' step="any" data-draft="pos.v" data-enter="pos-save" value="' + esc(POS.v) + '"></label>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
+    + '<button type="button" class="btn" data-act="pos-save">Save</button></div>');
+  const i = document.getElementById('pos-v'); if (i) i.focus({ preventScroll: true });
+}
+function finBanner() {
+  if (!FIN) return '';
+  const ts = keyToTs(FIN.finish) || Date.now(), y = new Date(ts).getFullYear();
+  const goal = S.settings.yearlyGoals[String(y)];
+  if (!(goal > 0)) return '';
+  const p = Core.yearlyProgress(S.books, y, goal, Date.now());
+  return '<div class="banner">Book ' + (p.done + 1) + ' of ' + p.goal + '</div>';
+}
+function finSheetHtml() {
+  const b = S.booksById[FIN.bookId] || { title: '' };
+  return '<h3>Finished!</h3><div id="fin-banner">' + finBanner() + '</div>'
+    + '<p>' + esc(b.title || 'Untitled') + '</p>'
+    + '<p class="label" id="fin-rate-l">Rating</p><div class="rate-row">'
+    + '<span class="stars big" data-stars role="slider" tabindex="0" aria-labelledby="fin-rate-l" aria-valuemin="0" aria-valuemax="5" aria-valuenow="' + FIN.rating + '" aria-valuetext="' + (FIN.rating ? fmtNum(FIN.rating) + ' stars' : 'No rating') + '" data-focus-key="fin-stars">' + starsHtml(FIN.rating) + '</span>'
+    + '<button type="button" class="btn ghost small" data-act="fin-clear" data-focus-key="fin-clear"' + (FIN.rating ? '' : ' hidden') + '>Clear</button></div>'
+    + '<label class="field"><span>Review (optional)</span><textarea class="input" id="fin-review" rows="3" data-draft="fin.review">' + esc(FIN.review) + '</textarea></label>'
+    + '<label class="field"><span>Finished on</span><input class="input" id="fin-date" type="date" max="' + localKey(Date.now()) + '" data-draft="fin.finish" value="' + esc(FIN.finish) + '"></label>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
+    + '<button type="button" class="btn" data-act="fin-save">Save</button></div>';
+}
+function openFinished(b) {
+  FIN = { bookId: b.id, rating: 0, review: '', finish: localKey(Date.now()) };
+  sheet(finSheetHtml());
+}
+function setFinRating(v) {
+  if (!FIN) return;
+  FIN.rating = Math.max(0, Math.min(5, Math.round(fin(v) * 2) / 2));
+  const el = document.querySelector('#sheet [data-stars]');
+  if (!el) return;
+  el.querySelector('.stars-fg').style.width = (FIN.rating / 5 * 100) + '%';
+  el.setAttribute('aria-valuenow', FIN.rating);
+  el.setAttribute('aria-valuetext', FIN.rating ? fmtNum(FIN.rating) + ' stars' : 'No rating');
+  const c = document.querySelector('#sheet [data-act="fin-clear"]'); if (c) c.hidden = !FIN.rating;
+}
+function ratingAt(el, clientX) {
+  const r = el.querySelector('.stars-bg').getBoundingClientRect();
+  const x = (clientX - r.left) / (r.width || 1);
+  return Math.max(0.5, Math.min(5, Math.ceil(x * 10) / 2));
+}
+// Touch/mouse: tap or drag across the stars (one large target); keyboard: arrows, Home, End.
+document.addEventListener('pointerdown', function (e) {
+  const el = e.target.closest && e.target.closest('[data-stars]');
+  if (!el || !FIN) return;
+  e.preventDefault();
+  el.focus({ preventScroll: true });
+  try { el.setPointerCapture(e.pointerId); } catch (err) {}
+  setFinRating(ratingAt(el, e.clientX)); haptic();
+});
+document.addEventListener('pointermove', function (e) {
+  const el = e.target.closest && e.target.closest('[data-stars]');
+  if (!el || !FIN || !el.hasPointerCapture || !el.hasPointerCapture(e.pointerId)) return;
+  const v = ratingAt(el, e.clientX);
+  if (v !== FIN.rating) setFinRating(v);
+});
+document.addEventListener('keydown', function (e) {
+  const el = e.target.closest && e.target.closest('[data-stars]');
+  if (!el || !FIN) return;
+  const k = e.key, v = FIN.rating;
+  const next = k === 'ArrowRight' || k === 'ArrowUp' ? v + 0.5 : k === 'ArrowLeft' || k === 'ArrowDown' ? v - 0.5 : k === 'Home' ? 0 : k === 'End' ? 5 : null;
+  if (next === null) return;
+  e.preventDefault(); setFinRating(next);
+});
+function openDnf(b) {
+  DNF = { bookId: b.id, reason: '' };
+  sheet('<h3>Did not finish</h3><p class="sub">Stopped at ' + esc(posShort(b.unit, b.currentPos)) + '. This read won\'t count as a finished book; its reading time still counts.</p>'
+    + '<label class="field"><span>Why? (optional)</span><textarea class="input" id="dnf-reason" rows="3" data-draft="dnf.reason"></textarea></label>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
+    + '<button type="button" class="btn" data-act="dnf-save">Save</button></div>');
+}
+
+// -- edit book: a screen whose draft (EDIT) survives any redraw --
+let EDIT = null;   // {id, f:{text fields}, formats, unit, source, owned}
+function initEdit(b) {
+  return {
+    id: b.id,
+    f: { title: b.title, subtitle: b.subtitle, authors: b.authors.join(', '), isbn13: b.isbn13, isbn10: b.isbn10,
+      publisher: b.publisher, publishedDate: b.publishedDate, pageCount: b.pageCount ? String(b.pageCount) : '',
+      kindleLocations: b.kindleLocations ? String(b.kindleLocations) : '', tags: b.tags.join(', '), language: b.language,
+      description: b.description, series: b.series, seriesNumber: b.seriesNumber === null ? '' : String(b.seriesNumber) },
+    formats: b.formats.slice(), unit: b.unit, source: b.source, owned: b.owned
+  };
+}
+function allTags() {
+  const seen = {}, out = [];
+  S.books.forEach(function (b) { b.tags.forEach(function (t) { const k = t.toLowerCase(); if (!hasProp(seen, k)) { seen[k] = true; out.push(t); } }); });
+  return out.sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+}
+SCREENS.edit = function () {
+  const b = S.booksById[route.id];
+  if (!b) return backHeader(TITLES.edit) + '<p class="status">' + (S.user ? 'This book is not in your library.' : 'Loading…') + '</p>';
+  if (!EDIT || EDIT.id !== b.id) EDIT = initEdit(b);
+  const m = EDIT.f;
+  function f(k, label, attrs) {
+    return '<label class="field"><span>' + label + '</span><input class="input" id="e-' + k + '" data-draft="edit.' + k + '" value="' + esc(m[k]) + '"' + (attrs || '') + '></label>';
+  }
+  const num = ' type="number" inputmode="numeric" min="0" step="1"';
+  const showLoc = S.settings.showLocations || EDIT.unit === 'location';
+  const units = [['page', 'Pages'], ['percent', '%']].concat(showLoc ? [['location', 'Locations']] : []).map(function (u) {
+    const on = EDIT.unit === u[0];
+    return '<button type="button" data-act="edit-unit" data-v="' + u[0] + '" data-focus-key="edit-unit-' + u[0] + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '">' + u[1] + '</button>';
+  }).join('');
+  const mine = splitList(m.tags).map(lower);
+  const pickTags = allTags();
+  return backHeader(TITLES.edit) + '<div class="form" data-form>'
+    + f('title', 'Title', ' autocomplete="off" required')
+    + f('subtitle', 'Subtitle', ' autocomplete="off"')
+    + f('authors', 'Authors (separate with commas)', ' autocomplete="off"')
+    + '<p class="label" id="e-fmt-l">Format</p><div class="chips wrap" role="group" aria-labelledby="e-fmt-l">'
+    + FORMAT_ORDER.map(function (x) { return chip('edit-format', x, FORMAT_LABELS[x], EDIT.formats.indexOf(x) >= 0); }).join('') + '</div>'
+    + '<p class="label" id="e-unit-l">Track progress in</p><div class="seg" role="group" aria-labelledby="e-unit-l">' + units + '</div>'
+    + '<div class="row2">' + f('pageCount', 'Page count', num)
+    + (showLoc ? f('kindleLocations', 'Kindle locations', num) : '') + '</div>'
+    + f('tags', 'Genres / tags (separate with commas)', ' autocomplete="off"')
+    + (pickTags.length ? '<div class="chips wrap" role="group" aria-label="Your tags">' + pickTags.map(function (t) { return chip('edit-tag', t, t, mine.indexOf(t.toLowerCase()) >= 0); }).join('') + '</div>' : '')
+    + '<label class="field"><span>Source</span><select class="input" id="e-source" data-draft="edit.source">'
+    + Object.keys(SOURCE_LABELS).map(function (s) { return '<option value="' + s + '"' + (EDIT.source === s ? ' selected' : '') + '>' + esc(SOURCE_LABELS[s]) + '</option>'; }).join('') + '</select></label>'
+    + '<div class="toggle-row"><span id="e-own-l">I own this book</span><button type="button" class="switch" role="switch" aria-checked="' + EDIT.owned + '" aria-labelledby="e-own-l" data-act="edit-owned" data-focus-key="edit-owned"></button></div>'
+    + '<div class="row2">' + f('isbn13', 'ISBN-13', ' inputmode="numeric" autocomplete="off"') + f('isbn10', 'ISBN-10', ' autocomplete="off"') + '</div>'
+    + '<div class="row2">' + f('publisher', 'Publisher', ' autocomplete="off"') + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + '</div>'
+    + '<div class="row2">' + f('series', 'Series', ' autocomplete="off"') + f('seriesNumber', 'Number in series', ' type="number" inputmode="decimal" min="0" step="any"') + '</div>'
+    + f('language', 'Language', ' autocomplete="off" placeholder="en"')
+    + '<label class="field"><span>Description</span><textarea class="input" id="e-description" data-draft="edit.description" rows="4">' + esc(m.description) + '</textarea></label>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="edit-cancel">Cancel</button>'
+    + '<button type="button" class="btn" data-act="edit-save"' + busyAttr('edit-save') + '>Save</button></div></div>';
+};
+function editPatch(b) {
+  const m = EDIT.f;
+  const i13 = m.isbn13.replace(/[\s-]/g, ''), i10 = m.isbn10.replace(/[\s-]/g, '').toUpperCase();
+  if (!m.title.trim()) return 'Add a title first';
+  if (i13 && !/^\d{13}$/.test(i13)) return 'ISBN-13 should be 13 digits';
+  if (i10 && !/^\d{9}[\dX]$/.test(i10)) return 'ISBN-10 should be 10 characters';
+  if (!EDIT.formats.length) return 'Pick at least one format';
+  const sn = String(m.seriesNumber).trim(), snv = Number(sn);
+  const patch = {
+    title: m.title.trim(), subtitle: m.subtitle.trim(), authors: splitList(m.authors), isbn13: i13, isbn10: i10,
+    publisher: m.publisher.trim(), publishedDate: m.publishedDate.trim(), pageCount: Math.round(posNum(m.pageCount)),
+    kindleLocations: Math.round(posNum(m.kindleLocations)), tags: splitList(m.tags), language: m.language.trim(),
+    description: m.description.trim(), series: m.series.trim(), seriesNumber: sn !== '' && isFinite(snv) && snv >= 0 ? snv : null,
+    formats: FORMAT_ORDER.filter(function (x) { return EDIT.formats.indexOf(x) >= 0; }),
+    unit: EDIT.unit, source: EDIT.source, owned: EDIT.owned
+  };
+  patch.currentPos = Core.convertPos(b, Object.assign({}, b, patch));
+  return patch;
+}
+function bookFromEl(el) { return S.booksById[el.getAttribute('data-id')] || null; }
+
+Object.assign(ACTIONS, {
+  'book-start': function (el) { haptic(); startTimer(el.getAttribute('data-id')); },
+  'book-again': function (el) {
+    const b = bookFromEl(el); if (!b) return;
+    haptic();
+    return Store.update('books', b.id, Core.readAgain(b, Date.now())).then(function () { toast('Reading again from the start'); });
+  },
+  'book-pos': function (el) { const b = bookFromEl(el); if (b) openPosSheet(b); },
+  'book-status': function (el) {
+    const b = bookFromEl(el), v = el.getAttribute('data-v');
+    if (!b || v === b.status) return;
+    haptic();
+    if (v === 'read') { openFinished(b); return; }
+    if (v === 'dnf') { openDnf(b); return; }
+    const now = Date.now();
+    const patch = v === 'want' ? Core.markWant(b) : v === 'paused' ? Core.pauseRead(b, now)
+      : b.status === 'read' ? Core.readAgain(b, now) : Core.startReading(b, now);
+    return Store.update('books', b.id, patch).catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+  },
+  'book-edit': function (el) { const b = bookFromEl(el); if (!b) return; EDIT = initEdit(b); go({ name: 'edit', id: b.id }); },
+  'book-delete': async function (el) {
+    const b = bookFromEl(el); if (!b) return;
+    const id = b.id, title = b.title || 'Untitled';
+    const ok = await confirmSheet('Delete "' + title + '"? Its reading sessions and notes go too. This can\'t be undone.', 'Delete');
+    if (!ok) return;
+    try {
+      const jobs = [];
+      S.sessions.forEach(function (s) { if (s.bookId === id) jobs.push(Store.remove('sessions', s.id)); });
+      S.notes.forEach(function (n) { if (n.bookId === id) jobs.push(Store.remove('notes', n.id)); });
+      if (S.opens.some(function (o) { return o.bookId === id; })) jobs.push(Store.remove('openSessions', id));
+      await Promise.all(jobs);
+      await Store.remove('books', id);
+    } catch (err) {
+      console.error(err); toast('Couldn\'t delete the book. Try again.');
+      return;
+    }
+    toast('Book deleted');
+    afterHistory(function () { if (route.name === 'book' && route.id === id) history.back(); });
+  },
+  'sheet-cancel': function () { POS = null; FIN = null; DNF = null; closeSheet(); },
+  'pos-save': async function () {
+    if (!POS) return;
+    const b = S.booksById[POS.bookId]; if (!b) return;
+    const raw = String(POS.v).trim(), n = Number(raw);
+    if (raw === '' || !isFinite(n) || n < 0) { toast('Type a number'); return; }
+    const patch = Core.setPos(b, n, Date.now()), total = Core.total(b);
+    try { await Store.update('books', b.id, patch); } catch (err) { console.error(err); toast('Couldn\'t save. Try again.'); return; }
+    POS = null;
+    const fresh = S.booksById[b.id] || b;
+    if (total > 0 && patch.currentPos >= total && fresh.status !== 'read') openFinished(fresh);
+    else closeSheet();
+  },
+  'fin-clear': function () { setFinRating(0); const s = document.querySelector('#sheet [data-stars]'); if (s) s.focus({ preventScroll: true }); },
+  'fin-save': async function (el) {
+    if (!FIN) return;
+    const b = S.booksById[FIN.bookId]; if (!b) { FIN = null; closeSheet(); return; }
+    const f = FIN, now = Date.now();
+    el.disabled = true;
+    try {
+      await Store.update('books', b.id, Core.finishRead(b, { rating: f.rating, review: f.review.trim(), finish: keyToTs(f.finish) || now }, now));
+    } catch (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; return; }
+    FIN = null; closeSheet(); toast('Finished! Nicely done.');
+  },
+  'dnf-save': async function (el) {
+    if (!DNF) return;
+    const b = S.booksById[DNF.bookId]; if (!b) { DNF = null; closeSheet(); return; }
+    const reason = DNF.reason;
+    el.disabled = true;
+    try { await Store.update('books', b.id, Core.dnfRead(b, { reason: reason }, Date.now())); }
+    catch (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; return; }
+    DNF = null; closeSheet(); toast('Marked as did not finish');
+  },
+  'edit-format': function (el) {
+    if (!EDIT) return;
+    const x = el.getAttribute('data-v'), i = EDIT.formats.indexOf(x);
+    if (i >= 0) EDIT.formats.splice(i, 1); else EDIT.formats.push(x);
+    haptic(); renderKeep();
+  },
+  'edit-unit': function (el) { if (!EDIT) return; EDIT.unit = el.getAttribute('data-v'); haptic(); renderKeep(); },
+  'edit-owned': function () { if (!EDIT) return; EDIT.owned = !EDIT.owned; haptic(); renderKeep(); },
+  'edit-tag': function (el) {
+    if (!EDIT) return;
+    const t = el.getAttribute('data-v'), list = splitList(EDIT.f.tags);
+    const i = list.map(lower).indexOf(t.toLowerCase());
+    if (i >= 0) list.splice(i, 1); else list.push(t);
+    EDIT.f.tags = list.join(', ');
+    haptic(); renderKeep();
+  },
+  'edit-cancel': function () { EDIT = null; history.back(); },
+  'edit-save': async function () {
+    if (!EDIT) return;
+    const b = S.booksById[EDIT.id]; if (!b) return;
+    const patch = editPatch(b);
+    if (typeof patch === 'string') { toast(patch); return; }
+    try { await Store.update('books', b.id, patch); } catch (err) { console.error(err); toast('Couldn\'t save the book. Try again.'); return; }
+    const id = EDIT.id;
+    EDIT = null;
+    toast('Saved');
+    afterHistory(function () { if (route.name === 'edit' && route.id === id) history.back(); });
+  }
+});
 
 // ---- Add a book: drafts survive any redraw; cleared after a successful add ----
 function blankManual() {
@@ -1721,6 +2195,22 @@ function setDraft(path, v) {
   if (path.indexOf('manual.') === 0) {
     const k = path.slice(7);
     if (hasProp(ADD.manual, k)) ADD.manual[k] = v;
+    return;
+  }
+  if (path.indexOf('edit.') === 0) {
+    const k = path.slice(5);
+    if (!EDIT) return;
+    if (k === 'source') EDIT.source = v;
+    else if (hasProp(EDIT.f, k)) EDIT.f[k] = v;
+    return;
+  }
+  if (path === 'pos.v') { if (POS) POS.v = v; return; }
+  if (path === 'dnf.reason') { if (DNF) DNF.reason = v; return; }
+  if (path === 'fin.review') { if (FIN) FIN.review = v; return; }
+  if (path === 'fin.finish') {
+    if (!FIN) return;
+    FIN.finish = v;
+    const el = document.getElementById('fin-banner'); if (el) el.innerHTML = finBanner();
   }
 }
 function clearAddDrafts() {
