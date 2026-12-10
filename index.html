@@ -219,7 +219,7 @@ a.btn{text-decoration:none}
 .hero-cover{align-self:start;border-radius:4px 8px 8px 4px}
 .hero-body{display:flex;flex-direction:column;gap:8px;min-width:0}
 .hero-body h2{font-size:26px;line-height:1.05}
-.hero-title{font:inherit;text-align:left;overflow-wrap:anywhere}
+.hero-title{display:block;min-height:40px;padding:8px 0;margin:-8px 0;font:inherit;text-align:left;overflow-wrap:anywhere}
 .hero-line{font-size:14px}
 .hero-go{grid-column:1/-1}
 .hero-empty{align-items:center}
@@ -262,7 +262,7 @@ a.btn{text-decoration:none}
 .sh-item .play{position:absolute;right:-8px;bottom:22px;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--green);color:var(--green-ink);box-shadow:0 3px 8px rgba(0,0,0,.4)}
 .open-badge{position:absolute;left:-4px;top:6px;z-index:2;padding:2px 7px;border-radius:999px;background:var(--text);color:var(--bg);font-size:11px;font-weight:600;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.35);pointer-events:none}
 .pin{position:absolute;top:-6px;right:-8px;z-index:2;width:28px;height:28px;border:2px solid var(--bg);border-radius:50%;display:grid;place-items:center;background:var(--surface2);color:var(--text)}
-.pin:after{content:"";position:absolute;inset:-8px}
+.pin:after{content:"";position:absolute;inset:-10px}   /* 44px tap target around the 28px badge */
 .pin.on{background:var(--green);color:var(--green-ink)}
 .pot{display:flex;align-items:flex-end;flex:none;margin-left:auto}
 .pip{display:block;flex:none;margin-bottom:-2px}
@@ -274,7 +274,7 @@ a.btn{text-decoration:none}
 .highlights h3+.hl{padding-top:0;border-top:0}
 .hl p{white-space:pre-line;overflow-wrap:anywhere}
 .hl.q p{font-family:var(--serif);font-size:18px;font-style:italic;border-left:3px solid var(--brass);padding-left:10px}
-.hl-book{align-self:flex-start;min-height:32px;text-align:left}
+.hl-book{align-self:flex-start;display:inline-flex;align-items:center;min-height:40px;text-align:left}
 .nxt-res{display:flex;gap:14px;align-items:center}
 .nxt-res .meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .nxt-res .t{font-family:var(--serif);font-size:20px;line-height:1.15}
