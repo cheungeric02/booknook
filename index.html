@@ -39,11 +39,68 @@
 @media (prefers-reduced-motion:reduce){:root{--dur-1:0ms; --dur-2:0ms}}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
-body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.4}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.4;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+h1,h2,h3{font-family:var(--serif);font-weight:600;letter-spacing:.2px}
+h1{font-size:30px;line-height:1.1} h2{font-size:22px} h3{font-size:18px}
+
+/* shell: bottom nav at <= 700px, nav rail wider */
+#app{display:block;max-width:720px;margin:0 auto;padding:18px 18px calc(104px + env(safe-area-inset-bottom));transition:opacity var(--dur-1) var(--ease)}
+#app.fade{opacity:0}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:space-around;background:var(--bg2);border-top:1px solid var(--line);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
+.nav[hidden]{display:none}
+.nav button{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:64px;font-size:12px;font-weight:500;color:var(--muted);padding:4px 8px;transition:color var(--dur-1) var(--ease)}
+.nav .ic{font-size:20px;line-height:24px;padding:4px 20px;border-radius:16px;transition:background-color var(--dur-1) var(--ease)}
+.nav button.on{color:var(--text)}
+.nav button.on .ic{background:var(--green-soft)}
+@media (min-width:701px){
+  .nav{top:0;right:auto;bottom:0;width:92px;flex-direction:column;justify-content:flex-start;align-items:center;gap:8px;padding:24px 8px;border-top:0;border-right:1px solid var(--line)}
+  .nav .ic{font-size:22px;padding:4px 18px}
+  body{padding-left:92px}
+  #app{padding-bottom:40px}
+}
+
+/* shared components */
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin-bottom:16px}
+.iconbtn{width:44px;height:44px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--surface);border:1px solid var(--line);color:var(--text)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px;display:flex;flex-direction:column;gap:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:12px 22px;border-radius:999px;font-weight:600;background:var(--green);color:var(--green-ink)}
+.btn.tonal{background:var(--green-soft);color:var(--text)}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+.seg{display:flex;background:var(--surface2);border-radius:999px;padding:4px}
+.seg button{flex:1;min-height:40px;padding:8px;border-radius:999px;font-weight:600;color:var(--muted);transition:background-color var(--dur-1) var(--ease),color var(--dur-1) var(--ease)}
+.seg button.on{background:var(--green);color:var(--green-ink)}
+
+/* covers: one component; generated cloth-bound cover when there is no image */
+.cover{position:relative;flex:none;aspect-ratio:2/3;border-radius:4px 8px 8px 4px;overflow:hidden;box-shadow:0 6px 14px rgba(0,0,0,.35)}
+.cover.s{width:56px;font-size:8px} .cover.m{width:96px;font-size:13px} .cover.l{width:140px;font-size:19px}
+.cover.img{background:var(--surface2)}
+.cover.img img{display:block;width:100%;height:100%;object-fit:cover}
+.cover.gen{color:#f6efe0;display:flex;flex-direction:column;justify-content:space-between;padding:10% 10% 9% 16%}
+.cover.gen:before{content:"";position:absolute;left:0;top:0;bottom:0;width:7%;background:linear-gradient(90deg,rgba(0,0,0,.35),rgba(255,255,255,.08))}
+.cover.gen:after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.12;background-image:repeating-linear-gradient(0deg,rgba(255,255,255,.5) 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,rgba(0,0,0,.6) 0 1px,transparent 1px 3px)}
+.cover .ct{position:relative;font-family:var(--serif);font-weight:700;line-height:1.05;overflow:hidden;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical}
+.cover .ca{position:relative;font-family:var(--serif);font-size:.72em;opacity:.85;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+
+/* sheets and toast */
+#sheet .scrim{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.45);opacity:0;transition:opacity var(--dur-1) var(--ease)}
+#sheet.open .scrim{opacity:1}
+.sheet{background:var(--surface);width:100%;max-width:560px;max-height:90vh;overflow:auto;border-radius:28px 28px 0 0;padding:16px 18px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+.handle{width:40px;height:4px;border-radius:4px;background:var(--line);margin:0 auto 4px}
+.confirm-text{font-size:16px}
+.sheet-actions{display:flex;gap:10px;justify-content:flex-end}
+.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:calc(100% - 32px);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:60;font-size:14px;opacity:0;pointer-events:none;transition:opacity var(--dur-2) var(--ease)}
+.toast.show{opacity:1}
+@media (min-width:701px){ .toast{bottom:24px;margin-left:46px} }
 </style>
 </head>
 <body>
-<div id="app"></div>
+<nav id="nav" class="nav" aria-label="Main"></nav>
+<main id="app"></main>
+<div id="sheet"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script id="config">
 const BN_FB_CONFIG = null;
@@ -810,13 +867,399 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
 </script>
 
 <script id="store">
+// Store interface (LocalStore now, FireStore in Task 14):
+//   init() -> {uid,name}|null · signIn() · signOut()
+//   watch(col, cb) -> unsubscribe   (cb(docs[]) once right away, then after every change; docs normalized)
+//   set(col, id, doc) · update(col, id, patch) · remove(col, id)
+//   watchSettings(cb) -> unsubscribe · updateSettings(patch)
+const LocalStore = (function () {
+  const PREFIX = 'booknook-test:';
+  const COLS = ['books', 'sessions', 'openSessions', 'notes', 'backups'];
+  const USER = { uid: 'test', name: 'Test reader' };
+  const listeners = {};            // col | 'settings' -> Set of callbacks
+  let user = null;
+
+  function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+  function checkCol(col) { if (COLS.indexOf(col) < 0) throw new Error('Unknown collection: ' + col); }
+  function checkId(id) { if (typeof id !== 'string' || !id) throw new Error('A document id must be a non-empty string'); }
+
+  function readKey(key) {
+    try { const v = JSON.parse(localStorage.getItem(PREFIX + key) || '{}'); return isObj(v) ? v : {}; }
+    catch (e) { return {}; }
+  }
+  function writeKey(key, value) { localStorage.setItem(PREFIX + key, JSON.stringify(value)); }
+
+  // One normalized doc; the map key is the doc's identity (books/sessions/notes: id, openSessions: bookId).
+  function normDoc(col, id, raw) {
+    if (!isObj(raw)) return null;
+    if (col === 'backups') {
+      const b = Object.assign({}, raw, { id: id });
+      return typeof b.id === 'string' && b.id ? b : null;
+    }
+    if (col === 'openSessions') return Object.assign(Core.normalizeOpenSession(raw), { bookId: id });
+    const n = col === 'books' ? Core.normalizeBook(raw) : col === 'sessions' ? Core.normalizeSession(raw) : Core.normalizeNote(raw);
+    n.id = id;
+    return n;
+  }
+  function docs(col) {
+    const map = readKey(col), out = [];
+    Object.keys(map).forEach(function (id) { const d = id && normDoc(col, id, map[id]); if (d) out.push(d); });
+    return out;
+  }
+  function settings() { return Core.normalizeSettings(readKey('settings')); }
+
+  function emit(key) {
+    const set = listeners[key];
+    if (!set || !set.size) return;
+    const value = key === 'settings' ? settings() : docs(key);
+    Array.from(set).forEach(function (cb) {
+      try { cb(value); } catch (e) { console.error('Store listener failed', e); }
+    });
+  }
+  function subscribe(key, cb) {
+    (listeners[key] = listeners[key] || new Set()).add(cb);
+    let live = true;
+    Promise.resolve().then(function () {
+      if (!live) return;
+      try { cb(key === 'settings' ? settings() : docs(key)); } catch (e) { console.error('Store listener failed', e); }
+    });
+    return function unsubscribe() { live = false; listeners[key].delete(cb); };
+  }
+
+  // Changes made in another tab of the same browser.
+  window.addEventListener('storage', function (e) {
+    if (!e.key || e.key.indexOf(PREFIX) !== 0) return;
+    const key = e.key.slice(PREFIX.length);
+    if (key === 'settings' || COLS.indexOf(key) >= 0) emit(key);
+  });
+
+  return {
+    init: function () { user = USER; return Promise.resolve(user); },
+    signIn: function () { user = USER; return Promise.resolve(user); },
+    signOut: function () { user = null; return Promise.resolve(); },
+    watch: function (col, cb) { checkCol(col); return subscribe(col, cb); },
+    set: function (col, id, doc) {
+      return Promise.resolve().then(function () {
+        checkCol(col); checkId(id);
+        const d = normDoc(col, id, doc);
+        if (!d) throw new Error('A document must be an object');
+        const map = readKey(col); map[id] = d; writeKey(col, map);
+        emit(col);
+      });
+    },
+    update: function (col, id, patch) {
+      return Promise.resolve().then(function () {
+        checkCol(col); checkId(id);
+        const map = readKey(col);
+        if (!isObj(map[id])) return;                      // missing doc: no-op
+        const d = normDoc(col, id, Object.assign({}, map[id], isObj(patch) ? patch : {}, { updatedAt: Date.now() }));
+        if (!d) return;
+        map[id] = d; writeKey(col, map);
+        emit(col);
+      });
+    },
+    remove: function (col, id) {
+      return Promise.resolve().then(function () {
+        checkCol(col); checkId(id);
+        const map = readKey(col);
+        if (!(id in map)) return;
+        delete map[id]; writeKey(col, map);
+        emit(col);
+      });
+    },
+    watchSettings: function (cb) { return subscribe('settings', cb); },
+    updateSettings: function (patch) {
+      return Promise.resolve().then(function () {
+        const next = Core.normalizeSettings(Object.assign({}, readKey('settings'), isObj(patch) ? patch : {}));
+        writeKey('settings', next);
+        emit('settings');
+      });
+    }
+  };
+})();
+
+// Task 14 swaps this for FireStore when a Firebase config is present and TEST_MODE is off.
+let Store = LocalStore;
+
+// TEST_MODE only: fill the library with the prototype's sample books (skips titles already present).
+async function seedDemo() {
+  if (!TEST_MODE) return 0;
+  const DAY = 864e5, now = Date.now();
+  const sample = [
+    { title: 'The Night Circus', author: 'Erin Morgenstern', format: 'paperback', pos: 212, pages: 512, status: 'reading', last: now - 2 * 3600e3, started: 9 },
+    { title: 'Fourth Wing', author: 'Rebecca Yarros', format: 'kindle', pos: 388, pages: 640, status: 'reading', last: now - 20 * 3600e3, started: 12 },
+    { title: 'The House in the Cerulean Sea', author: 'TJ Klune', format: 'kindle', pos: 96, pages: 398, status: 'reading', last: now - 3 * DAY, started: 6 },
+    { title: 'Piranesi', author: 'Susanna Clarke', format: 'paperback', pos: 0, pages: 272, status: 'want', pinned: true, owned: true },
+    { title: 'Babel', author: 'R. F. Kuang', format: 'kindle', pos: 0, pages: 560, status: 'want', pinned: true, owned: true },
+    { title: 'Legends & Lattes', author: 'Travis Baldree', format: 'paperback', pos: 0, pages: 320, status: 'want', owned: false },
+    { title: 'Circe', author: 'Madeline Miller', format: 'paperback', pos: 393, pages: 393, status: 'read', started: 20, finished: 11, rating: 4.5 }
+  ];
+  // Read the store itself (not S) so a click during boot cannot duplicate books.
+  const have = await new Promise(function (resolve) {
+    const off = Store.watch('books', function (list) { off(); resolve(list); });
+  });
+  const titles = new Set(have.map(function (b) { return b.title.toLowerCase(); }));
+  let added = 0;
+  for (let i = 0; i < sample.length; i++) {
+    const s = sample[i];
+    if (titles.has(s.title.toLowerCase())) continue;
+    const id = Core.uid(), reads = [];
+    if (s.status === 'reading') reads.push({ readId: Core.uid(), start: now - s.started * DAY, status: 'reading' });
+    if (s.status === 'read') reads.push({ readId: Core.uid(), start: now - s.started * DAY, finish: now - s.finished * DAY, status: 'read', rating: s.rating });
+    await Store.set('books', id, {
+      id: id, title: s.title, authors: [s.author], formats: [s.format], pageCount: s.pages,
+      status: s.status, unit: 'page', owned: s.owned !== false, pinned: !!s.pinned, order: i + 1,
+      currentPos: s.pos, lastReadAt: s.last || 0, reads: reads, createdAt: now - (sample.length - i) * 1000, updatedAt: now
+    });
+    added++;
+  }
+  return added;
+}
 </script>
 
 <script id="ui">
+// ---- app state: rebuilt from the store watchers. Never hold a reference into S across an await. ----
+const S = { user: null, books: [], sessions: [], opens: [], notes: [], settings: Core.normalizeSettings({}), booksById: {} };
+let route = { name: 'home' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book' };
+const NAV = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['calendar', '▦', 'Calendar'], ['stats', '◔', 'Stats']];
+const ICON_GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>';
+
+// ---- small helpers ----
+function $(sel) { return document.querySelector(sel); }
+function esc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function haptic() { try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {} }
+// A CSS duration token in ms (0 under prefers-reduced-motion).
+function durMs(name) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const n = parseFloat(v);
+  return !isFinite(n) ? 0 : /ms$/.test(v) ? n : n * 1000;
+}
+
+// ---- covers ----
+const CLOTH = [['#191919', '#7a1f2b'], ['#2a2140', '#b38b3c'], ['#1f5a6e', '#e8b04b'], ['#294a3a', '#c9b27a'],
+  ['#3d1f16', '#c56a2d'], ['#5a3a24', '#d9a35b'], ['#0f2a3a', '#c08a2a'], ['#3a1d2e', '#a8566b'], ['#22331f', '#8f9a55']];
+function hashStr(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return Math.abs(h); }
+function coverEl(book, size) {
+  const b = book || {}, sz = size === 's' || size === 'l' ? size : 'm';
+  const title = b.title || 'Untitled', author = Array.isArray(b.authors) ? b.authors.join(', ') : '';
+  const hero = ' data-hero="book-' + esc(b.id || '') + '"';
+  if (b.cover) {
+    return '<div class="cover ' + sz + ' img"' + hero + '><img src="' + esc(b.cover) + '" alt="' + esc(title) + '" loading="lazy" decoding="async"></div>';
+  }
+  const c = CLOTH[hashStr(title.toLowerCase()) % CLOTH.length];
+  return '<div class="cover ' + sz + ' gen"' + hero + ' role="img" aria-label="' + esc(title + (author ? ' by ' + author : '')) + '"'
+    + ' style="background-color:' + c[0] + ';background-image:linear-gradient(160deg,' + c[0] + ' 40%,' + c[1] + ')">'
+    + '<div class="ct">' + esc(title) + '</div>' + (author ? '<div class="ca">' + esc(author) + '</div>' : '') + '</div>';
+}
+
+// ---- toast / sheets ----
+function toast(text) {
+  const t = $('#toast');
+  t.textContent = String(text == null ? '' : text);
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(function () { t.classList.remove('show'); }, 2400);
+}
+let sheetResolve = null;   // pending confirmSheet resolver
+function sheet(html) {
+  const host = $('#sheet');
+  clearTimeout(host._timer);
+  if (sheetResolve) { const r = sheetResolve; sheetResolve = null; r(false); }
+  host.innerHTML = '<div class="scrim" data-act="scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="handle"></div>' + html + '</div></div>';
+  host.classList.remove('open');
+  void host.offsetWidth;   // restart the fade
+  host.classList.add('open');
+  return host.querySelector('.sheet');
+}
+function closeSheet() {
+  const host = $('#sheet');
+  if (sheetResolve) { const r = sheetResolve; sheetResolve = null; r(false); }
+  if (!host.innerHTML) return;
+  host.classList.remove('open');
+  clearTimeout(host._timer);
+  host._timer = setTimeout(function () { host.innerHTML = ''; }, durMs('--dur-1'));
+}
+function confirmSheet(text, okLabel) {
+  sheet('<p class="confirm-text">' + esc(text) + '</p><div class="sheet-actions">'
+    + '<button class="btn ghost" data-act="confirm-no">Cancel</button>'
+    + '<button class="btn" data-act="confirm-yes">' + esc(okLabel || 'OK') + '</button></div>');
+  return new Promise(function (resolve) { sheetResolve = resolve; });
+}
+function settleConfirm(value) {
+  const r = sheetResolve; sheetResolve = null;
+  closeSheet();
+  if (r) r(value);
+}
+
+// ---- theme: localStorage 'booknook:theme' is the source on load (anti-flash script); Settings mirrors it ----
+const THEME_KEY = 'booknook:theme';
+const themeMQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
+function themePref() {
+  let t = null;
+  try { t = localStorage.getItem(THEME_KEY); } catch (e) {}
+  return t === 'light' || t === 'dark' ? t : 'system';
+}
+function applyTheme() {
+  const p = themePref();
+  const t = p !== 'system' ? p : (themeMQ && themeMQ.matches ? 'light' : 'dark');
+  document.documentElement.setAttribute('data-theme', t);
+}
+function setTheme(pref) {
+  const p = pref === 'light' || pref === 'dark' ? pref : 'system';
+  try { if (p === 'system') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, p); } catch (e) {}
+  applyTheme();
+  render();
+  Store.updateSettings({ theme: p }).catch(function (e) { console.error(e); });
+}
+if (themeMQ) {
+  const onScheme = function () { if (themePref() === 'system') applyTheme(); };
+  if (themeMQ.addEventListener) themeMQ.addEventListener('change', onScheme); else if (themeMQ.addListener) themeMQ.addListener(onScheme);
+}
+
+// ---- navigation: go() is the only way to change screens ----
+function sameRoute(a, b) { return a.name === b.name && (a.id || null) === (b.id || null); }
+function cleanRoute(r) {
+  const name = r && ROUTES.indexOf(r.name) >= 0 ? r.name : 'home';
+  const out = { name: name };
+  if (r && typeof r.id === 'string' && r.id) out.id = r.id;
+  return out;
+}
+let fadeTimer = null;
+function showRoute(r) {
+  route = r;
+  closeSheet();
+  updateNav();
+  const app = $('#app'), ms = durMs('--dur-1');
+  clearTimeout(fadeTimer);
+  if (!ms) { render(); window.scrollTo(0, 0); return; }
+  app.classList.add('fade');
+  fadeTimer = setTimeout(function () {
+    fadeTimer = null;
+    render();
+    window.scrollTo(0, 0);
+    app.classList.remove('fade');
+  }, ms);
+}
+function go(r) {
+  const next = cleanRoute(r);
+  if (sameRoute(next, route)) return;
+  history.pushState({ route: next }, '');
+  showRoute(next);
+}
+window.addEventListener('popstate', function (e) {
+  const next = cleanRoute(e.state && e.state.route);
+  if (sameRoute(next, route)) { closeSheet(); return; }
+  showRoute(next);
+});
+
+// ---- nav (built once, only its state changes) ----
+function buildNav() {
+  $('#nav').innerHTML = NAV.map(function (n) {
+    return '<button type="button" data-nav="' + n[0] + '"><span class="ic" aria-hidden="true">' + n[1] + '</span><span class="lb">' + n[2] + '</span></button>';
+  }).join('');
+  updateNav();
+}
+function updateNav() {
+  const nav = $('#nav');
+  nav.hidden = route.name === 'timer';
+  nav.querySelectorAll('button[data-nav]').forEach(function (b) {
+    const on = b.getAttribute('data-nav') === route.name;
+    b.classList.toggle('on', on);
+    if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+}
+
+// ---- screens (placeholders until their tasks) ----
+function header(title, extra) {
+  return '<header class="topbar"><h1>' + esc(title) + '</h1>' + (extra || '') + '</header>';
+}
+const SCREENS = {
+  home: function () {
+    return header(TITLES.home, '<button type="button" class="iconbtn" data-go="settings" aria-label="Settings" title="Settings">' + ICON_GEAR + '</button>');
+  },
+  settings: function () {
+    const p = themePref();
+    const seg = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) {
+      return '<button type="button" data-act="theme" data-theme-pref="' + o[0] + '" class="' + (p === o[0] ? 'on' : '') + '" aria-pressed="' + (p === o[0]) + '">' + o[1] + '</button>';
+    }).join('');
+    return header(TITLES.settings)
+      + '<section class="card"><h3>Theme</h3><div class="seg" role="group" aria-label="Theme">' + seg + '</div></section>'
+      + (TEST_MODE ? '<section class="card"><h3>Test data</h3><button type="button" class="btn tonal" data-act="seed">Load sample books</button></section>' : '');
+  }
+};
+function render() {
+  if (fadeTimer) return;   // the running fade renders when it finishes
+  const app = $('#app');
+  if (!app) return;
+  const fn = SCREENS[route.name];
+  app.innerHTML = fn ? fn() : header(TITLES[route.name] || '');
+}
+// Coalesce bursts of watcher callbacks into one render.
+let renderQueued = false;
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  Promise.resolve().then(function () { renderQueued = false; render(); });
+}
+
+// ---- actions (event delegation) ----
+const ACTIONS = {
+  scrim: function (el, e) { if (e.target === el) { if (sheetResolve) settleConfirm(false); else closeSheet(); } },
+  'confirm-yes': function () { settleConfirm(true); },
+  'confirm-no': function () { settleConfirm(false); },
+  theme: function (el) { haptic(); setTheme(el.getAttribute('data-theme-pref')); },
+  seed: async function (el) {
+    el.disabled = true;
+    try {
+      const n = await seedDemo();
+      toast(n ? 'Added ' + n + ' sample book' + (n === 1 ? '' : 's') : 'Sample books are already in your library');
+    } catch (err) {
+      console.error(err); toast('Could not load sample books');
+    } finally { el.disabled = false; }
+  }
+};
+document.addEventListener('click', function (e) {
+  const navBtn = e.target.closest('[data-nav]');
+  if (navBtn) { haptic(); go({ name: navBtn.getAttribute('data-nav') }); return; }
+  const goEl = e.target.closest('[data-go]');
+  if (goEl) { go({ name: goEl.getAttribute('data-go'), id: goEl.getAttribute('data-id') || undefined }); return; }
+  const actEl = e.target.closest('[data-act]');
+  if (actEl && ACTIONS[actEl.getAttribute('data-act')]) ACTIONS[actEl.getAttribute('data-act')](actEl, e);
+});
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape' && $('#sheet').innerHTML) { if (sheetResolve) settleConfirm(false); else closeSheet(); }
+});
+
+// ---- watchers -> S ----
+function startWatchers() {
+  Store.watch('books', function (list) {
+    const byId = {};
+    list.forEach(function (b) { byId[b.id] = b; });
+    S.books = list; S.booksById = byId; scheduleRender();
+  });
+  Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); });
+  Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); });
+  Store.watch('notes', function (list) { S.notes = list; scheduleRender(); });
+  Store.watchSettings(function (s) { S.settings = s; scheduleRender(); });
+}
 </script>
 
 <script id="boot">
 (function () {
+  history.replaceState({ route: { name: 'home' } }, '');
+  buildNav();
+  render();
+  Store.init().then(function (user) {
+    S.user = user;
+    startWatchers();
+    scheduleRender();
+  }).catch(function (e) { console.error('Store init failed', e); toast('Could not open your library'); });
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('SW registration failed', e); });
   }
