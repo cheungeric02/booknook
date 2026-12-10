@@ -341,7 +341,8 @@ label.btn{cursor:pointer;position:relative}
 .cd{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;min-height:64px;padding:4px 2px;border-radius:10px;background:var(--surface2);text-align:center}
 .cd.pad{background:transparent}
 .cd.rd{background:var(--green-soft)}
-.cd.today{outline:2px solid var(--brass);outline-offset:-2px}
+.cd.today{outline:2px solid color-mix(in srgb,var(--text) 55%,transparent);outline-offset:-2px}
+.cd-dot{width:8px;height:8px;margin-top:8px;border-radius:50%;background:var(--green)}
 .cd.fut{opacity:.4;background:transparent;border:1px dashed var(--line)}
 .cd-n{font-size:12px;font-weight:600;line-height:1.2}
 .cd-cv{display:flex;justify-content:center;width:100%}
@@ -352,7 +353,7 @@ label.btn{cursor:pointer;position:relative}
 .cd-ic{font-size:16px;line-height:24px;color:var(--muted)}
 .cd-ic.ok{color:var(--green)}
 .cal-streak p{overflow-wrap:anywhere}
-.cal-streak b{font-family:var(--serif);font-size:24px}
+.cal-streak b{font-family:var(--serif);font-size:24px;font-variant-numeric:lining-nums tabular-nums}
 .cal-streak b.brass{color:var(--brass)}
 .cal-empty .empty{padding:8px}
 .day-book{display:inline-flex;align-items:center;min-height:40px;text-align:left;font-weight:600;overflow-wrap:anywhere}
@@ -371,7 +372,7 @@ label.btn{cursor:pointer;position:relative}
 .st-nums.two{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:0}
 .st-n{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:76px;padding:10px 4px;border-radius:16px;background:var(--surface);border:1px solid var(--line);text-align:center}
 .card .st-n{background:var(--surface2);border-color:transparent}
-.st-n b{font-family:var(--serif);font-size:21px;line-height:1.1;font-weight:700;overflow-wrap:anywhere}
+.st-n b{font-family:var(--serif);font-size:21px;line-height:1.1;font-weight:700;overflow-wrap:anywhere;font-variant-numeric:lining-nums tabular-nums}
 .st-n .sub{font-size:12px}
 .st-n.brass{border-color:var(--brass)} .st-n.brass b{color:var(--brass)}
 .chart{display:block;width:100%;height:auto;overflow:visible}
@@ -382,7 +383,7 @@ label.btn{cursor:pointer;position:relative}
 .hb-bar{grid-column:1/-1;display:block;width:100%;height:8px;border-radius:4px}
 .bar.brass>span{background:var(--brass)}
 .st-goal{border-color:var(--brass)}
-.st-goal-n{font-family:var(--serif);font-size:22px;color:var(--brass)}
+.st-goal-n{font-family:var(--serif);font-size:22px;color:var(--brass);font-variant-numeric:lining-nums tabular-nums}
 .st-records{border-color:var(--brass)}
 .st-records .row-main strong{min-width:0;overflow-wrap:anywhere}
 .rec-v{flex:none;color:var(--brass);font-weight:600;font-size:14px}
@@ -1127,6 +1128,18 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       points[at[bucket(dn)]].ms += v;
     });
     return { unit: unit, points: points };
+  };
+  // Day-key window for the time chart, on the same day boundary (dayEndsHour) as stats().msPerDay,
+  // so a session at 01:00 on the range's first day (keyed to the day before) still shows.
+  // Open ends fall back to the earliest key / the later of the last key and today. null = no data.
+  Core.seriesKeys = function (range, msPerDay, now, dayEndsHour) {
+    const r = obj(range), keys = Object.keys(obj(msPerDay)).sort();
+    if (!keys.length) return null;
+    const from = finiteTs(r.from) ? r.from : 0, to = finiteTs(r.to) ? r.to : 0, today = Core.dayKey(now, dayEndsHour);
+    const fromKey = from ? Core.dayKey(from, dayEndsHour) : keys[0];
+    const last = keys[keys.length - 1];
+    const toKey = to ? Core.dayKey(to - 1, dayEndsHour) : (today && today > last ? today : last);
+    return fromKey && toKey ? { fromKey: fromKey, toKey: toKey } : null;
   };
   // Yearly goal forecast from this year's pace (books done ÷ days elapsed, today included).
   // {state:'none'} with no goal or nothing finished; 'reached' when done >= goal; 'date' with
@@ -4181,9 +4194,12 @@ function calCell(d, todayKey) {
     const more = d.bookIds.length - 1;
     mark = '<span class="cd-cv">' + coverEl(S.booksById[known[0]], 's') + '</span>' + (more > 0 ? '<span class="cd-more">+' + more + '</span>' : '');
     what = titleOf(known[0]) + (more > 0 ? ' and ' + more + ' more' : '');
+  } else if (d.bookIds.length) {   // read, but only books that were removed since
+    mark = '<span class="cd-dot" aria-hidden="true"></span>';
+    what = 'read a book that was removed';
   } else if (read) {
     mark = '<span class="cd-ic ok" aria-hidden="true">✓</span>';
-    what = d.bookIds.length ? 'read' : 'marked as read';
+    what = 'marked as read';
   } else if (d.rest) {
     mark = '<span class="cd-ic" aria-hidden="true">❄</span>';
     what = 'rest day';
@@ -4250,7 +4266,7 @@ function openDaySheet(key) {
       const b = S.booksById[s.bookId], pages = b ? Core.equivPages(b, s.fromPos, s.toPos) : 0;
       const bits = [clockTime(s.start) + '–' + clockTime(s.end), fmtDur(s.durationMs)];
       if (pages > 0) bits.push(pagesText(pages, s.unit !== 'page') + (Math.round(pages) === 1 ? ' page' : ' pages'));
-      return '<li class="row"><div class="row-main">' + (b ? '<button type="button" class="day-book" data-go="book" data-id="' + esc(b.id) + '">' + esc(b.title || 'Untitled') + '</button>' : '<strong>Deleted book</strong>')
+      return '<li class="row"><div class="row-main">' + (b ? '<button type="button" class="day-book" data-go="book" data-id="' + esc(b.id) + '">' + esc(b.title || 'Untitled') + '</button>' : '<strong>A book that was removed</strong>')
         + '</div><span class="sub">' + esc(bits.join(' · ')) + '</span></li>';
     }).join('') + '</ul>';
   } else if (ticked) body += '<p>Marked as read</p>';
@@ -4322,11 +4338,9 @@ function seriesLabel(unit, key) {
   return new Date(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10), 12).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 function timeChart(s, range, todayKey) {
-  const keys = Object.keys(s.msPerDay).sort();
-  if (!keys.length) return '';
-  const fromKey = range.from ? localKey(range.from) : keys[0];
-  const toKey = range.to ? localKey(range.to - 1) : (keys[keys.length - 1] > todayKey ? keys[keys.length - 1] : todayKey);
-  const ts = Core.timeSeries(s.msPerDay, fromKey, toKey, S.settings.weekStart), n = ts.points.length;
+  const win = Core.seriesKeys(range, s.msPerDay, Date.now(), S.settings.dayEndsHour);
+  if (!win) return '';
+  const ts = Core.timeSeries(s.msPerDay, win.fromKey, win.toKey, S.settings.weekStart), n = ts.points.length;
   if (!n) return '';
   const vals = ts.points.map(function (p) { return p.ms; });
   const labels = ts.points.map(function (p, i) { return i === 0 || i === n - 1 || (n > 6 && i === Math.floor((n - 1) / 2)) ? seriesLabel(ts.unit, p.key) : ''; });
@@ -4388,7 +4402,7 @@ SCREENS.stats = function () {
     + tile(pagesText(s.pages, approx), 'pages read') + tile(fmtDur(s.ms), 'time read')
     + tile(String(s.sessions), s.sessions === 1 ? 'session' : 'sessions')
     + tile(s.sessions ? fmtDur(s.avgSessionMs) : '—', 'avg session')
-    + tile(s.ms > 0 && s.pages > 0 ? (approx ? '≈ ' : '') + Math.round(s.pagesPerHour) : '—', 'pages / hour')
+    + tile(s.ms > 0 ?(approx ? '≈ ' : '') + Math.round(s.pagesPerHour) : '—', 'pages / hour')
     + tile(s.avgDaysPerBook > 0 ? fmtNum(s.avgDaysPerBook) : '—', 'avg days / book')
     + tile(String(streak.current), 'current streak', streak.current >= 7 ? 'brass' : '')
     + tile(String(streak.longest), 'longest streak') + '</div>';

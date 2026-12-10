@@ -87,3 +87,19 @@ test('goalProjection: short of the goal by Dec 31 gives the year-end projection'
   // Jul 1 (day 182), 3 books → 3 × 365/182 = 6.01 → 6 of 12.
   assert.deepEqual(C.goalProjection(3, 12, T(2026, 6, 1)), { state: 'short', projected: 6, goal: 12 });
 });
+
+// --- seriesKeys: the time chart's window uses the dayEndsHour day boundary ---
+test('seriesKeys: a 01:00 session on Jan 1 (keyed to Dec 31 with dayEndsHour 3) stays in the window', () => {
+  const now = T(2026, 11, 10, 15), r = C.statsRange('year', now);
+  const k = C.dayKey(T(2026, 0, 1, 1), 3);
+  assert.equal(k, '2025-12-31');
+  const w = C.seriesKeys(r, { [k]: 30 * 60e3 }, now, 3);
+  assert.deepEqual(w, { fromKey: '2025-12-31', toKey: '2026-12-10' });
+  const ts = C.timeSeries({ [k]: 30 * 60e3 }, w.fromKey, w.toKey, 0);
+  assert.equal(ts.points.reduce((a, p) => a + p.ms, 0), 30 * 60e3);
+});
+test('seriesKeys: open range uses earliest key to today; no data gives null', () => {
+  const now = T(2026, 11, 10, 15);
+  assert.deepEqual(C.seriesKeys({}, { '2026-03-02': 1, '2025-07-01': 1 }, now, 0), { fromKey: '2025-07-01', toKey: '2026-12-10' });
+  assert.equal(C.seriesKeys({}, {}, now, 0), null);
+});
