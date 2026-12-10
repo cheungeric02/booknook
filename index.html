@@ -2570,7 +2570,8 @@ Object.assign(ACTIONS, {
     if (n === null) { toast('Type a number'); return; }
     const session = Core.closeSession(o, b, n, TD.endAt, { endAt: TD.endAt });
     const usual = Core.pagesPerHour(S.sessions, S.booksById, b.id);
-    if (Core.equivPages(b, session.fromPos, session.toPos) > 0 && Core.paceLooksForgotten(session, b, usual)) {
+    // Gate on the BOOK having a known length (pages are computable), not on pages moved: 0 pages in 2 h is the forgotten case.
+    if (Core.equivPages(b, 0, Core.total(b)) > 0 && Core.paceLooksForgotten(session, b, usual)) {
       const pages = Core.equivPages(b, session.fromPos, session.toPos);
       TD.kind = 'forgot'; TD.session = session; TD.pos = n;
       TD.mins = String(Math.max(1, Math.min(Math.round(session.durationMs / 60000), Math.round(pages / usual * 60))));

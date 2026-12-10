@@ -349,3 +349,10 @@ test('openWrites: only the started book and the timer it paused', () => {
   assert.deepEqual(C.openWrites(prev, next2, 'D').map(o => o.bookId).sort(), ['A', 'D']);
   assert.deepEqual(C.openWrites(null, C.startOrResume(null, 'A', 'r', 1), 'A').map(o => o.bookId), ['A']);
 });
+test('paceLooksForgotten: a long session with no pages read is forgotten', () => {
+  const twoH0 = sess('A', 200, 200, 2 * H, 3 * H);
+  assert.equal(C.equivPages(book, 200, 200), 0);
+  assert.ok(C.equivPages(book, 0, C.total(book)) > 0);   // the book's length is known, so the Stop sheet asks
+  assert.equal(C.paceLooksForgotten(twoH0, book, 40), true);
+  assert.equal(C.paceLooksForgotten(sess('A', 200, 200, 29 * M, 3 * H), book, 40), false);   // under 30 min: never
+});
