@@ -3,3 +3,4 @@ prototype/
 node_modules/
 deploy.bat
 .superpowers/
+.claude/
