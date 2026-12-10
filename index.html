@@ -600,15 +600,21 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       if (ms > 0 && (!ls || ms > ls.ms)) out.records.longestSession = { sessionId: s.id, bookId: s.bookId, ms: ms };
     });
 
+    // A finished read with no finish date (0) counts only for all time (no from, no to),
+    // and adds nothing to booksPerMonth, avgDaysPerBook, longestBook or fastestFinish.
+    const rg = obj(range), allTime = !finiteTs(rg.from) && !finiteTs(rg.to);
     let daySum = 0, dayN = 0;
     list.forEach(function (b) {
       b.reads.forEach(function (r) {
-        if (r.status !== 'read' || !inRange(r.finish, range)) return;
+        if (r.status !== 'read') return;
+        const undated = !(r.finish > 0);
+        if (undated ? !allTime : !inRange(r.finish, range)) return;
         out.booksFinished++;
         fmt(bookFormat(b)).books++;
         b.tags.forEach(function (t) { bump(out.byTag, t, 1); });
         b.authors.forEach(function (a) { bump(out.byAuthor, a, 1); });
         if (r.rating > 0) bump(out.ratings, String(r.rating), 1);
+        if (undated) return;
         out.booksPerMonth[new Date(r.finish).getMonth()]++;
         const lb = out.records.longestBook;
         if (b.pageCount > 0 && (!lb || b.pageCount > lb.pageCount)) out.records.longestBook = { bookId: b.id, pageCount: b.pageCount };
@@ -712,10 +718,25 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   // ---- backup export / import ----
   const BACKUP_VERSION = 1;
   function arr(v) { return Array.isArray(v) ? v : []; }
+  // Normalized docs from plain-object entries only; entries with an empty key are dropped
+  // and only the first entry per key is kept.
+  function uniqueDocs(list, norm, keyOf) {
+    const out = [], seen = {};
+    arr(list).forEach(function (raw) {
+      if (raw !== obj(raw)) return;
+      const d = norm(raw), k = keyOf(d);
+      if (typeof k !== 'string' || !k || hasOwn(seen, k)) return;
+      seen[k] = true; out.push(d);
+    });
+    return out;
+  }
+  function byDocId(d) { return d.id; }
   function backupState(s) {
     return {
-      books: arr(s.books).map(Core.normalizeBook), sessions: arr(s.sessions).map(Core.normalizeSession),
-      openSessions: arr(s.openSessions).map(Core.normalizeOpenSession), notes: arr(s.notes).map(Core.normalizeNote),
+      books: uniqueDocs(s.books, Core.normalizeBook, byDocId),
+      sessions: uniqueDocs(s.sessions, Core.normalizeSession, byDocId),
+      openSessions: uniqueDocs(s.openSessions, Core.normalizeOpenSession, function (o) { return o.bookId; }),
+      notes: uniqueDocs(s.notes, Core.normalizeNote, byDocId),
       settings: Core.normalizeSettings(s.settings)
     };
   }
@@ -729,8 +750,11 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.importJSON = function (text) {
     let o;
     try { o = JSON.parse(text); } catch (e) { throw new Error('Not a Book Nook backup'); }
+    // Needs app 'booknook', at least one of books/sessions/notes as an array (so an empty
+    // file cannot wipe the library), and version, when present, a finite number <= 1.
     if (!o || typeof o !== 'object' || Array.isArray(o) || o.app !== 'booknook' ||
-        (typeof o.version === 'number' && o.version > BACKUP_VERSION)) {
+        !(Array.isArray(o.books) || Array.isArray(o.sessions) || Array.isArray(o.notes)) ||
+        (hasOwn(o, 'version') && !(finiteTs(o.version) && o.version <= BACKUP_VERSION))) {
       throw new Error('Not a Book Nook backup');
     }
     return backupState(o);

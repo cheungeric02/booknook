@@ -312,3 +312,44 @@ test('a "__proto__" tag or author is ignored, not written to the prototype', () 
   assert.deepEqual(Object.keys(st.byTag), ['x']); assert.deepEqual(Object.keys(st.byAuthor), []);
   assert.equal(st.records.topAuthor, null);
 });
+
+// --- Fix round 1 ---
+test('fix1: import drops junk entries, empty ids and duplicate ids', () => {
+  const back = C.importJSON('{"app":"booknook","books":[null,1,"x",[],{"id":""},{"id":"A","title":"first"},{"id":"A","title":"second"}],' +
+    '"sessions":[null,{"id":"s1","bookId":"A"},{"id":"s1","bookId":"B"},{"bookId":"A"}],' +
+    '"notes":[[],{"id":"n1","text":"t"},{"id":"n1","text":"dup"}],' +
+    '"openSessions":[null,[],{"start":5},{"bookId":"A","start":10},{"bookId":"A","start":20}]}');
+  assert.deepEqual(back.books.map((b) => b.title), ['first']);
+  assert.deepEqual(back.sessions.map((s) => s.bookId), ['A']);
+  assert.deepEqual(back.notes.map((n) => n.text), ['t']);
+  assert.deepEqual(back.openSessions.map((o) => o.start), [10]);
+  const exp = JSON.parse(C.exportJSON({ books: [null, { id: 'A' }, { id: 'A' }], notes: [[]] }, 1));
+  assert.equal(exp.books.length, 1); assert.equal(exp.notes.length, 0);
+  assert.equal(C.importJSON('{"app":"booknook","books":[null,1,"x"],"notes":[[]]}').books.length, 0);
+});
+
+test('fix2: import rejects a backup with no data arrays, top-level arrays and non-numeric versions', () => {
+  assert.throws(() => C.importJSON('{"app":"booknook"}'), /Not a Book Nook backup/);
+  assert.throws(() => C.importJSON('{"app":"booknook","books":{}}'), /Not a Book Nook backup/);
+  assert.throws(() => C.importJSON('[]'), /Not a Book Nook backup/);
+  assert.throws(() => C.importJSON('{"app":"booknook","version":"99","books":[]}'), /Not a Book Nook backup/);
+  assert.throws(() => C.importJSON('{"app":"booknook","version":null,"books":[]}'), /Not a Book Nook backup/);
+  assert.deepEqual(C.importJSON('{"app":"booknook","notes":[]}').books, []);
+  assert.equal(C.importJSON('{"app":"booknook","version":1,"sessions":[]}').sessions.length, 0);
+});
+
+test('fix3: an undated finished read counts all-time only, without months/records', () => {
+  const books = [{ id: 'U', authors: ['Ann'], pageCount: 900, formats: ['hardcover'], tags: ['t'],
+    reads: [{ readId: 'u1', start: T(2026, 0, 1), finish: 0, status: 'read', rating: 4 }] }];
+  const all = C.stats(books, [], {}, null);
+  assert.equal(all.booksFinished, 1);
+  assert.deepEqual(all.byFormat, { hardcover: { books: 1, pages: 0, ms: 0 } });
+  assert.deepEqual(all.byTag, { t: 1 }); assert.deepEqual(all.byAuthor, { Ann: 1 }); assert.deepEqual(all.ratings, { '4': 1 });
+  assert.deepEqual(all.booksPerMonth, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(all.avgDaysPerBook, 0);
+  assert.equal(all.records.longestBook, null); assert.equal(all.records.fastestFinish, null);
+  assert.deepEqual(all.records.topAuthor, { author: 'Ann', n: 1 });
+  assert.equal(C.stats(books, [], {}, {}).booksFinished, 1);
+  assert.equal(C.stats(books, [], {}, { from: 0 }).booksFinished, 0);
+  assert.equal(C.stats(books, [], {}, { to: T(2030, 0, 1) }).booksFinished, 0);
+});
