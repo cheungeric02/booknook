@@ -443,6 +443,7 @@ select.input.set-sel{width:auto;min-width:120px;max-width:100%}
 
 /* "New version ready" banner (service worker update); toast and Add button move up while it shows */
 .upd{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:35;width:max-content;max-width:calc(100% - 24px);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 18px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.35);font-weight:500}
+body:has(.timer-screen) .upd{display:none}   /* never over the always-dark timer; back when it closes */
 body:has(.upd) .toast{bottom:calc(156px + env(safe-area-inset-bottom))}
 body:has(.upd) .fab{bottom:calc(156px + env(safe-area-inset-bottom))}
 @media (min-width:701px){
@@ -460,7 +461,7 @@ body:has(.upd) .fab{bottom:calc(156px + env(safe-area-inset-bottom))}
 
 <script id="config">
 const BN_FB_CONFIG = null;
-const APP_VERSION = 1;
+const APP_VERSION = 2;
 const PATCH_NOTES = [
   {v:1, ver:'0.1', date:'2026-12-10', title:'Welcome to Book Nook', notes:[
     'Add your books by searching, scanning the barcode or typing them in, as paperbacks or Kindle books.',
@@ -1489,6 +1490,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.backupPrune = function (ids, keep) {
     return Core.pruneBackups(arr(ids).filter(Core.isBackupHead), keep);
   };
+  // How many "in the app" backups to keep. In TEST_MODE they sit in localStorage, so keep only 3
+  // there; 30 full copies could fill the quota and make ordinary saves fail.
+  Core.cloudBackupKeep = function (testMode) { return testMode ? 3 : 30; };
   // A pre-restore snapshot id that is not in `taken` (ids already in the app or on the device), so two
   // restores close together each keep their own copy.
   Core.preRestoreId = function (now, taken) {
@@ -3701,7 +3705,8 @@ Object.assign(ACTIONS, {
   'book-again': function (el) {
     const b = bookFromEl(el); if (!b) return;
     haptic();
-    return Store.update('books', b.id, Core.readAgain(b, Date.now())).then(function () { toast('Reading again from the start'); });
+    return Store.update('books', b.id, Core.readAgain(b, Date.now())).then(function () { toast('Reading again from the start'); })
+      .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
   },
   'book-pos': function (el) { const b = bookFromEl(el); if (b) openPosSheet(b); },
   'book-status': function (el) {
@@ -5046,10 +5051,10 @@ function downloadEverything() {
   return Store.updateSettings({ lastBackupDownload: now }).catch(function (err) { console.error(err); });
 }
 
-// ---- dated backups: in the app (the store's 'backups' collection, keep 30) + this device (IndexedDB, keep 7) ----
+// ---- dated backups: in the app (the store's 'backups' collection, keep 30; 3 in TEST_MODE) + this device (IndexedDB, keep 7) ----
 // Doc shapes: see Core "dated backups" (heads in 'backups', parts in 'backupParts'). Pre-restore snapshots
 // ('<date>-pre-restore-<HHmmss>[-n]') count toward both limits.
-const CLOUD_KEEP = 30, SNAP_KEY = 'booknook:lastSnapshotDay';
+const CLOUD_KEEP = Core.cloudBackupKeep(TEST_MODE), SNAP_KEY = 'booknook:lastSnapshotDay';
 function isQuota(err) { return !!err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22); }
 // Backup heads only (small); the parts are never listed.
 // If the listing fails it resolves empty (the store has already said so), so nothing waits on it forever.
@@ -5066,7 +5071,7 @@ function cloudBackupDocs() {
     if (done) off();   // answered before watch() returned
   });
 }
-// Keep the newest 30 heads. Each pruned head is removed first, then its parts by id (from its partCount).
+// Keep the newest CLOUD_KEEP heads (30; 3 in TEST_MODE). Each pruned head is removed first, then its parts by id (from its partCount).
 // Nothing is deleted because it is missing from a listing, so a partial listing can only delete less.
 async function pruneCloud() {
   try {
@@ -5494,9 +5499,15 @@ function watchForUpdate(reg) {
     el.id = 'upd'; el.className = 'upd'; el.setAttribute('role', 'status');
     el.innerHTML = '<span>New version ready</span><button type="button" class="btn small">Reload</button>';
     el.querySelector('button').addEventListener('click', function () {
+      if (reloaded) return;
       asked = true;
       this.disabled = true;
-      (reg.waiting || w).postMessage({ type: 'SKIP_WAITING' });
+      // No waiting worker: another tab (or the installed app) already activated it, so no
+      // controllerchange will come here. The user tapped Reload, so reload now.
+      if (!reg.waiting) { reloaded = true; location.reload(); return; }
+      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      // Safety net: if controllerchange never arrives, reload anyway (still only after the user's tap).
+      setTimeout(function () { if (!reloaded) { reloaded = true; location.reload(); } }, 4000);
     });
     document.body.appendChild(el);
   }

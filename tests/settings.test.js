@@ -218,3 +218,12 @@ test('clampTimerLimits keeps auto-stop above ask', () => {
   assert.deepEqual(C.clampTimerLimits(0, 0), { ask: 1, auto: 2 });
   assert.deepEqual(C.clampTimerLimits(NaN, 99), { ask: 1, auto: 24 });
 });
+
+// Fix wave I2: in TEST_MODE the "in the app" backups live in localStorage, so keep only 3 there.
+test('cloudBackupKeep keeps 3 in TEST_MODE and 30 otherwise', () => {
+  assert.equal(C.cloudBackupKeep(true), 3);
+  assert.equal(C.cloudBackupKeep(false), 30);
+  const heads = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'];
+  assert.deepEqual(C.backupPrune(heads, C.cloudBackupKeep(true)).sort(), ['2026-12-01', '2026-12-02']);   // oldest out
+  assert.deepEqual(C.backupPrune(heads, C.cloudBackupKeep(false)), []);
+});
