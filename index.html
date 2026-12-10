@@ -1430,7 +1430,13 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.isBackupHead = function (id) { return typeof id === 'string' && id !== '' && id.indexOf('_') < 0; };
   Core.splitBackup = function (text, size) {
     const t = str(text), n = Number.isInteger(size) && size > 0 ? size : Core.BACKUP_PART_SIZE, out = [];
-    for (let i = 0; i < t.length; i += n) out.push(t.slice(i, i + n));
+    // A part never ends on a high surrogate: Firestore stores UTF-8, where half an emoji can't be kept.
+    // That part ends one code unit early instead (size 1 can't, so it splits as before).
+    for (let i = 0; i < t.length;) {
+      let end = Math.min(i + n, t.length);
+      if (end < t.length && end - i > 1) { const c = t.charCodeAt(end - 1); if (c >= 0xD800 && c <= 0xDBFF) end--; }
+      out.push(t.slice(i, end)); i = end;
+    }
     return out.length ? out : [''];
   };
   Core.backupCounts = function (state) {
@@ -1882,15 +1888,24 @@ const ART = (function () {
 //   init() -> {uid,name}|null · signIn() -> {uid,name}|null (null: a redirect sign-in is under way) · signOut()
 //   onAuth(cb)   later sign-in/sign-out changes after init (cb({uid,name}|null)); LocalStore: never fires
 //   onDenied(cb) a listener was refused (permission-denied); LocalStore: never fires
-//   watch(col, cb) -> unsubscribe   (cb(docs[]) once right away, then after every change; docs normalized)
-//   get(col, id) -> doc|null   (one-shot read of one doc by id; FireStore: a single getDoc from the server,
-//                               falling back to the cache offline. Used for backup parts, which are never listed.)
+//   watch(col, cb, onError?) -> unsubscribe   (cb(docs[]) once right away, then after every change; docs
+//                               normalized. onError(err) if the listener fails; LocalStore: never)
+//   get(col, id) -> doc|null   (one-shot read of one doc by id. Used for backup parts, which are never listed,
+//                               and to check a new backup id is free. FireStore: getDoc from the server; offline,
+//                               the cache alone answers, and a doc the cache doesn't hold reads as null, the same
+//                               as LocalStore's "not there". So offline a new id reads as free, which is safe for
+//                               pre-restore ids (HHmmss plus a suffix); the daily head may be written again the
+//                               same day; a cloud copy whose parts aren't cached fails to restore with the
+//                               offline message.)
 //   set(col, id, doc) · update(col, id, patch) · remove(col, id)
-//   watchSettings(cb) -> unsubscribe · updateSettings(patch)
+//   watchSettings(cb) -> unsubscribe   (cb(settings, info); info.pending: the doc is missing in the cache
+//                               and the server hasn't answered yet, so the defaults may not be the real ones)
+//   updateSettings(patch)
 // Collections: books, sessions, openSessions, notes, backups (backup heads), backupParts (backup parts,
 //   read and deleted by id only; shapes in Core "dated backups").
 // update(): shallow merge of the patch's top-level fields + updatedAt; a missing doc is a no-op.
-// updateSettings(): each top-level field of the patch replaces that setting as a whole.
+// updateSettings(): each top-level field of the patch replaces that setting as a whole; an undefined value
+//   resets that setting to its default.
 const STORE_COLS = ['books', 'sessions', 'openSessions', 'notes', 'backups', 'backupParts'];
 function storeIsObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 function storeCheckCol(col) { if (STORE_COLS.indexOf(col) < 0) throw new Error('Unknown collection: ' + col); }
@@ -2047,7 +2062,11 @@ const FireStore = (function () {
     if (err && err.code === 'permission-denied') { if (deniedCb) deniedCb(err); }
     else toast('Could not open your library');
   }
-  function deliver(cb, value) { try { cb(value); } catch (e) { console.error('Store listener failed', e); } }
+  function deliver(cb, value, extra) { try { cb(value, extra); } catch (e) { console.error('Store listener failed', e); } }
+  function offlineErr(err) {
+    const code = err && err.code;
+    return code === 'unavailable' || code === 'deadline-exceeded' || navigator.onLine === false;
+  }
 
   function init() {
     if (!initRun) {
@@ -2092,19 +2111,25 @@ const FireStore = (function () {
     },
     onAuth: function (cb) { authCb = cb; },
     onDenied: function (cb) { deniedCb = cb; },
-    watch: function (col, cb) {
+    watch: function (col, cb, onError) {
       storeCheckCol(col);
       return fb.F.onSnapshot(fb.F.collection(fb.db, 'users', uidNow(), col), function (snap) {
         const out = [];
         snap.forEach(function (d) { const n = storeNormDoc(col, d.id, d.data()); if (n) out.push(n); });
         deliver(cb, out);
-      }, function (err) { listenFailed(col, err); });
+      }, function (err) { listenFailed(col, err); if (onError) deliver(onError, err); });
     },
     get: function (col, id) {
       return Promise.resolve().then(function () {
         storeCheckCol(col); storeCheckId(id);
-        return fb.F.getDoc(docRef(col, id));
-      }).then(function (snap) { return snap.exists() ? storeNormDoc(col, snap.id, snap.data()) : null; });
+        const ref = docRef(col, id);
+        // Offline, getDoc rejects for a doc the cache doesn't hold. Then the cache answers alone, and a doc
+        // it doesn't know reads as missing (null), as in LocalStore.
+        return fb.F.getDoc(ref).catch(function (err) {
+          if (!offlineErr(err)) throw err;
+          return fb.F.getDocFromCache(ref).catch(function () { return null; });
+        });
+      }).then(function (snap) { return snap && snap.exists() ? storeNormDoc(col, snap.id, snap.data()) : null; });
     },
     set: function (col, id, doc) {
       return Promise.resolve().then(function () {
@@ -2129,13 +2154,20 @@ const FireStore = (function () {
     },
     watchSettings: function (cb) {
       return fb.F.onSnapshot(settingsRef(), function (snap) {
-        deliver(cb, Core.normalizeSettings(snap.exists() ? snap.data() : {}));   // also when the doc doesn't exist yet
+        // Also when the doc doesn't exist yet. A missing doc that only the cache reports is marked pending:
+        // the server may still have one.
+        const pending = !snap.exists() && !!(snap.metadata && snap.metadata.fromCache);
+        deliver(cb, Core.normalizeSettings(snap.exists() ? snap.data() : {}), pending ? { pending: true } : undefined);
       }, function (err) { listenFailed('settings', err); });
     },
     updateSettings: function (patch) {
       return Promise.resolve().then(function () {
-        const p = {};
-        Object.keys(storeIsObj(patch) ? patch : {}).forEach(function (k) { if (patch[k] !== undefined) p[k] = patch[k]; });
+        // An undefined value resets that setting to its default, as LocalStore's normalize does.
+        const p = {}, defaults = Core.normalizeSettings({});
+        Object.keys(storeIsObj(patch) ? patch : {}).forEach(function (k) {
+          const v = patch[k] !== undefined ? patch[k] : defaults[k];
+          if (v !== undefined) p[k] = v;
+        });
         const keys = Object.keys(p);
         if (!keys.length) return;
         // mergeFields, not merge:true: each listed setting is replaced whole (a year removed from
@@ -4915,7 +4947,7 @@ function settingsScreen() {
       + (TEST_MODE ? '<p class="set-intro">Test mode: data stays on this device</p>' : '')
       + setRow('Name', '', '<span>' + esc(S.user && S.user.name ? S.user.name : '') + '</span>')
       + setRow('Gemini key', 'Not used yet.', '<input class="input set-key" id="set-gemini" type="password" autocomplete="off" spellcheck="false" data-draft="set.gemini" value="' + esc(setVal('gemini', st.geminiKey)) + '">', { for: 'set-gemini' })
-      + (TEST_MODE ? '' : setRow('Sign out', 'Your library stays saved in your account.', '<button type="button" class="btn small ghost" data-act="set-signout">Sign out</button>'))
+      + (TEST_MODE ? '' : setRow('Sign out', 'Your library stays saved in your account.', '<button type="button" class="btn small ghost" data-act="set-signout"' + busyAttr('set-signout') + '>Sign out</button>'))
       + '</section>',
     '<section class="card"><h3>About</h3><p class="set-ver">Book Nook ' + esc(APP_DISPLAY) + ' · build ' + APP_VERSION + '</p>'
       + '<h4 class="label">Patch notes</h4>' + patchNotesHtml(PATCH_NOTES) + '</section>'
@@ -4995,9 +5027,18 @@ function downloadEverything() {
 const CLOUD_KEEP = 30, SNAP_KEY = 'booknook:lastSnapshotDay';
 function isQuota(err) { return !!err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22); }
 // Backup heads only (small); the parts are never listed.
+// If the listing fails it resolves empty (the store has already said so), so nothing waits on it forever.
 function cloudBackupDocs() {
   return new Promise(function (resolve) {
-    const off = Store.watch('backups', function (list) { off(); resolve(list.filter(function (d) { return Core.isBackupHead(d.id); })); });
+    let off = null, done = false;
+    const finish = function (list) {
+      if (done) return;
+      done = true;
+      if (off) off();
+      resolve(list.filter(function (d) { return Core.isBackupHead(d.id); }));
+    };
+    off = Store.watch('backups', finish, function () { finish([]); });
+    if (done) off();   // answered before watch() returned
   });
 }
 // Keep the newest 30 heads. Each pruned head is removed first, then its parts by id (from its partCount).
@@ -5013,8 +5054,12 @@ async function pruneCloud() {
   } catch (err) { console.error('Backup prune failed', err); }
 }
 // Parts first, head last. An id that already has a head is left as it is: that copy is complete, and a
-// rewrite that failed half way would spoil it (so a rollback never touches an earlier good backup). On
-// failure only what this run wrote is removed again; the head id had no head before this run.
+// rewrite that failed half way would spoil it (so a rollback never touches an earlier good backup). If a
+// write throws, only what this run wrote is removed again; the head id had no head before this run.
+// LocalStore throws on a failed write. FireStore (R5) only throws on its own checks before a write is sent;
+// a write the server refuses later is logged and toasted ("Could not save") and is not rolled back, so a
+// head can then point at a missing part. Restoring that copy says which part is missing, and this device usually
+// has its own copy of the same snapshot.
 async function writeCloudBackup(b) {
   if (await Store.get('backups', b.id)) { await pruneCloud(); return; }
   const written = [];
@@ -5121,7 +5166,7 @@ function maybeSnapshot() {
 }
 
 // ---- restore (R8) ----
-let RESTORE = { cloud: [], device: [] }, restoring = false;
+let RESTORE = { cloud: [], device: [] }, restoring = false, restoreDone = Promise.resolve();
 function restoreConfirm(summary) {
   sheet('<h3>Restore this copy?</h3><p class="restore-sum">' + esc(summary) + '</p>'
     + '<p class="sub">Everything in Book Nook now is replaced by this copy. Your library as it is now is saved first, so you can go back to it.</p>'
@@ -5133,6 +5178,8 @@ async function runRestore(state, summary) {
   if (restoring) return;
   if (!(await restoreConfirm(summary))) return;
   restoring = true;
+  let finished = null;
+  restoreDone = new Promise(function (resolve) { finished = resolve; });
   toast('Restoring…');
   try {
     await backupChain;   // a daily backup still being written finishes first
@@ -5147,7 +5194,15 @@ async function runRestore(state, summary) {
   } catch (err) {
     console.error('Restore failed', err);
     toast('Restore stopped part way. Your library from before is in Restore.');
-  } finally { restoring = false; }
+  } finally { restoring = false; finished(); }
+}
+// Resolves once no restore and no backup is running (sign-out waits for this, so none stops midway).
+async function backupWorkIdle() {
+  while (restoring || snapBusy) {
+    await restoreDone; await backupChain;
+    if (restoring || snapBusy) await new Promise(function (r) { setTimeout(r, 50); });
+  }
+  await backupChain;
 }
 function restoreListHtml() {
   const items = RESTORE.cloud.filter(function (d) { return Core.isBackupHead(d.id); }).map(function (d) { return { src: 'cloud', b: d }; })
@@ -5249,6 +5304,8 @@ Object.assign(ACTIONS, {
   },
   'set-signout': async function () {
     if (!(await confirmSheet('Sign out of Book Nook? Your library stays saved online.', 'Sign out'))) return;
+    await backupWorkIdle();   // a restore or backup in progress finishes first (the button stays busy meanwhile)
+    if (!S.user || GATE.mode) return;   // signed out some other way while waiting
     leaveLibrary('signin');   // watchers off and data cleared before the sign-out, so nothing is refused mid-way
     try { await Store.signOut(); } catch (err) { console.error('Sign-out failed', err); }
   },
@@ -5316,9 +5373,11 @@ function startWatchers() {
     watchOffs.push(Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); allReady('sessions'); }));
     watchOffs.push(Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); allReady('opens'); }));
     watchOffs.push(Store.watch('notes', function (list) { S.notes = list; scheduleRender(); allReady('notes'); }));
-    watchOffs.push(Store.watchSettings(function (s) {
+    watchOffs.push(Store.watchSettings(function (s, info) {
       S.settings = s;
-      if (s.theme !== themePref()) useThemePref(s.theme);   // the saved theme wins; nothing is written back
+      // The saved theme wins; nothing is written back. Defaults from a cache that hasn't heard from the
+      // server yet don't count, so a fresh device keeps its own theme until the real settings arrive.
+      if (!(info && info.pending) && s.theme !== themePref()) useThemePref(s.theme);
       scheduleRender(); ready('settings'); allReady('settings');
     }));
   } catch (err) { console.error('Store watch failed', err); toast('Could not open your library'); }

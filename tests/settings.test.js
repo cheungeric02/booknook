@@ -84,6 +84,33 @@ test('default backup parts fit a Firestore doc', () => {
   assert.equal(parts.join(''), text);
 });
 
+// T14 fix I2: a part never ends inside a surrogate pair (Firestore stores UTF-8, a lone surrogate is lost).
+test('splitBackup never splits an emoji across parts', () => {
+  const wellFormed = (p) => Buffer.from(p, 'utf8').toString('utf8') === p;
+  const text = 'abc📚de📚f' + '🙂'.repeat(5) + 'g';   // each emoji is 2 UTF-16 code units
+  for (const size of [2, 3, 4, 5, 7]) {
+    const parts = C.splitBackup(text, size);
+    parts.forEach((p) => {
+      assert.ok(wellFormed(p), 'size ' + size + ': part ' + JSON.stringify(p) + ' is not well-formed');
+      assert.ok(p.length >= 1 && p.length <= size);
+    });
+    assert.equal(parts.join(''), text);
+  }
+  // The emoji straddles the default boundary: that part ends one code unit early.
+  const big = 'x'.repeat(C.BACKUP_PART_SIZE - 1) + '📚' + 'y'.repeat(10);
+  const parts = C.splitBackup(big);
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0].length, C.BACKUP_PART_SIZE - 1);
+  assert.ok(parts.every(wellFormed));
+  assert.equal(parts.join(''), big);
+  // Size 1 cannot keep a pair together; it still splits and joins back without looping forever.
+  assert.equal(C.splitBackup('📚', 1).join(''), '📚');
+  // A backup built from such a text restores exactly.
+  const b = C.makeBackup('2026-12-03', { books: [{ id: 'A', title: '📚'.repeat(300) }] }, 1, 101);
+  assert.ok(b.parts.every((p) => wellFormed(p.doc.part)));
+  assert.equal(C.joinBackup(b.head, b.parts.map((p) => p.doc)), b.json);
+});
+
 test('joinBackup throws a clear error when a part is missing', () => {
   const b = C.makeBackup('2026-12-03', { books: [{ id: 'A', title: 'y'.repeat(400) }] }, 1, 100);
   const docs = b.parts.map((p) => p.doc).filter((d) => d.n !== 1);
