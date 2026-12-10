@@ -1,0 +1,9 @@
+{
+  "name": "Book Nook",
+  "short_name": "Book Nook",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#241911",
+  "theme_color": "#241911",
+  "icons": []
+}

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Book Nook</title>
+<meta name="theme-color" content="#241911">
+<link rel="manifest" href="manifest.webmanifest">
+<script id="anti-flash">
+(function () {
+  var t = null;
+  try { t = localStorage.getItem('booknook:theme'); } catch (e) {}
+  if (t !== 'light' && t !== 'dark') {
+    t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+  }
+  document.documentElement.setAttribute('data-theme', t);
+})();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{
+  --ease:cubic-bezier(.2,0,0,1); --dur:220ms; --dur-1:150ms; --dur-2:300ms;
+  --serif:'Cormorant Garamond',Georgia,'Times New Roman',serif;
+  --sans:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --r:20px;
+}
+[data-theme=dark]{
+  --bg:#17110c; --bg2:#1f1711; --surface:#2a1f17; --surface2:#33261c; --line:#4a3726;
+  --text:#efe4cc; --muted:#b5a385; --green:#3f7a55; --green-ink:#dff0e2; --green-soft:#24402f;
+  --brass:#c9a45c; --wood1:#5a3b22; --wood2:#3b2615; --paper:#2a1f17;
+}
+[data-theme=light]{
+  --bg:#f3ead6; --bg2:#ebe0c8; --surface:#fffaf0; --surface2:#f6eedc; --line:#dccdaa;
+  --text:#2b2118; --muted:#7a6a52; --green:#2f5d43; --green-ink:#f3f8f2; --green-soft:#d6e6d6;
+  --brass:#9c7733; --wood1:#8a5f3a; --wood2:#5e3e24; --paper:#fffaf0;
+}
+@media (prefers-reduced-motion:reduce){:root{--dur:0ms; --dur-1:0ms; --dur-2:0ms}}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.4}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script id="config">
+const BN_FB_CONFIG = null;
+const APP_VERSION = 1;
+const PATCH_NOTES = [
+  {v:1, ver:'0.1', date:'2026-12-10', title:'Test build', notes:['First test build of Book Nook.']}
+];
+const APP_DISPLAY = PATCH_NOTES[0].ver;
+const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db') === 'off';
+</script>
+
+<script id="core">
+(function () {
+  // DOM-free logic only: no window/document/location in this block (tested in Node).
+  const Core = {};
+  Core.VERSION_OK = function (appVersion, patchNotes) {
+    return !!(patchNotes && patchNotes.length) && patchNotes[0].v === appVersion;
+  };
+  globalThis.Core = Core;
+})();
+</script>
+
+<script id="art">
+</script>
+
+<script id="store">
+</script>
+
+<script id="ui">
+</script>
+
+<script id="boot">
+(function () {
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('SW registration failed', e); });
+  }
+})();
+</script>
+</body>
+</html>
