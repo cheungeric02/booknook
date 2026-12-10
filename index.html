@@ -1252,7 +1252,7 @@ function render() {
   if (fadeTimer) return;   // the running fade renders when it finishes
   const app = $('#app');
   if (!app) return;
-  renderDirty = false;
+  renderDirty = false; editGroup = null;
   const fn = SCREENS[route.name];
   app.innerHTML = fn ? fn() : header(TITLES[route.name] || '');
 }
@@ -1267,31 +1267,59 @@ function editingField() {
   const a = document.activeElement, app = $('#app');
   return app && isField(a) && app.contains(a) ? a : null;
 }
+// Buttons, links and action elements: focus moving onto one inside the editing group is still editing.
+function isControl(el) {
+  return !!el && el.nodeType === 1 && typeof el.matches === 'function'
+    && el.matches('button, a[href], summary, input, [data-act], [data-go], [tabindex]:not([tabindex="-1"])');
+}
 // Fields in the same <form> (or [data-form]) count as one editing session; loose fields share #app.
 function fieldGroup(el) { return el.closest('form, [data-form]') || $('#app'); }
+// A watcher render is deferred (renderDirty) while a field in #app has focus or while a
+// pointer press is in progress, so neither typed text nor the pressed button is replaced.
+let editGroup = null;        // group of the field that was focused when the render was deferred
+let pointerActive = false;   // between pointerdown and pointerup/pointercancel
 let renderQueued = false;
 function requestRender() {
   if (renderQueued) return;
   renderQueued = true;
   Promise.resolve().then(function () {
     renderQueued = false;
-    if (editingField()) { renderDirty = true; return; }
+    const f = editingField();
+    if (f || pointerActive) {
+      if (f && !editGroup) editGroup = fieldGroup(f);
+      renderDirty = true;
+      return;
+    }
     render();
   });
 }
 const scheduleRender = requestRender;
+// Run a deferred render once nothing is being edited or pressed. After a press/click it renders
+// unless focus sits in a text field of the editing group (tapping a button ends the deferral).
+function flushDeferred() {
+  if (!renderDirty || pointerActive || !document.hasFocus()) return;
+  const a = editingField();
+  if (a && !editGroup) editGroup = fieldGroup(a);
+  if (a && fieldGroup(a) === editGroup) return;
+  render();
+}
 document.addEventListener('focusout', function (e) {
   const app = $('#app');
-  if (!renderDirty || !app || !isField(e.target) || !app.contains(e.target)) return;
-  const group = fieldGroup(e.target);
+  if (!renderDirty || !app || !app.contains(e.target)) return;
   setTimeout(function () {
-    if (!renderDirty) return;
+    if (!renderDirty || pointerActive) return;     // a press in progress flushes on pointerup/click
     if (!document.hasFocus()) return;              // switched apps: focus returns to the field
-    const a = editingField();
-    if (a && fieldGroup(a) === group) return;      // still in the same form
+    const a = document.activeElement;
+    if (a && app.contains(a) && (isField(a) || isControl(a)) && editGroup && fieldGroup(a) === editGroup) return;   // still in the same form
     render();
   }, 0);
 });
+function endPointer() { pointerActive = false; setTimeout(flushDeferred, 0); }
+document.addEventListener('pointerdown', function () { pointerActive = true; }, true);
+document.addEventListener('pointerup', endPointer, true);
+document.addEventListener('pointercancel', endPointer, true);
+document.addEventListener('click', function () { setTimeout(flushDeferred, 0); }, true);
+window.addEventListener('blur', function () { pointerActive = false; });
 
 // ---- actions (event delegation) ----
 // An action that returns a promise is "busy" until it settles: repeat taps are ignored and
