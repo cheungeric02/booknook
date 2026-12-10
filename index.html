@@ -78,16 +78,20 @@ h1{font-size:30px;line-height:1.1} h2{font-size:22px} h3{font-size:18px}
 .cover.s{width:56px;font-size:8px} .cover.m{width:96px;font-size:13px} .cover.l{width:140px;font-size:19px}
 .cover.img{background:var(--surface2)}
 .cover.img img{display:block;width:100%;height:100%;object-fit:cover}
-.cover.gen{color:#f6efe0;display:flex;flex-direction:column;justify-content:space-between;padding:10% 10% 9% 16%}
+.cover.gen{color:#f6efe0;display:flex;flex-direction:column;justify-content:space-between;padding:10px 9px 8px 15px}
 .cover.gen:before{content:"";position:absolute;left:0;top:0;bottom:0;width:7%;background:linear-gradient(90deg,rgba(0,0,0,.35),rgba(255,255,255,.08))}
 .cover.gen:after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.12;background-image:repeating-linear-gradient(0deg,rgba(255,255,255,.5) 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,rgba(0,0,0,.6) 0 1px,transparent 1px 3px)}
 .cover .ct{position:relative;font-family:var(--serif);font-weight:700;line-height:1.05;overflow:hidden;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical}
 .cover .ca{position:relative;font-family:var(--serif);font-size:.72em;opacity:.85;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-/* generated-cover text scales with the cover's own width (never stretched by a row; floors keep it legible) */
-.cover{container-type:inline-size;align-self:flex-start}
-.cover.gen .ct{font-size:max(10px,15cqw);overflow-wrap:break-word;hyphens:auto}
-.cover.s .ct{-webkit-line-clamp:4}
-.cover.gen .ca{flex:none;font-size:max(8px,11cqw)}
+/* fixed cover sizes: a row never stretches a cover; generated-cover text stays legible (no author at the small size) */
+.cover{align-self:flex-start}
+.cover.gen .ct{overflow-wrap:break-word;hyphens:auto}
+.cover.s.gen{padding:8px 5px 6px 9px} .cover.l.gen{padding:14px 13px 12px 22px}
+/* padding is in px: percentage padding follows the PARENT width and blew covers up inside wide rows */
+.cover.s .ct{font-size:10px;line-height:1.1;-webkit-line-clamp:6}
+.cover.s .ca{display:none}
+.cover.m .ca{font-size:10px} .cover.l .ca{font-size:13px}
+.cover.gen .ca{flex:none}
 
 /* sheets and toast */
 #sheet .scrim{position:fixed;inset:0;z-index:40;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.45);opacity:0;transition:opacity var(--dur-1) var(--ease)}
@@ -154,7 +158,7 @@ select.input{appearance:none;-webkit-appearance:none;min-height:40px;padding:8px
 .form{display:flex;flex-direction:column;gap:14px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .cover-pick{display:flex;gap:16px;align-items:flex-end}
-.cover-btns{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+
 .pick-head{display:flex;gap:14px;align-items:center}
 .toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px}
 .switch{position:relative;flex:none;width:52px;height:32px;border-radius:999px;background:var(--surface2);border:2px solid var(--line);transition:background-color var(--dur-1) var(--ease),border-color var(--dur-1) var(--ease)}
@@ -967,29 +971,45 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     out.cover = Core.safeCover((str(il.thumbnail) || str(il.smallThumbnail)).trim().replace(/^http:\/\//i, 'https://'));
     return out;
   };
-  Core.mapOpenLibrary = function (doc) {
+  // Subjects worth showing as tags: no machine keys (nyt:..., form:..., genre:...=...), no list names, short.
+  function cleanSubject(s) {
+    const t = str(s).trim();
+    return t !== '' && t.length <= 30 && !/[:=]/.test(t) && !/bestseller|new york times/i.test(t);
+  }
+  // prefer: ISBNs to keep (the searched ISBN, or the Google result's). When one of them is in the
+  // doc it fills its slot and the other slot stays empty: OL lists every edition, so no pairing is known.
+  Core.mapOpenLibrary = function (doc, prefer) {
     const d = obj(doc), out = lookupShape();
     out.title = str(d.title).trim(); out.subtitle = str(d.subtitle).trim(); out.authors = strArr(d.author_name);
     out.pageCount = Math.round(num(d.number_of_pages_median));
-    strArr(d.isbn).forEach(function (raw) {
-      const id = digits(raw);
+    const ids = strArr(d.isbn).map(digits);
+    const wanted = strArr(prefer).map(digits).filter(function (p) { return p && ids.indexOf(p) >= 0; });
+    (wanted.length ? wanted : ids).forEach(function (id) {
       if (!out.isbn13 && /^\d{13}$/.test(id)) out.isbn13 = id;
       if (!out.isbn10 && /^\d{9}[\dX]$/.test(id)) out.isbn10 = id;
     });
     out.publisher = strArr(d.publisher)[0] || '';
     if (Number.isInteger(d.first_publish_year)) out.publishedDate = String(d.first_publish_year);
     out.language = strArr(d.language)[0] || '';
-    out.tags = splitTags(strArr(d.subject).slice(0, 5));
+    out.tags = splitTags(strArr(d.subject).filter(cleanSubject)).filter(cleanSubject).slice(0, 5);
     if (Number.isInteger(d.cover_i) && d.cover_i > 0) out.cover = 'https://covers.openlibrary.org/b/id/' + d.cover_i + '-L.jpg';
     return out;
   };
   function emptyVal(v) { return v == null || v === '' || v === 0 || (Array.isArray(v) && !v.length); }
+  // The searched ISBN always ends up in its slot (13 or 10 digits).
+  Core.withIsbn = function (book, isbn) {
+    const b = Object.assign({}, obj(book)), d = digits(isbn);
+    if (/^\d{13}$/.test(d)) b.isbn13 = d; else if (/^\d{9}[\dX]$/.test(d)) b.isbn10 = d;
+    return b;
+  };
   Core.mergeLookup = function (primary, fallback) {
     const p = obj(primary), f = obj(fallback), out = {};
     Object.keys(p).concat(Object.keys(f)).forEach(function (k) {
       if (k === '__proto__' || hasOwn(out, k)) return;
       out[k] = !emptyVal(p[k]) ? p[k] : !emptyVal(f[k]) ? f[k] : (hasOwn(p, k) ? p[k] : f[k]);
     });
+    // ISBNs travel as a pair: when the primary has either one, the fallback's (maybe another edition) are not mixed in.
+    if (!emptyVal(p.isbn13) || !emptyVal(p.isbn10)) { out.isbn13 = str(p.isbn13); out.isbn10 = str(p.isbn10); }
     return out;
   };
 
@@ -1353,7 +1373,7 @@ function cleanRoute(r) {
 let fadeTimer = null;
 function showRoute(r) {
   route = r;
-  if (r.name !== 'add') stopScan();   // the camera never outlives the Add screen
+  if (r.name !== 'add') { stopScan(); clearTimeout(searchTimer); }   // camera and pending search never outlive Add
   hideSheet();
   updateNav();
   const app = $('#app'), ms = durMs('--dur-1');
@@ -1612,7 +1632,7 @@ document.addEventListener('error', function (e) {
 
 // ---- Library (filters/sort/view live here, not in storage) ----
 const LIB = { q: '', status: '', format: '', tag: '', rating: 0, year: 0, sort: 'recent', view: 'grid' };
-const LIB_SORTS = [['recent', 'Recently read'], ['title', 'Title'], ['author', 'Author'], ['rating', 'Rating'], ['added', 'Date added']];
+const LIB_SORTS = [['recent', 'Recent'], ['title', 'Title'], ['author', 'Author'], ['rating', 'Rating'], ['added', 'Added']];
 function libFiltered() {
   return Core.filterBooks(S.books, { q: LIB.q, status: LIB.status, format: LIB.format, tag: LIB.tag, rating: LIB.rating, year: LIB.year }, LIB.sort);
 }
@@ -1692,7 +1712,7 @@ SCREENS.book = function () {
 // ---- Add a book: drafts survive any redraw; cleared after a successful add ----
 function blankManual() {
   return { title: '', subtitle: '', authors: '', isbn13: '', isbn10: '', publisher: '', publishedDate: '', pageCount: '',
-    kindleLocations: '', tags: '', language: '', description: '', series: '', seriesNumber: '', cover: '' };
+    kindleLocations: '', tags: '', language: '', description: '', series: '', seriesNumber: '' };
 }
 const ADD = { tab: 'search', q: '', isbn: '', results: [], state: 'idle', seq: 0, manual: blankManual() };
 let PICK = null;   // add-sheet draft: {cand, formats, status, owned}
@@ -1700,7 +1720,7 @@ function setDraft(path, v) {
   if (path === 'q' || path === 'isbn') { ADD[path] = v; return; }
   if (path.indexOf('manual.') === 0) {
     const k = path.slice(7);
-    if (k !== 'cover' && hasProp(ADD.manual, k)) ADD.manual[k] = v;
+    if (hasProp(ADD.manual, k)) ADD.manual[k] = v;
   }
 }
 function clearAddDrafts() {
@@ -1754,13 +1774,14 @@ async function runSearch(text) {
     if (seq !== ADD.seq) return;
   }
   if (oDocs) {
-    if (!results.length) results = oDocs.map(Core.mapOpenLibrary).filter(function (b) { return b.title; });
+    if (!results.length) results = oDocs.map(function (d) { return Core.mapOpenLibrary(d, isbn ? [clean] : []); }).filter(function (b) { return b.title; });
     else results = results.map(function (g) {
       if (g.pageCount && g.cover) return g;
       const d = matchOl(g, oDocs);
-      return d ? Core.mergeLookup(g, Core.mapOpenLibrary(d)) : g;
+      return d ? Core.mergeLookup(g, Core.mapOpenLibrary(d, [g.isbn13, g.isbn10])) : g;
     });
   }
+  if (isbn) results = results.map(function (b) { return Core.withIsbn(b, clean); });
   searchCtl = null;
   ADD.results = results;
   ADD.state = gItems === null && oDocs === null ? 'error' : 'done';
@@ -1918,9 +1939,8 @@ function manualHtml() {
   }
   const num = ' type="number" inputmode="numeric" min="0" step="1"';
   return '<div class="form" data-form>'
-    + '<div class="cover-pick">' + coverEl({ title: m.title || 'Untitled', authors: splitList(m.authors), cover: m.cover }, 'm')
-    + '<div class="cover-btns"><label class="btn tonal"><input type="file" id="cover-file" class="vh" accept="image/*">Choose cover image</label>'
-    + (m.cover ? '<button type="button" class="btn ghost" data-act="cover-clear">Remove cover</button>' : '') + '</div></div>'
+    + '<div class="cover-pick">' + coverEl({ title: m.title || 'Untitled', authors: splitList(m.authors) }, 'm')
+    + '</div>'
     + f('title', 'Title', ' autocomplete="off" required')
     + f('subtitle', 'Subtitle', ' autocomplete="off"')
     + f('authors', 'Authors (separate with commas)', ' autocomplete="off"')
@@ -1935,23 +1955,6 @@ function manualHtml() {
     + '<button type="button" class="btn" data-act="manual-next">Continue</button></div>';
 }
 function posNum(s) { const n = Number(String(s).trim()); return String(s).trim() !== '' && isFinite(n) && n > 0 ? n : 0; }
-// Downscale a picked image to a small JPEG data URL (keeps the stored book small).
-function readCover(file) {
-  return new Promise(function (resolve, reject) {
-    const url = URL.createObjectURL(file), img = new Image();
-    img.onload = function () {
-      const k = Math.min(1, 400 / img.naturalWidth, 600 / img.naturalHeight);
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', 0.82));
-    };
-    img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Not an image')); };
-    img.src = url;
-  });
-}
-
 SCREENS.add = function () {
   const tabs = [['search', 'Search'], ['scan', 'Scan'], ['manual', 'Manual']].map(function (t) {
     const on = ADD.tab === t[0];
@@ -2011,7 +2014,7 @@ function manualCandidate() {
     publisher: m.publisher.trim(), publishedDate: m.publishedDate.trim(), pageCount: Math.round(posNum(m.pageCount)),
     kindleLocations: Math.round(posNum(m.kindleLocations)), tags: splitList(m.tags), language: m.language.trim(),
     description: m.description.trim(), series: m.series.trim(), seriesNumber: sn !== '' && isFinite(snv) && snv >= 0 ? snv : null,
-    cover: m.cover
+    cover: ''
   };
 }
 
@@ -2038,7 +2041,11 @@ Object.assign(ACTIONS, {
     if (c) openAddSheet(c);
   },
   'to-manual': function () {
-    if (!ADD.manual.title.trim()) ADD.manual.title = ADD.q.trim();
+    const q = ADD.q.trim(), d = q.replace(/[\s-]/g, '').toUpperCase();
+    if (Core.isIsbn(q)) {
+      if (d.length === 13) { if (!ADD.manual.isbn13.trim()) ADD.manual.isbn13 = d; }
+      else if (!ADD.manual.isbn10.trim()) ADD.manual.isbn10 = d;
+    } else if (!ADD.manual.title.trim()) ADD.manual.title = q;
     ADD.tab = 'manual';
     render();
   },
@@ -2050,7 +2057,6 @@ Object.assign(ACTIONS, {
     render();
     runSearch(v);
   },
-  'cover-clear': function () { ADD.manual.cover = ''; render(); },
   'manual-next': function () {
     if (!ADD.manual.title.trim()) {
       toast('Add a title first');
@@ -2082,8 +2088,7 @@ Object.assign(ACTIONS, {
     const reads = p.status === 'want' ? [] : [{ readId: Core.uid(), status: p.status, start: p.status === 'reading' || p.status === 'paused' ? now : 0 }];
     const doc = Core.normalizeBook(Object.assign({}, c, {
       id: id, cover: Core.safeCover(c.cover), formats: formats, status: p.status, owned: p.owned,
-      source: p.owned ? 'owned' : 'borrowed',
-      unit: formats.length === 1 && formats[0] === 'kindle' ? 'percent' : 'page',   // normalizeBook falls back to 'page'
+      unit: 'page',   // pages by default for every book, Kindle included (spec 6.2)
       reads: reads, createdAt: now, updatedAt: now
     }));
     try {
@@ -2117,12 +2122,6 @@ document.addEventListener('change', function (e) {
     LIB[k] = k === 'rating' || k === 'year' ? (parseInt(t.value, 10) || 0) : t.value;
     renderKeep();
     return;
-  }
-  if (t.id === 'cover-file') {
-    const file = t.files && t.files[0];
-    if (!file) return;
-    readCover(file).then(function (url) { ADD.manual.cover = url; render(); })
-      .catch(function () { toast('Couldn\'t read that image'); });
   }
 });
 document.addEventListener('keydown', function (e) {

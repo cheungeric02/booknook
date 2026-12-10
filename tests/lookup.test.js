@@ -114,3 +114,32 @@ test('filter helpers: bookRating, bookYear', () => {
   assert.equal(C.bookYear({ reads: [{ readId: 'x', status: 'read', finish: Date.UTC(2025, 5, 1) }] }), 2025);
   assert.equal(C.bookYear({}), 0);
 });
+
+test('mapOpenLibrary drops junk subjects and keeps at most 5', () => {
+  const b = C.mapOpenLibrary({ title: 'X', subject: [
+    'nyt:combined-print-and-e-book-fiction=2020-10-04', 'form:novel', 'genre:fantasy', 'New York Times bestseller',
+    'Fiction, fantasy, general, and a very long subject name', 'Fantasy', 'Mystery', 'Magic', 'Houses', 'Tides', 'Memory'] });
+  assert.deepEqual(b.tags, ['Fantasy', 'Mystery', 'Magic', 'Houses', 'Tides']);
+});
+test('mapOpenLibrary prefers the given ISBNs and leaves the unknown slot empty', () => {
+  const b = C.mapOpenLibrary(OL_DOC, ['9780765387561']);
+  assert.equal(b.isbn13, '9780765387561'); assert.equal(b.isbn10, '');
+  const b10 = C.mapOpenLibrary(OL_DOC, ['0765387565']);
+  assert.equal(b10.isbn10, '0765387565'); assert.equal(b10.isbn13, '');
+  const none = C.mapOpenLibrary(OL_DOC, ['9999999999999']);        // not in the doc: plain mapping
+  assert.equal(none.isbn13, '9781635575637');
+});
+test('mergeLookup never mixes fallback ISBNs into a primary that has one', () => {
+  const g = { title: 'P', authors: [], isbn13: '', isbn10: '0765387565', pageCount: 0 };
+  const m = C.mergeLookup(g, C.mapOpenLibrary(OL_DOC));
+  assert.equal(m.isbn10, '0765387565'); assert.equal(m.isbn13, '');  // OL's other-edition 13 not taken
+  assert.equal(m.pageCount, 352);
+  const m2 = C.mergeLookup({ title: 'P', isbn13: '', isbn10: '' }, C.mapOpenLibrary(OL_DOC));
+  assert.equal(m2.isbn13, '9781635575637');                         // primary had none: fallback fills
+});
+test('withIsbn puts the searched ISBN in its slot', () => {
+  const b = C.mapOpenLibrary(OL_DOC);
+  assert.equal(C.withIsbn(b, '978-0-7653-8756-1').isbn13, '9780765387561');
+  assert.equal(C.withIsbn(b, '0765387565').isbn10, '0765387565');
+  assert.equal(C.withIsbn(b, 'nope').isbn13, b.isbn13);
+});
