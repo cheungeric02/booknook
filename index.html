@@ -216,6 +216,146 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return null;
   };
 
+  // ---- days ----
+  // Day keys are 'YYYY-MM-DD'. All arithmetic on them is done on day numbers
+  // (whole days since 1970-01-01 from Date.UTC), never by subtracting 24 h from
+  // a local timestamp, so daylight-saving changes cannot skip or repeat a day.
+  const DAY_MS = 86400000;
+  function keyToDn(key) {
+    if (!isRealDate(key)) return null;
+    return Math.round(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10)) / DAY_MS);
+  }
+  function pad(n, w) { return String(n).padStart(w, '0'); }
+  function dnToKey(dn) {
+    const d = new Date(dn * DAY_MS);
+    return pad(d.getUTCFullYear(), 4) + '-' + pad(d.getUTCMonth() + 1, 2) + '-' + pad(d.getUTCDate(), 2);
+  }
+  function weekdayOf(dn) { return ((dn + 4) % 7 + 7) % 7; }        // 1970-01-01 was a Thursday (4); 0 = Sunday
+  function weekStartDn(dn, weekStart) { return dn - ((weekdayOf(dn) - weekStart + 7) % 7); }
+  function finiteTs(v) { return typeof v === 'number' && isFinite(v); }
+
+  // Local calendar date of ts − dayEndsHour hours ('' for a bad timestamp).
+  Core.dayKey = function (ts, dayEndsHour) {
+    if (!finiteTs(ts)) return '';
+    const d = new Date(ts - intIn(dayEndsHour, 0, 5, 0) * 3600000);
+    if (isNaN(d.getTime())) return '';
+    return pad(d.getFullYear(), 4) + '-' + pad(d.getMonth() + 1, 2) + '-' + pad(d.getDate(), 2);
+  };
+  // dayKey of the first day of the week containing dayKey ('' for a bad key).
+  Core.weekKey = function (dayKey, weekStart) {
+    const dn = keyToDn(dayKey);
+    return dn === null ? '' : dnToKey(weekStartDn(dn, intIn(weekStart, 0, 6, 0)));
+  };
+  // Sessions that count as reading: a real start, not awaiting review (ticks included).
+  function countedSessions(sessions) {
+    return (Array.isArray(sessions) ? sessions : []).map(Core.normalizeSession).filter(function (s) {
+      return s.start > 0 && !s.needsReview;
+    });
+  }
+  Core.readDays = function (sessions, settings) {
+    const h = Core.normalizeSettings(settings).dayEndsHour, out = new Set();
+    countedSessions(sessions).forEach(function (s) { const k = Core.dayKey(s.start, h); if (k) out.add(k); });
+    return out;
+  };
+
+  // ---- streak ----
+  // Walk back one day at a time from `fromDn`. A read day adds 1. A missed day is a
+  // rest day (adds 0) if its week (weekStart) has no rest day yet in this chain,
+  // otherwise the walk stops. The walk also stops below `stopDn` (earliest read day,
+  // or min(earliest read day, asOf) with a starting streak). Reaching a day <= asOf
+  // without breaking adds the starting streak's count and stops (days <= asOf are not
+  // walked individually). Rest days older than the chain's oldest read day are dropped
+  // unless the anchor was reached; a chain with no read day and no anchor is 0.
+  function walkChain(fromDn, read, stopDn, anchor, weekStart) {
+    const restDns = [], restWeeks = {};
+    let count = 0, oldestRead = null, anchored = false;
+    for (let d = fromDn; ; d--) {
+      if (anchor && d <= anchor.dn) { count += anchor.count; anchored = true; break; }
+      if (d < stopDn) break;
+      if (read.has(d)) { count++; oldestRead = d; continue; }
+      const wk = weekStartDn(d, weekStart);
+      if (restWeeks[wk]) break;
+      restWeeks[wk] = true; restDns.push(d);
+    }
+    const kept = anchored ? restDns : restDns.filter(function (d) { return oldestRead !== null && d > oldestRead; });
+    return { count: count, rest: kept };
+  }
+
+  Core.streak = function (sessions, settings, now) {
+    const st = Core.normalizeSettings(settings);
+    const nowTs = finiteTs(now) ? now : Date.now();
+    const todayDn = keyToDn(Core.dayKey(nowTs, st.dayEndsHour));
+    const read = new Set();
+    countedSessions(sessions).forEach(function (s) {
+      const dn = keyToDn(Core.dayKey(s.start, st.dayEndsHour));
+      if (dn !== null && dn <= todayDn) read.add(dn);           // ignore sessions after today
+    });
+    const anchor = st.startingStreak ? { count: st.startingStreak.count, dn: keyToDn(st.startingStreak.asOf) } : null;
+    let earliest = null;
+    read.forEach(function (d) { if (earliest === null || d < earliest) earliest = d; });
+    if (anchor) earliest = earliest === null ? anchor.dn : Math.min(earliest, anchor.dn);
+    const restSet = new Set();
+    if (earliest === null || todayDn === null) return { current: 0, longest: 0, rest: restSet };
+
+    // Current: today is pending until read, so start from yesterday if today has no reading.
+    const cur = walkChain(read.has(todayDn) ? todayDn : todayDn - 1, read, earliest, anchor, st.weekStart);
+    cur.rest.forEach(function (d) { restSet.add(dnToKey(d)); });
+
+    // Longest: the same backward walk evaluated from every possible chain end, i.e.
+    // every read day after asOf whose next day is not a read day (if the next day is
+    // read, ending there is always exactly one longer), plus asOf itself (worth the
+    // starting count) and the current chain. Each end is evaluated independently, so
+    // a missed day that could be the rest day of two overlapping chains (one ending
+    // before it, one reaching across it) is credited to whichever chain is evaluated;
+    // the best of them wins. This always agrees with `current` for the live chain.
+    let longest = cur.count;
+    if (anchor) longest = Math.max(longest, anchor.count);
+    read.forEach(function (d) {
+      if (read.has(d + 1) || (anchor && d <= anchor.dn)) return;
+      longest = Math.max(longest, walkChain(d, read, earliest, anchor, st.weekStart).count);
+    });
+    return { current: cur.count, longest: longest, rest: restSet };
+  };
+
+  // Minutes-of-reading total for today's dayKey (ms). needsReview and tick sessions add 0.
+  Core.todayMs = function (sessions, settings, now) {
+    const h = Core.normalizeSettings(settings).dayEndsHour;
+    const today = Core.dayKey(finiteTs(now) ? now : Date.now(), h);
+    let total = 0;
+    countedSessions(sessions).forEach(function (s) {
+      if (s.source !== 'tick' && Core.dayKey(s.start, h) === today) total += s.durationMs;
+    });
+    return total;
+  };
+
+  // ---- goals ----
+  // done = reads with status 'read' finished (local calendar year) in `year`, rereads included.
+  // delta = done − floor(goal × dayOfYear / daysInYear), using now's local date; a past
+  // year expects the full goal, a future year expects 0.
+  Core.yearlyProgress = function (books, year, goal, now) {
+    const y = Number.isInteger(year) ? year : null;
+    let done = 0;
+    (Array.isArray(books) ? books : []).forEach(function (raw) {
+      Core.normalizeBook(raw).reads.forEach(function (r) {
+        if (y !== null && r.status === 'read' && r.finish > 0 && new Date(r.finish).getFullYear() === y) done++;
+      });
+    });
+    const g = num(goal);
+    if (!g || y === null) return { done: done, goal: g, delta: 0 };
+    const d = new Date(finiteTs(now) ? now : Date.now());
+    const ny = d.getFullYear();
+    let expected;
+    if (y < ny) expected = g;
+    else if (y > ny) expected = 0;
+    else {
+      const jan1 = Math.round(Date.UTC(ny, 0, 1) / DAY_MS);
+      const dayOfYear = Math.round(Date.UTC(ny, d.getMonth(), d.getDate()) / DAY_MS) - jan1 + 1;
+      const daysInYear = Math.round(Date.UTC(ny + 1, 0, 1) / DAY_MS) - jan1;
+      expected = Math.floor(g * dayOfYear / daysInYear);
+    }
+    return { done: done, goal: g, delta: done - expected };
+  };
+
   globalThis.Core = Core;
 })();
 </script>
