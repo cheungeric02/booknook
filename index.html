@@ -1365,15 +1365,20 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
   function iso(ts) { return ts > 0 ? new Date(ts).toISOString() : ''; }
+  // R4, the one rule for rating and review (bookRating, the books CSV): they count only when the book's
+  // status is 'read' and its latest read is finished. Returns that read, or null. Takes a normalized book.
+  function ratedRead(b) {
+    const r = b.reads.length ? b.reads[b.reads.length - 1] : null;
+    return r && b.status === 'read' && r.status === 'read' ? r : null;
+  }
   const CSV = {
     books: {
       cols: ['id', 'title', 'authors', 'status', 'formats', 'pageCount', 'owned', 'tags', 'rating', 'review', 'started', 'finished'],
       list: 'books', norm: Core.normalizeBook,
       row: function (b) {
-        const r = b.reads.length ? b.reads[b.reads.length - 1] : null;
-        const done = !!r && b.status === 'read' && r.status === 'read';   // rating/review only for finished books (R4)
+        const r = b.reads.length ? b.reads[b.reads.length - 1] : null, done = ratedRead(b);
         return [b.id, b.title, b.authors.join('; '), b.status, b.formats.join('; '), b.pageCount, b.owned,
-          b.tags.join('; '), done ? r.rating : '', done ? r.review : '', r ? iso(r.start) : '', r ? iso(r.finish) : ''];
+          b.tags.join('; '), done ? done.rating : '', done ? done.review : '', r ? iso(r.start) : '', r ? iso(r.finish) : ''];
       }
     },
     sessions: {
@@ -1404,14 +1409,15 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   };
 
   // ---- dated backups (R5) ----
-  // Shape in the store's 'backups' collection:
-  //   backups/<id>      head: {date:'YYYY-MM-DD', createdAt, partCount, counts:{books, sessions, notes}}
-  //   backups/<id>_<n>  part: {date, n, part}   n = 0 .. partCount-1; the parts joined in order are
-  //                     one Core.exportJSON(...) text (note photos included), each at most 800,000 chars.
-  // <id> is the day key ('2026-12-10') or a pre-restore snapshot ('2026-12-10-pre-restore-1432').
-  // Heads never contain '_'. The head is written after its parts, so a head means the parts are there.
-  // Pre-restore snapshots count toward the 30 kept (they sort inside their day), so the store never grows
-  // past 30 heads however many times she restores.
+  // Two store collections, so listing and pruning never download the (large) parts:
+  //   backups/<id>              head: {date:'YYYY-MM-DD', createdAt, partCount, counts:{books, sessions, notes}}
+  //   backupParts/<id>_<n>      part: {backupId:<id>, n, part}   n = 0 .. partCount-1; the parts joined in
+  //                             order are one Core.exportJSON(...) text (note photos included), each at most
+  //                             800,000 chars. Parts are only ever read or deleted by id (Core.backupPartIds).
+  // <id> is the day key ('2026-12-10') or a pre-restore snapshot ('2026-12-10-pre-restore-143205', '-2' added
+  // if that id is taken). Ids never contain '_'. The head is written after its parts, so a head means the
+  // parts are there; an existing head is never rewritten. Pre-restore snapshots count toward the 30 kept
+  // (they sort inside their day), so the store never grows past 30 heads however many times she restores.
   Core.BACKUP_PART_SIZE = 800000;
   Core.isBackupHead = function (id) { return typeof id === 'string' && id !== '' && id.indexOf('_') < 0; };
   Core.splitBackup = function (text, size) {
@@ -1431,7 +1437,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return {
       id: id, json: json,
       head: { date: date, createdAt: t, partCount: chunks.length, counts: counts },
-      parts: chunks.map(function (part, n) { return { id: id + '_' + n, doc: { date: date, n: n, part: part } }; })
+      parts: chunks.map(function (part, n) { return { id: id + '_' + n, doc: { backupId: id, n: n, part: part } }; })
     };
   };
   // The backup text from its head and part docs (any order); throws when a part is missing.
@@ -1447,22 +1453,25 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     }
     return out;
   };
-  // Ids to delete so only the newest `keep` heads remain: each pruned head with all its parts, plus
-  // parts whose head is gone (left by a write that failed half way).
-  Core.backupPrune = function (ids, keep) {
-    const all = arr(ids).filter(function (k) { return typeof k === 'string' && k !== ''; });
-    const heads = all.filter(Core.isBackupHead), drop = new Set(Core.pruneBackups(heads, keep));
-    const kept = new Set(heads.filter(function (h) { return !drop.has(h); }));
-    const out = Array.from(drop);
-    all.forEach(function (k) {
-      if (Core.isBackupHead(k)) return;
-      if (!kept.has(k.slice(0, k.lastIndexOf('_')))) out.push(k);
-    });
+  // The 'backupParts' ids of one backup.
+  Core.backupPartIds = function (id, partCount) {
+    const n = Number.isInteger(partCount) && partCount > 0 ? Math.min(partCount, 10000) : 0, out = [];
+    for (let i = 0; i < n; i++) out.push(id + '_' + i);
     return out;
   };
-  Core.preRestoreId = function (now) {
-    const d = new Date(finiteTs(now) ? now : Date.now());
-    return Core.dayKey(d.getTime(), 0) + '-pre-restore-' + pad(d.getHours(), 2) + pad(d.getMinutes(), 2);
+  // Head ids to delete so only the newest `keep` remain. Takes head ids only; the caller deletes each
+  // pruned head's parts by id. Nothing is inferred from parts, so a partial listing can only delete less.
+  Core.backupPrune = function (ids, keep) {
+    return Core.pruneBackups(arr(ids).filter(Core.isBackupHead), keep);
+  };
+  // A pre-restore snapshot id that is not in `taken` (ids already in the app or on the device), so two
+  // restores close together each keep their own copy.
+  Core.preRestoreId = function (now, taken) {
+    const d = new Date(finiteTs(now) ? now : Date.now()), used = new Set(arr(taken));
+    const base = Core.dayKey(d.getTime(), 0) + '-pre-restore-' + pad(d.getHours(), 2) + pad(d.getMinutes(), 2) + pad(d.getSeconds(), 2);
+    let id = base;
+    for (let n = 2; used.has(id); n++) id = base + '-' + n;
+    return id;
   };
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function commas(n) { return String(Math.max(0, Math.floor(fin0(n)))).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
@@ -1487,9 +1496,28 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
         remove: Object.keys(have).filter(function (k) { return !hasOwn(want, k); })
       };
     });
-    plan.settings = Object.assign({}, inc.settings, { geminiKey: cur.settings.geminiKey });
+    // Kept as they are now: the Gemini key, and the backup-reminder state (an old copy must not bring
+    // the reminder back or switch it on again).
+    plan.settings = Object.assign({}, inc.settings, {
+      geminiKey: cur.settings.geminiKey, lastBackupDownload: cur.settings.lastBackupDownload, backupNudge: cur.settings.backupNudge
+    });
     return plan;
   };
+  // R12: the Home "download a backup" card is due when it is on, there are books, and 30 days have passed
+  // since the last download, or (never downloaded) since the first book was added.
+  Core.BACKUP_NUDGE_MS = 30 * 864e5;
+  Core.backupNudgeDue = function (settings, books, now) {
+    const st = Core.normalizeSettings(settings), list = arr(books);
+    if (!st.backupNudge || !list.length || !finiteTs(now)) return false;
+    let since = st.lastBackupDownload;
+    if (!(since > 0)) {
+      since = Infinity;
+      list.forEach(function (b) { const t = obj(b).createdAt; if (typeof t === 'number' && t > 0 && t < since) since = t; });
+      if (since === Infinity) return false;
+    }
+    return now - since > Core.BACKUP_NUDGE_MS;
+  };
+  Core.isRealDate = function (v) { return isRealDate(v); };
   // Timer limits (R2): whole hours, ask 1-23, auto-stop above ask and at most 24.
   Core.clampTimerLimits = function (ask, auto) {
     const a = Math.min(23, Math.max(1, Math.round(fin0(ask)) || 1));
@@ -1582,8 +1610,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   // ---- library ----
   function lc(v) { return str(v).trim().toLowerCase(); }
   function latestRead(b) { return b.reads.length ? b.reads[b.reads.length - 1] : null; }
-  // Rating of a finished latest read only (R4): an unfinished read or a DNF has no rating.
-  Core.bookRating = function (book) { const r = latestRead(Core.normalizeBook(book)); return r && r.status === 'read' ? r.rating : 0; };
+  // Rating of a finished book only (R4); the same rule as the books CSV (ratedRead).
+  Core.bookRating = function (book) { const r = ratedRead(Core.normalizeBook(book)); return r ? r.rating : 0; };
+  Core.ratedRead = function (book) { return ratedRead(Core.normalizeBook(book)); };
   Core.bookYear = function (book) {
     const r = latestRead(Core.normalizeBook(book));
     return r && r.finish > 0 ? new Date(r.finish).getFullYear() : 0;
@@ -1844,11 +1873,15 @@ const ART = (function () {
 // Store interface (LocalStore now, FireStore in Task 14):
 //   init() -> {uid,name}|null · signIn() · signOut()
 //   watch(col, cb) -> unsubscribe   (cb(docs[]) once right away, then after every change; docs normalized)
+//   get(col, id) -> doc|null   (one-shot read of one doc by id; T14: a single getDoc from the server, not a
+//                               collection listing. Used for backup parts, which are never listed.)
 //   set(col, id, doc) · update(col, id, patch) · remove(col, id)
 //   watchSettings(cb) -> unsubscribe · updateSettings(patch)
+// Collections: books, sessions, openSessions, notes, backups (backup heads), backupParts (backup parts,
+//   read and deleted by id only; shapes in Core "dated backups").
 const LocalStore = (function () {
   const PREFIX = 'booknook-test:';
-  const COLS = ['books', 'sessions', 'openSessions', 'notes', 'backups'];
+  const COLS = ['books', 'sessions', 'openSessions', 'notes', 'backups', 'backupParts'];
   const USER = { uid: 'test', name: 'Test reader' };
   const listeners = {};            // col | 'settings' -> Set of callbacks
   let user = null;
@@ -1866,7 +1899,7 @@ const LocalStore = (function () {
   // One normalized doc; the map key is the doc's identity (books/sessions/notes: id, openSessions: bookId).
   function normDoc(col, id, raw) {
     if (!isObj(raw)) return null;
-    if (col === 'backups') {
+    if (col === 'backups' || col === 'backupParts') {
       const b = Object.assign({}, raw, { id: id });
       return typeof b.id === 'string' && b.id ? b : null;
     }
@@ -1912,6 +1945,13 @@ const LocalStore = (function () {
     signIn: function () { user = USER; return Promise.resolve(user); },
     signOut: function () { user = null; return Promise.resolve(); },
     watch: function (col, cb) { checkCol(col); return subscribe(col, cb); },
+    get: function (col, id) {
+      return Promise.resolve().then(function () {
+        checkCol(col); checkId(id);
+        const map = readKey(col);
+        return Object.prototype.hasOwnProperty.call(map, id) ? normDoc(col, id, map[id]) : null;
+      });
+    },
     set: function (col, id, doc) {
       return Promise.resolve().then(function () {
         checkCol(col); checkId(id);
@@ -4753,6 +4793,7 @@ function saveSetting(k, raw) {
     if (c === '' || /^0+$/.test(c)) patch = { startingStreak: null };
     else if (!/^\d+$/.test(c) || Number(c) > 99999) return fail('scount', 'Type a whole number of days.');
     else if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return fail('sasof', 'Pick the last day that streak counted.');
+    else if (!Core.isRealDate(d)) return fail('sasof', 'That date doesn\'t exist. Pick another day.');
     else if (d > localKey(Date.now())) return fail('sasof', 'Pick today or an earlier day.');
     else patch = { startingStreak: { count: Number(c), asOf: d } };
   } else if (k === 'gemini') { patch = { geminiKey: v }; }
@@ -4783,35 +4824,40 @@ function downloadEverything() {
 }
 
 // ---- dated backups: in the app (the store's 'backups' collection, keep 30) + this device (IndexedDB, keep 7) ----
-// Doc shape: see Core.makeBackup. Pre-restore snapshots ('<date>-pre-restore-<HHmm>') count toward both limits.
+// Doc shapes: see Core "dated backups" (heads in 'backups', parts in 'backupParts'). Pre-restore snapshots
+// ('<date>-pre-restore-<HHmmss>[-n]') count toward both limits.
 const CLOUD_KEEP = 30, SNAP_KEY = 'booknook:lastSnapshotDay';
 function isQuota(err) { return !!err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22); }
+// Backup heads only (small); the parts are never listed.
 function cloudBackupDocs() {
   return new Promise(function (resolve) {
-    const off = Store.watch('backups', function (list) { off(); resolve(list); });
+    const off = Store.watch('backups', function (list) { off(); resolve(list.filter(function (d) { return Core.isBackupHead(d.id); })); });
   });
 }
+// Keep the newest 30 heads. Each pruned head is removed first, then its parts by id (from its partCount).
+// Nothing is deleted because it is missing from a listing, so a partial listing can only delete less.
 async function pruneCloud() {
   try {
-    const list = await cloudBackupDocs(), heads = {};
-    list.forEach(function (d) { if (Core.isBackupHead(d.id)) heads[d.id] = d.partCount; });
-    const del = Core.backupPrune(list.map(function (d) { return d.id; }), CLOUD_KEEP);
-    list.forEach(function (d) {   // parts left over from an older backup with the same id
-      if (Core.isBackupHead(d.id)) return;
-      const i = d.id.lastIndexOf('_'), base = d.id.slice(0, i);
-      if (hasProp(heads, base) && !(Number(d.id.slice(i + 1)) < heads[base])) del.push(d.id);
-    });
-    for (const id of new Set(del)) await Store.remove('backups', id);
+    const heads = await cloudBackupDocs(), count = {};
+    heads.forEach(function (d) { count[d.id] = d.partCount; });
+    for (const id of Core.backupPrune(Object.keys(count), CLOUD_KEEP)) {
+      await Store.remove('backups', id);
+      for (const pid of Core.backupPartIds(id, count[id])) await Store.remove('backupParts', pid);
+    }
   } catch (err) { console.error('Backup prune failed', err); }
 }
-// Parts first, head last; on failure the half-written backup is removed again.
+// Parts first, head last. An id that already has a head is left as it is: that copy is complete, and a
+// rewrite that failed half way would spoil it (so a rollback never touches an earlier good backup). On
+// failure only what this run wrote is removed again; the head id had no head before this run.
 async function writeCloudBackup(b) {
+  if (await Store.get('backups', b.id)) { await pruneCloud(); return; }
   const written = [];
   try {
-    for (const p of b.parts) { await Store.set('backups', p.id, p.doc); written.push(p.id); }
+    for (const p of b.parts) { await Store.set('backupParts', p.id, p.doc); written.push(p.id); }
     await Store.set('backups', b.id, b.head);
   } catch (err) {
-    for (const id of written.concat([b.id])) { try { await Store.remove('backups', id); } catch (e) {} }
+    try { await Store.remove('backups', b.id); } catch (e) {}
+    for (const id of written) { try { await Store.remove('backupParts', id); } catch (e) {} }
     throw err;
   }
   await pruneCloud();
@@ -4863,8 +4909,25 @@ const DeviceBackups = (function () {
     get: function (id) { return run('readonly', function (s) { return s.get(id); }); }
   };
 })();
-async function makeSnapshot(id) {
-  const now = Date.now(), b = Core.makeBackup(id, liveState(), now), out = { cloud: false, device: false };
+// Snapshots run one at a time (a daily one and a pre-restore one never overlap or prune each other's
+// half-written parts). `idOrFn` is an id or an async function giving one, called when the turn comes.
+let backupChain = Promise.resolve();
+function makeSnapshot(idOrFn) {
+  const job = backupChain.then(function () { return snapshotNow(idOrFn); });
+  backupChain = job.catch(function () {});
+  return job;
+}
+// Ids in use in the app and on this device, so a pre-restore snapshot never replaces another copy.
+async function freshPreRestoreId() {
+  const r = await Promise.all([cloudBackupDocs(), DeviceBackups.list()]);
+  const taken = r[0].map(function (d) { return d.id; }).concat((r[1] || []).map(function (d) { return d.id; }));
+  let id = Core.preRestoreId(Date.now(), taken);
+  while (await Store.get('backups', id)) { taken.push(id); id = Core.preRestoreId(Date.now(), taken); }
+  return id;
+}
+async function snapshotNow(idOrFn) {
+  const id = typeof idOrFn === 'function' ? await idOrFn() : idOrFn;
+  const now = Date.now(), b = Core.makeBackup(id, liveState(), now), out = { id: id, cloud: false, device: false };
   try { await writeCloudBackup(b); out.cloud = true; }
   catch (err) {
     console.error('Backup failed', err);
@@ -4876,7 +4939,7 @@ async function makeSnapshot(id) {
 // Once a day, on the first open after all data has loaded (R7).
 let snapBusy = false, snapFailedDay = '';
 function maybeSnapshot() {
-  if (!allLoaded || snapBusy || !S.user) return;
+  if (!allLoaded || snapBusy || restoring || !S.user) return;   // never mid-restore: it would copy a half-restored library
   const day = Core.dayKey(Date.now(), S.settings.dayEndsHour);
   if (!day || day === snapFailedDay) return;
   let last = '';
@@ -4906,7 +4969,8 @@ async function runRestore(state, summary) {
   restoring = true;
   toast('Restoring…');
   try {
-    const snap = await makeSnapshot(Core.preRestoreId(Date.now()));
+    await backupChain;   // a daily backup still being written finishes first
+    const snap = await makeSnapshot(freshPreRestoreId);
     if (!snap.cloud && !snap.device) { toast('Couldn\'t save your library first, so nothing was changed.'); return; }
     const plan = Core.restorePlan(liveState(), state), cols = ['books', 'sessions', 'openSessions', 'notes'];
     for (const c of cols) for (const d of plan[c].set) await Store.set(c, c === 'openSessions' ? d.bookId : d.id, d);
@@ -4924,7 +4988,7 @@ function restoreListHtml() {
     .concat(RESTORE.device.map(function (d) { return { src: 'device', b: d }; }))
     .sort(function (a, b) { return a.b.id < b.b.id ? 1 : a.b.id > b.b.id ? -1 : a.src === 'cloud' ? -1 : 1; });
   const list = items.map(function (it) {
-    const id = it.b.id, m = /-pre-restore-(\d{2})(\d{2})$/.exec(id);
+    const id = it.b.id, m = /-pre-restore-(\d{2})(\d{2})\d{0,2}(?:-\d+)?$/.exec(id);
     const title = dayLabel(id, true) + (m ? ' · before a restore at ' + m[1] + ':' + m[2] : '');
     return '<li><button type="button" class="bk-item" data-act="restore-pick" data-src="' + it.src + '" data-bid="' + esc(id) + '">'
       + '<span class="bk-top"><b>' + esc(title) + '</b><span class="bk-where">' + (it.src === 'cloud' ? 'In the app' : 'This device') + '</span></span>'
@@ -4961,10 +5025,8 @@ function maybeWhatsNew() {
 }
 
 // ---- Home: monthly "download a backup" card (R12) ----
-const NUDGE_MS = 30 * 864e5;
 function homeNudge(now) {
-  const st = S.settings;
-  if (!st.backupNudge || !S.books.length || now - st.lastBackupDownload <= NUDGE_MS) return '';
+  if (!Core.backupNudgeDue(S.settings, S.books, now)) return '';
   return '<section class="card nudge" aria-label="Backup reminder"><h3>Keep a copy of your library</h3>'
     + '<p class="sub">It\'s been a month or more since you downloaded one. Save it somewhere safe, like your email or Drive.</p>'
     + '<div class="row-acts"><button type="button" class="btn small" data-act="nudge-download">Download</button>'
@@ -5004,8 +5066,10 @@ Object.assign(ACTIONS, {
         text = rec.json;
       } else {
         const head = RESTORE.cloud.filter(function (d) { return d.id === id; })[0];
-        const parts = RESTORE.cloud.filter(function (d) { return d.id.indexOf(id + '_') === 0 && /^\d+$/.test(d.id.slice(id.length + 1)); });
-        text = Core.joinBackup(head, parts);
+        if (!head) throw new Error('This backup is no longer in the app.');
+        // Only the picked backup's parts are fetched, one by one by id.
+        const parts = await Promise.all(Core.backupPartIds(id, head.partCount).map(function (pid) { return Store.get('backupParts', pid); }));
+        text = Core.joinBackup(head, parts.filter(Boolean));
       }
       state = Core.importJSON(text);
     } catch (err) {

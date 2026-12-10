@@ -110,7 +110,7 @@ test('filterBooks filters and sorts', () => {
   assert.equal(C.filterBooks(null, {}, 'title').length, 0);
 });
 test('filter helpers: bookRating, bookYear', () => {
-  assert.equal(C.bookRating({ reads: [{ readId: 'x', status: 'read', rating: 3.5 }] }), 3.5);
+  assert.equal(C.bookRating({ status: 'read', reads: [{ readId: 'x', status: 'read', rating: 3.5 }] }), 3.5);
   assert.equal(C.bookYear({ reads: [{ readId: 'x', status: 'read', finish: Date.UTC(2025, 5, 1) }] }), 2025);
   assert.equal(C.bookYear({}), 0);
 });

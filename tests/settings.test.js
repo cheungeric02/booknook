@@ -57,7 +57,12 @@ test('makeBackup splits into parts and joinBackup reassembles them in any order'
   assert.equal(b.head.partCount, b.parts.length);
   assert.deepEqual(b.head.counts, { books: 2, sessions: 0, notes: 1 });
   assert.equal(b.head.date, '2026-12-03'); assert.equal(b.head.createdAt, T(2026, 11, 3, 9));
-  b.parts.forEach((p, n) => { assert.equal(p.id, '2026-12-03_' + n); assert.equal(p.doc.n, n); assert.ok(p.doc.part.length <= 100); });
+  b.parts.forEach((p, n) => {
+    assert.equal(p.id, '2026-12-03_' + n); assert.equal(p.doc.backupId, '2026-12-03'); assert.equal(p.doc.n, n);
+    assert.ok(p.doc.part.length <= 100);
+  });
+  assert.deepEqual(C.backupPartIds('2026-12-03', b.head.partCount), b.parts.map((p) => p.id));
+  assert.deepEqual(C.backupPartIds('x', 0), []); assert.deepEqual(C.backupPartIds('x', undefined), []);
   const joined = C.joinBackup(b.head, b.parts.map((p) => p.doc).reverse());
   assert.equal(joined, b.json);
   assert.deepEqual(C.importJSON(joined).books.map((x) => x.id), ['A', 'B']);
@@ -74,18 +79,18 @@ test('joinBackup throws a clear error when a part is missing', () => {
   assert.deepEqual(C.splitBackup('abcde', 2), ['ab', 'cd', 'e']);
 });
 
-test('backupPrune keeps the newest N heads and deletes every part of a pruned one, plus orphans', () => {
-  const ids = ['2026-12-01', '2026-12-01_0', '2026-12-01_1', '2026-12-02', '2026-12-02_0',
-    '2026-12-02-pre-restore-0930', '2026-12-02-pre-restore-0930_0', '2026-12-03', '2026-12-03_0', '2026-11-30_0'];
-  const del = C.backupPrune(ids, 2).sort();
-  assert.deepEqual(del, ['2026-11-30_0', '2026-12-01', '2026-12-01_0', '2026-12-01_1', '2026-12-02', '2026-12-02_0']);
-  assert.deepEqual(C.backupPrune(ids.filter((k) => k !== '2026-11-30_0'), 30), []);
-  assert.equal(C.isBackupHead('2026-12-02-pre-restore-0930'), true);
+// Heads only: parts are deleted by id from each pruned head's partCount, never inferred from a listing.
+test('backupPrune keeps the newest N heads and returns only heads', () => {
+  const heads = ['2026-12-01', '2026-12-02', '2026-12-02-pre-restore-093000', '2026-12-02-pre-restore-093000-2', '2026-12-03'];
+  assert.deepEqual(C.backupPrune(heads, 2).sort(), ['2026-12-01', '2026-12-02', '2026-12-02-pre-restore-093000']);
+  assert.deepEqual(C.backupPrune(heads.concat(['2026-11-30_0', '2026-12-01_0']), 30), []);   // stray part ids are ignored
+  assert.deepEqual(C.backupPrune(heads.slice(3), 2), []);   // a partial listing only ever deletes less
+  assert.equal(C.isBackupHead('2026-12-02-pre-restore-093000-2'), true);
   assert.equal(C.isBackupHead('2026-12-02_0'), false);
 });
 
 test('preRestoreId and backupSummary', () => {
-  assert.equal(C.preRestoreId(T(2026, 11, 10, 14, 32)), '2026-12-10-pre-restore-1432');
+  assert.equal(C.preRestoreId(T(2026, 11, 10, 14, 32) + 5000), '2026-12-10-pre-restore-143205');
   assert.equal(C.backupSummary({ books: 312, sessions: 1940, notes: 85 }, '2026-12-03'), '312 books · 1,940 sessions · 85 notes, from 3 Dec');
   assert.equal(C.backupSummary({ books: 1, sessions: 0, notes: 1 }, '2026-01-20-pre-restore-0800'), '1 book · 0 sessions · 1 note, from 20 Jan');
   assert.equal(C.backupSummary(null, ''), '0 books · 0 sessions · 0 notes');
@@ -112,6 +117,55 @@ test('restorePlan removes docs not in the backup, sets changed ones, keeps the G
   assert.deepEqual(p.notes.set.map((d) => d.id), ['n1']);
   assert.equal(p.settings.dayEndsHour, 4);
   assert.equal(p.settings.geminiKey, 'mine');
+});
+
+// I1: two restores in the same second still get different pre-restore ids; none has '_'; they sort in order.
+test('preRestoreId never reuses a taken id', () => {
+  const t = T(2026, 11, 10, 14, 32) + 5000, a = C.preRestoreId(t, []);
+  const b = C.preRestoreId(t, [a]), c = C.preRestoreId(t, [a, b, '2026-12-10']);
+  assert.equal(b, '2026-12-10-pre-restore-143205-2'); assert.equal(c, '2026-12-10-pre-restore-143205-3');
+  [a, b, c].forEach((id) => { assert.ok(C.isBackupHead(id)); assert.ok(id.indexOf('_') < 0); });
+  assert.deepEqual([c, a, b, '2026-12-10', C.preRestoreId(t + 1000, [])].sort(),
+    ['2026-12-10', a, b, c, '2026-12-10-pre-restore-143206']);
+  assert.deepEqual(C.backupPrune([a, b, c], 2), [a]);
+});
+
+// M-f: an old copy must not bring back or switch on the backup reminder.
+test('restorePlan keeps the current backup-reminder settings', () => {
+  const cur = { settings: { lastBackupDownload: 5000, backupNudge: false, dayEndsHour: 0 } };
+  const inc = { settings: { lastBackupDownload: 100, backupNudge: true, dayEndsHour: 3 } };
+  const s = C.restorePlan(cur, inc).settings;
+  assert.equal(s.lastBackupDownload, 5000); assert.equal(s.backupNudge, false); assert.equal(s.dayEndsHour, 3);
+});
+
+// M-c: one rule for rating and review: book status 'read' and a finished latest read.
+test('ratedRead is the one rule behind bookRating and the books CSV', () => {
+  const mixed = { id: 'M', title: 'M', status: 'reading', reads: [{ readId: 'm1', status: 'read', rating: 5, review: 'x' }] };
+  const done = { id: 'F', title: 'F', status: 'read', reads: [{ readId: 'f1', status: 'read', rating: 4, review: 'ok' }] };
+  assert.equal(C.ratedRead(mixed), null); assert.equal(C.bookRating(mixed), 0);
+  assert.equal(C.ratedRead(done).rating, 4); assert.equal(C.bookRating(done), 4);
+  const rows = C.exportCSV('books', { books: [mixed, done] }).split('\r\n'), ri = rows[0].split(',').indexOf('rating');
+  assert.deepEqual(rows[1].split(',').slice(ri, ri + 2), ['', '']);
+  assert.deepEqual(rows[2].split(',').slice(ri, ri + 2), ['4', 'ok']);
+});
+
+// M-d: the streak "as of" date must exist.
+test('isRealDate rejects impossible dates', () => {
+  assert.equal(C.isRealDate('2026-02-28'), true); assert.equal(C.isRealDate('2024-02-29'), true);
+  assert.equal(C.isRealDate('2026-02-31'), false); assert.equal(C.isRealDate('2026-13-01'), false);
+  assert.equal(C.isRealDate('2026-2-1'), false); assert.equal(C.isRealDate(''), false);
+});
+
+// M-e: the backup card waits 30 days from the last download, or from the first book if never downloaded.
+test('backupNudgeDue waits 30 days from the last download or the first book', () => {
+  const day = 864e5, now = T(2026, 11, 10, 12), on = { backupNudge: true, lastBackupDownload: 0 };
+  assert.equal(C.backupNudgeDue(on, [{ id: 'a', createdAt: now - day }], now), false);
+  assert.equal(C.backupNudgeDue(on, [{ id: 'a', createdAt: now - day }, { id: 'b', createdAt: now - 31 * day }], now), true);
+  assert.equal(C.backupNudgeDue(on, [{ id: 'a', createdAt: 0 }], now), false);
+  assert.equal(C.backupNudgeDue(on, [], now), false);
+  assert.equal(C.backupNudgeDue({ backupNudge: true, lastBackupDownload: now - 10 * day }, [{ id: 'b', createdAt: now - 99 * day }], now), false);
+  assert.equal(C.backupNudgeDue({ backupNudge: true, lastBackupDownload: now - 31 * day }, [{ id: 'b', createdAt: now }], now), true);
+  assert.equal(C.backupNudgeDue({ backupNudge: false, lastBackupDownload: 0 }, [{ id: 'b', createdAt: now - 99 * day }], now), false);
 });
 
 // R2: auto-stop always above ask, both within 1-24.
