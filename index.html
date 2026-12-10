@@ -30,11 +30,13 @@
   --bg:#17110c; --bg2:#1f1711; --surface:#2a1f17; --surface2:#33261c; --line:#4a3726;
   --text:#efe4cc; --muted:#b5a385; --green:#3f7a55; --green-ink:#dff0e2; --green-soft:#24402f;
   --brass:#c9a45c; --wood1:#5a3b22; --wood2:#3b2615; --paper:#2a1f17;
+  --danger:#b4493a; --danger-ink:#fff3ee; --danger-text:#e8907f;
 }
 [data-theme=light]{
   --bg:#f3ead6; --bg2:#ebe0c8; --surface:#fffaf0; --surface2:#f6eedc; --line:#dccdaa;
   --text:#2b2118; --muted:#7a6a52; --green:#2f5d43; --green-ink:#f3f8f2; --green-soft:#d6e6d6;
   --brass:#9c7733; --wood1:#8a5f3a; --wood2:#5e3e24; --paper:#fffaf0;
+  --danger:#a1392b; --danger-ink:#fff6f0; --danger-text:#a1392b;
 }
 @media (prefers-reduced-motion:reduce){:root{--dur-1:0ms; --dur-2:0ms}}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -394,6 +396,41 @@ label.btn{cursor:pointer;position:relative}
   .st-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
   .st-cards .card{margin-bottom:0}
 }
+
+/* settings, backups, patch notes (Task 13) */
+.btn.danger{background:var(--danger);color:var(--danger-ink)}
+.sheet-actions.wrap{flex-wrap:wrap}
+.set-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px}
+.set-row.wrap{flex-wrap:wrap}
+.set-l{display:flex;flex-direction:column;gap:2px;flex:1 1 120px;min-width:0;font-weight:500;overflow-wrap:anywhere}
+.set-l .sub{font-weight:400}
+.set-c{flex:0 1 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;min-width:0;max-width:100%}
+.set-c .input{min-height:44px;padding:8px 12px}
+.set-row .switch:before{content:"";position:absolute;inset:-8px -4px}   /* 48 px tap target around the 32 px switch */
+.set-c .seg{width:228px;max-width:100%}
+.set-num{width:84px}
+.set-key{width:170px;max-width:100%}
+.set-date{width:164px;max-width:100%}
+select.input.set-sel{width:auto;min-width:120px;max-width:100%}
+.set-u{color:var(--muted);font-size:14px}
+.set-err{color:var(--danger-text);font-size:13px;font-weight:500}
+.set-note{color:var(--muted);font-size:13px}
+.set-intro{color:var(--muted);font-size:14px}
+.set-ver{font-weight:600}
+.set-grid .card{break-inside:avoid}
+.pn{list-style:none;display:flex;flex-direction:column;gap:14px}
+.pn-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.pn ul{padding-left:20px;margin-top:6px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.bk-list{list-style:none;display:flex;flex-direction:column;gap:8px}
+.bk-item{width:100%;min-height:56px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.bk-top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.bk-where{font-size:12px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.restore-sum{font-size:16px;font-weight:600}
+.nudge .row-acts{margin-top:2px}
+@media (min-width:700px){
+  #app:has(.set-grid){max-width:1100px}
+  .set-grid{column-count:2;column-gap:14px}
+}
 </style>
 </head>
 <body>
@@ -406,7 +443,14 @@ label.btn{cursor:pointer;position:relative}
 const BN_FB_CONFIG = null;
 const APP_VERSION = 1;
 const PATCH_NOTES = [
-  {v:1, ver:'0.1', date:'2026-12-10', title:'Test build', notes:['First test build of Book Nook.']}
+  {v:1, ver:'0.1', date:'2026-12-10', title:'Welcome to Book Nook', notes:[
+    'Add your books by searching, scanning the barcode or typing them in, as paperbacks or Kindle books.',
+    'Time your reading with the timer, or tap "I read today" when you read without it.',
+    'Home shows your streak, your daily minutes and your goal for the year.',
+    'See every day you read in the Calendar, and your totals and favourites in Stats.',
+    'Keep quotes and notes for each book, with a photo of the page if you like.',
+    'Book Nook saves a copy of your library each day. In Settings you can go back to an earlier copy or download everything.'
+  ]}
 ];
 const APP_DISPLAY = PATCH_NOTES[0].ver;
 const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db') === 'off';
@@ -452,6 +496,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
   }
   function intIn(v, lo, hi, d) { return Number.isInteger(v) && v >= lo && v <= hi ? v : d; }
+  function goalMin(v) { return typeof v === 'number' && isFinite(v) && v >= 0 ? v : 20; }   // 0 = goal off (R1)
 
   const BOOK_STATUS = ['want', 'reading', 'read', 'dnf', 'paused'];
   const UNITS = ['page', 'percent', 'location'];
@@ -537,7 +582,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       ? { count: ss.count, asOf: ss.asOf } : null;
     return {
       theme: oneOf(s.theme, THEMES), dayEndsHour: intIn(s.dayEndsHour, 0, 5, 0), weekStart: intIn(s.weekStart, 0, 6, 0),
-      dailyGoalMin: pos(s.dailyGoalMin, 20), yearlyGoals: goals,
+      dailyGoalMin: goalMin(s.dailyGoalMin), yearlyGoals: goals,
       timerAskHours: pos(s.timerAskHours, 6), timerAutoStopHours: pos(s.timerAutoStopHours, 8),
       showLocations: bFalse(s.showLocations), startingStreak: streak,
       geminiKey: str(s.geminiKey), backupNudge: bTrue(s.backupNudge), lastBackupDownload: num(s.lastBackupDownload)
@@ -1291,8 +1336,10 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       settings: Core.normalizeSettings(s.settings)
     };
   }
+  // The Gemini key never goes into a download or a backup (R3); a restore keeps the current one.
   Core.exportJSON = function (state, now) {
     const s = backupState(obj(state));
+    delete s.settings.geminiKey;
     return JSON.stringify({
       app: 'booknook', exportedAt: finiteTs(now) ? now : Date.now(), version: BACKUP_VERSION,
       books: s.books, sessions: s.sessions, openSessions: s.openSessions, notes: s.notes, settings: s.settings
@@ -1311,19 +1358,22 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return backupState(o);
   };
 
+  // Text starting with = + - @ (or a tab/CR) gets a leading ' so a spreadsheet shows it, not runs it (R13).
   function csvField(v) {
-    const s = v === null || v === undefined ? '' : String(v);
+    let s = v === null || v === undefined ? '' : String(v);
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
   function iso(ts) { return ts > 0 ? new Date(ts).toISOString() : ''; }
   const CSV = {
     books: {
-      cols: ['id', 'title', 'authors', 'status', 'formats', 'pageCount', 'owned', 'tags', 'rating', 'started', 'finished'],
+      cols: ['id', 'title', 'authors', 'status', 'formats', 'pageCount', 'owned', 'tags', 'rating', 'review', 'started', 'finished'],
       list: 'books', norm: Core.normalizeBook,
       row: function (b) {
         const r = b.reads.length ? b.reads[b.reads.length - 1] : null;
+        const done = !!r && b.status === 'read' && r.status === 'read';   // rating/review only for finished books (R4)
         return [b.id, b.title, b.authors.join('; '), b.status, b.formats.join('; '), b.pageCount, b.owned,
-          b.tags.join('; '), r ? r.rating : '', r ? iso(r.start) : '', r ? iso(r.finish) : ''];
+          b.tags.join('; '), done ? r.rating : '', done ? r.review : '', r ? iso(r.start) : '', r ? iso(r.finish) : ''];
       }
     },
     sessions: {
@@ -1351,6 +1401,100 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const uniq = Array.from(new Set(arr(keys).filter(function (k) { return typeof k === 'string'; }))).sort();
     const k = typeof keep === 'number' && isFinite(keep) ? Math.floor(keep) : 0;
     return k > 0 ? uniq.slice(0, Math.max(0, uniq.length - k)) : uniq;
+  };
+
+  // ---- dated backups (R5) ----
+  // Shape in the store's 'backups' collection:
+  //   backups/<id>      head: {date:'YYYY-MM-DD', createdAt, partCount, counts:{books, sessions, notes}}
+  //   backups/<id>_<n>  part: {date, n, part}   n = 0 .. partCount-1; the parts joined in order are
+  //                     one Core.exportJSON(...) text (note photos included), each at most 800,000 chars.
+  // <id> is the day key ('2026-12-10') or a pre-restore snapshot ('2026-12-10-pre-restore-1432').
+  // Heads never contain '_'. The head is written after its parts, so a head means the parts are there.
+  // Pre-restore snapshots count toward the 30 kept (they sort inside their day), so the store never grows
+  // past 30 heads however many times she restores.
+  Core.BACKUP_PART_SIZE = 800000;
+  Core.isBackupHead = function (id) { return typeof id === 'string' && id !== '' && id.indexOf('_') < 0; };
+  Core.splitBackup = function (text, size) {
+    const t = str(text), n = Number.isInteger(size) && size > 0 ? size : Core.BACKUP_PART_SIZE, out = [];
+    for (let i = 0; i < t.length; i += n) out.push(t.slice(i, i + n));
+    return out.length ? out : [''];
+  };
+  Core.backupCounts = function (state) {
+    const s = obj(state);
+    return { books: arr(s.books).length, sessions: arr(s.sessions).length, notes: arr(s.notes).length };
+  };
+  // Everything to write for one backup: {id, json, head, parts:[{id, doc}]}.
+  Core.makeBackup = function (id, state, now, size) {
+    const t = finiteTs(now) ? now : Date.now(), date = str(id).slice(0, 10);
+    const json = Core.exportJSON(state, t), counts = Core.backupCounts(backupState(obj(state)));
+    const chunks = Core.splitBackup(json, size);
+    return {
+      id: id, json: json,
+      head: { date: date, createdAt: t, partCount: chunks.length, counts: counts },
+      parts: chunks.map(function (part, n) { return { id: id + '_' + n, doc: { date: date, n: n, part: part } }; })
+    };
+  };
+  // The backup text from its head and part docs (any order); throws when a part is missing.
+  Core.joinBackup = function (head, parts) {
+    const h = obj(head), count = Number.isInteger(h.partCount) && h.partCount > 0 ? h.partCount : 0;
+    if (!count) throw new Error('This backup is damaged. Try another one.');
+    const byN = {};
+    arr(parts).forEach(function (p) { const d = obj(p); if (Number.isInteger(d.n) && typeof d.part === 'string') byN[d.n] = d.part; });
+    let out = '';
+    for (let n = 0; n < count; n++) {
+      if (!hasOwn(byN, String(n))) throw new Error('This backup is missing part ' + (n + 1) + ' of ' + count + '. Try another one.');
+      out += byN[n];
+    }
+    return out;
+  };
+  // Ids to delete so only the newest `keep` heads remain: each pruned head with all its parts, plus
+  // parts whose head is gone (left by a write that failed half way).
+  Core.backupPrune = function (ids, keep) {
+    const all = arr(ids).filter(function (k) { return typeof k === 'string' && k !== ''; });
+    const heads = all.filter(Core.isBackupHead), drop = new Set(Core.pruneBackups(heads, keep));
+    const kept = new Set(heads.filter(function (h) { return !drop.has(h); }));
+    const out = Array.from(drop);
+    all.forEach(function (k) {
+      if (Core.isBackupHead(k)) return;
+      if (!kept.has(k.slice(0, k.lastIndexOf('_')))) out.push(k);
+    });
+    return out;
+  };
+  Core.preRestoreId = function (now) {
+    const d = new Date(finiteTs(now) ? now : Date.now());
+    return Core.dayKey(d.getTime(), 0) + '-pre-restore-' + pad(d.getHours(), 2) + pad(d.getMinutes(), 2);
+  };
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function commas(n) { return String(Math.max(0, Math.floor(fin0(n)))).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function fin0(n) { return typeof n === 'number' && isFinite(n) ? n : 0; }
+  function plural(n, one) { return commas(n) + ' ' + one + (n === 1 ? '' : 's'); }
+  // "312 books · 1,940 sessions · 85 notes, from 3 Dec" (date: 'YYYY-MM-DD').
+  Core.backupSummary = function (counts, date) {
+    const c = obj(counts), m = typeof date === 'string' && /^\d{4}-(\d{2})-(\d{2})/.exec(date);
+    const when = m ? ', from ' + (+m[2]) + ' ' + MONTHS[+m[1] - 1] : '';
+    return plural(fin0(c.books), 'book') + ' · ' + plural(fin0(c.sessions), 'session') + ' · ' + plural(fin0(c.notes), 'note') + when;
+  };
+  // What a restore writes (R8): per collection the docs to set and the ids to remove, plus the new
+  // settings (the backup's, keeping the current Gemini key). Docs equal to the current ones are skipped.
+  Core.restorePlan = function (current, incoming) {
+    const cur = backupState(obj(current)), inc = backupState(obj(incoming)), plan = {};
+    [['books', byDocId], ['sessions', byDocId], ['openSessions', function (o) { return o.bookId; }], ['notes', byDocId]].forEach(function (c) {
+      const col = c[0], key = c[1], have = {}, want = {};
+      cur[col].forEach(function (d) { have[key(d)] = JSON.stringify(d); });
+      inc[col].forEach(function (d) { want[key(d)] = true; });
+      plan[col] = {
+        set: inc[col].filter(function (d) { return have[key(d)] !== JSON.stringify(d); }),
+        remove: Object.keys(have).filter(function (k) { return !hasOwn(want, k); })
+      };
+    });
+    plan.settings = Object.assign({}, inc.settings, { geminiKey: cur.settings.geminiKey });
+    return plan;
+  };
+  // Timer limits (R2): whole hours, ask 1-23, auto-stop above ask and at most 24.
+  Core.clampTimerLimits = function (ask, auto) {
+    const a = Math.min(23, Math.max(1, Math.round(fin0(ask)) || 1));
+    const s = Math.min(24, Math.max(a + 1, Math.round(fin0(auto)) || 0));
+    return { ask: a, auto: s };
   };
 
   // ---- book lookup (Google Books / Open Library) ----
@@ -1438,7 +1582,8 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   // ---- library ----
   function lc(v) { return str(v).trim().toLowerCase(); }
   function latestRead(b) { return b.reads.length ? b.reads[b.reads.length - 1] : null; }
-  Core.bookRating = function (book) { const r = latestRead(Core.normalizeBook(book)); return r ? r.rating : 0; };
+  // Rating of a finished latest read only (R4): an unfinished read or a DNF has no rating.
+  Core.bookRating = function (book) { const r = latestRead(Core.normalizeBook(book)); return r && r.status === 'read' ? r.rating : 0; };
   Core.bookYear = function (book) {
     const r = latestRead(Core.normalizeBook(book));
     return r && r.finish > 0 ? new Date(r.finish).getFullYear() : 0;
@@ -2008,6 +2153,7 @@ let fadeTimer = null;
 function showRoute(r) {
   stopTick();                                   // the 1 s timer tick never outlives its screen
   if (r.name === 'timer' && route.name !== 'timer') timerDetails = false;
+  if (r.name === 'settings' && route.name !== 'settings') resetSettingsDrafts();
   route = r;
   const sh = $('#sheet'); if (sh) sh.classList.toggle('on-timer', r.name === 'timer' && !isWide());   // sheets over the timer stay dark
   if (r.name !== 'add') { stopScan(); clearTimeout(searchTimer); }   // camera and pending search never outlive Add
@@ -2066,15 +2212,7 @@ function header(title, extra) {
   return '<header class="topbar"><h1>' + esc(title) + '</h1>' + (extra || '') + '</header>';
 }
 const SCREENS = {
-  settings: function () {
-    const p = themePref();
-    const seg = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) {
-      return '<button type="button" data-act="theme" data-theme-pref="' + o[0] + '" class="' + (p === o[0] ? 'on' : '') + '" aria-pressed="' + (p === o[0]) + '">' + o[1] + '</button>';
-    }).join('');
-    return header(TITLES.settings)
-      + '<section class="card"><h3>Theme</h3><div class="seg" role="group" aria-label="Theme">' + seg + '</div></section>'
-      + (TEST_MODE ? '<section class="card"><h3>Test data</h3><button type="button" class="btn tonal" data-act="seed"' + busyAttr('seed') + '>Load sample books</button></section>' : '');
-  }
+  settings: function () { return settingsScreen(); }
 };
 
 // ---- rendering ----
@@ -3414,6 +3552,7 @@ const ADD = { tab: 'search', q: '', isbn: '', results: [], state: 'idle', seq: 0
 let PICK = null;   // add-sheet draft: {cand, formats, status, owned}
 function setDraft(path, v) {
   if (path === 'q' || path === 'isbn') { ADD[path] = v; return; }
+  if (path.indexOf('set.') === 0) { SET.d[path.slice(4)] = v; return; }
   if (path.indexOf('manual.') === 0) {
     const k = path.slice(7);
     if (hasProp(ADD.manual, k)) ADD.manual[k] = v;
@@ -3883,10 +4022,10 @@ function homeTiles(now, todayKey, readSet) {
   return '<div class="tiles" data-o="tiles">'
     + '<div class="tile' + (s.current >= 7 ? ' brass' : '') + (lit ? ' lit' : '') + '" role="img" aria-label="' + s.current + ' day streak' + (lit ? ', read today' : '') + '">'
     + '<b><span class="flame" aria-hidden="true">🔥</span> ' + s.current + '</b><span class="sub">day streak</span></div>'
-    + '<div class="tile" role="img" aria-label="' + Math.round(todayMs / 60000) + ' of ' + fin(st.dailyGoalMin) + ' minutes today">'
+    + '<div class="tile" role="img" aria-label="' + (goalMs > 0 ? Math.round(todayMs / 60000) + ' of ' + fin(st.dailyGoalMin) + ' minutes today' : Math.round(todayMs / 60000) + ' minutes today, daily goal off') + '">'
     + '<svg class="ring" width="44" height="44" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" stroke="var(--surface2)" stroke-width="5" fill="none"/>'
     + (pct > 0 ? '<circle cx="18" cy="18" r="15" stroke="' + (met ? 'var(--brass)' : 'var(--green)') + '" stroke-width="5" fill="none" stroke-dasharray="' + (pct * 94.25).toFixed(2) + ' 100" transform="rotate(-90 18 18)" stroke-linecap="round"/>' : '')
-    + '</svg><span class="sub">' + Math.round(todayMs / 60000) + '/' + fin(st.dailyGoalMin) + ' min</span></div>'
+    + '</svg><span class="sub">' + (goalMs > 0 ? Math.round(todayMs / 60000) + '/' + fin(st.dailyGoalMin) + ' min' : 'Goal off') + '</span></div>'
     + yearTile + '</div>';
 }
 function homeWeek(todayKey, readSet, rest, weekStart) {
@@ -3981,7 +4120,7 @@ SCREENS.home = function () {
     ? '<button type="button" class="btn tonal" disabled>✓ You read today</button>'
     : '<button type="button" class="btn tonal" data-act="home-tick"' + busyAttr('home-tick') + '>✓ I read today</button><span class="sub">for untimed reading</span>') + '</div>';
   const picker = '<button type="button" class="btn ghost picker-btn" data-act="home-picker" data-o="picker">What should I read next?</button>';
-  return top + homeReview() + '<div class="home-grid"><div class="home-main">' + homeHero(h, now) + homeShelves(h, now) + today + picker + '</div>'
+  return top + homeReview() + homeNudge(now) + '<div class="home-grid"><div class="home-main">' + homeHero(h, now) + homeShelves(h, now) + today + picker + '</div>'
     + '<aside class="home-side">' + homeTiles(now, todayKey, readSet) + homeWeek(todayKey, readSet, Core.streak(S.sessions, st, now).rest, st.weekStart) + homeHighlights(todayKey) + '</aside></div>';
 };
 
@@ -4465,6 +4604,8 @@ document.addEventListener('change', function (e) {
   const t = e.target;
   if (!t || !t.getAttribute) return;
   if (t.id === 'note-photo-in') { const f = t.files && t.files[0]; t.value = ''; if (f) addNotePhoto(f); return; }
+  if (t.id === 'set-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) restoreFromFile(f); return; }
+  if (t.id && t.id.indexOf('set-') === 0) { saveSetting(t.id.slice(4), t.value); return; }
   if (t.id === 'st-from' || t.id === 'st-to') {
     if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { STATS_UI[t.id === 'st-from' ? 'from' : 'to'] = t.value; renderKeep(); }
     return;
@@ -4482,6 +4623,426 @@ document.addEventListener('keydown', function (e) {
   if (a) { e.preventDefault(); runAction(a, t, e); }
 });
 
+// ---- Settings (Task 13) ----
+// Typed values live in SET.d (field -> text) until saved on change/blur, so a redraw never loses
+// them (R9). SET.err / SET.note hold inline messages per field.
+const SET = { d: {}, err: {}, note: {} };
+function resetSettingsDrafts() { SET.d = {}; SET.err = {}; SET.note = {}; }
+function setVal(k, cur) { return hasProp(SET.d, k) ? SET.d[k] : cur; }
+function setMsg(k) {
+  return (SET.err[k] ? '<p class="set-err" role="alert">' + esc(SET.err[k]) + '</p>' : '')
+    + (SET.note[k] ? '<p class="set-note">' + esc(SET.note[k]) + '</p>' : '');
+}
+// Label on the left, control on the right (min 48 px tall).
+function setRow(label, hint, control, o) {
+  o = o || {};
+  const lab = o.for ? '<label for="' + o.for + '">' + label + '</label>' : '<span' + (o.lid ? ' id="' + o.lid + '"' : '') + '>' + label + '</span>';
+  return '<div class="set-row' + (o.wrap ? ' wrap' : '') + '"><div class="set-l">' + lab + (hint ? '<span class="sub">' + hint + '</span>' : '') + '</div>'
+    + '<div class="set-c">' + control + '</div></div>';
+}
+function setSwitch(key, label, hint) {
+  const on = !!S.settings[key], lid = 'set-l-' + key;
+  return setRow(label, hint, '<button type="button" class="switch" role="switch" aria-checked="' + on + '" aria-labelledby="' + lid + '" data-act="set-toggle" data-key="' + key + '" data-focus-key="set-' + key + '"></button>', { lid: lid });
+}
+function setNum(k, value, min, max) {
+  return '<input class="input set-num" id="set-' + k + '" type="number" inputmode="numeric" min="' + min + '" max="' + max + '" step="1" data-draft="set.' + k + '" value="' + esc(String(value)) + '">';
+}
+const HOUR_NAMES = ['Midnight', '1 am', '2 am', '3 am', '4 am', '5 am'];
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+function setSelect(k, label, hint, options, cur) {
+  return setRow(label, hint, '<select class="input set-sel" id="set-' + k + '">' + options.map(function (name, i) {
+    return '<option value="' + i + '"' + (i === cur ? ' selected' : '') + '>' + name + '</option>';
+  }).join('') + '</select>', { for: 'set-' + k });
+}
+function dayLabel(key, withYear) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(key || ''));
+  if (!m) return '';
+  return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(undefined, withYear ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
+}
+// One renderer for the Settings list and the What's New popup (R11).
+function patchNotesHtml(list) {
+  return '<ol class="pn">' + list.map(function (p) {
+    return '<li><div class="pn-h"><b>Book Nook ' + esc(p.ver) + (p.title ? ' · ' + esc(p.title) : '') + '</b><span class="sub">' + esc(dayLabel(p.date, true)) + '</span></div>'
+      + '<ul>' + p.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></li>';
+  }).join('') + '</ol>';
+}
+function settingsScreen() {
+  const st = S.settings, p = themePref(), year = new Date().getFullYear(), todayKey = localKey(Date.now());
+  const seg = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) {
+    return '<button type="button" data-act="theme" data-theme-pref="' + o[0] + '" class="' + (p === o[0] ? 'on' : '') + '" aria-pressed="' + (p === o[0]) + '">' + o[1] + '</button>';
+  }).join('');
+  const ss = st.startingStreak, yGoal = st.yearlyGoals[String(year)] || 0;
+  const last = st.lastBackupDownload > 0 ? 'Last downloaded ' + dayLabel(localKey(st.lastBackupDownload), true) + '.' : 'Not downloaded yet.';
+  const cards = [
+    '<section class="card"><h3>Appearance</h3>'
+      + setRow('Theme', '', '<div class="seg" role="group" aria-label="Theme">' + seg + '</div>') + '</section>',
+    '<section class="card"><h3>Reading goals</h3>'
+      + setRow('Daily goal', st.dailyGoalMin === 0 ? 'Off. Type minutes to turn it on.' : 'Minutes a day. 0 turns it off.',
+        setNum('goal', setVal('goal', st.dailyGoalMin), 0, 1440) + '<span class="set-u">min</span>', { for: 'set-goal' }) + setMsg('goal')
+      + setRow('Books in ' + year, 'Your goal for the year. 0 means no goal.', setNum('year', setVal('year', yGoal), 0, 999), { for: 'set-year' }) + setMsg('year')
+      + '</section>',
+    '<section class="card"><h3>Day &amp; week</h3>'
+      + setSelect('dayend', 'Day ends at', 'Reading after midnight and before this counts for the day before.', HOUR_NAMES, st.dayEndsHour)
+      + setSelect('week', 'Week starts on', '', DAY_NAMES, st.weekStart) + '</section>',
+    '<section class="card"><h3>Timer</h3>'
+      + setRow('Ask if I\'m still reading after', '', setNum('ask', setVal('ask', st.timerAskHours), 1, 23) + '<span class="set-u">h</span>', { for: 'set-ask' }) + setMsg('ask')
+      + setRow('Stop the timer after', 'Must be longer than the time it asks.', setNum('auto', setVal('auto', st.timerAutoStopHours), 2, 24) + '<span class="set-u">h</span>', { for: 'set-auto' }) + setMsg('auto')
+      + '</section>',
+    '<section class="card"><h3>Kindle</h3>'
+      + setSwitch('showLocations', 'Show Kindle locations', 'Log Kindle progress by location number as well as by page.') + '</section>',
+    '<section class="card"><h3>Streak carry-over</h3>'
+      + '<p class="set-intro">Had a reading streak in another app, like Bookmory? Add it here and it carries on.</p>'
+      + setRow('Days in a row', '0 means none.', setNum('scount', setVal('scount', ss ? ss.count : 0), 0, 99999), { for: 'set-scount' }) + setMsg('scount')
+      + setRow('As of', 'The last day that streak counted.', '<input class="input set-date" id="set-sasof" type="date" max="' + todayKey + '" data-draft="set.sasof" value="' + esc(setVal('sasof', ss ? ss.asOf : '')) + '">', { for: 'set-sasof' }) + setMsg('sasof')
+      + '</section>',
+    '<section class="card"><h3>Backups &amp; export</h3>'
+      + '<p class="set-intro">Book Nook saves a copy of your library each day you open it: the last 30 in the app, and the last 7 on this device.</p>'
+      + setRow('Download everything', esc(last), '<button type="button" class="btn small" data-act="set-download">Download</button>')
+      + setRow('Spreadsheets (CSV)', '', ['books', 'sessions', 'notes'].map(function (k) {
+          return '<button type="button" class="btn small tonal" data-act="set-csv" data-kind="' + k + '">' + k.charAt(0).toUpperCase() + k.slice(1) + '</button>';
+        }).join(''), { wrap: true })
+      + setRow('Restore', 'Go back to a saved copy. You see it before anything changes.',
+          '<button type="button" class="btn small tonal" data-act="set-restore"' + busyAttr('set-restore') + '>From a backup</button>'
+          + '<label class="btn small tonal" for="set-file-in">From a file</label><input type="file" id="set-file-in" accept=".json,application/json" hidden>', { wrap: true })
+      + setSwitch('backupNudge', 'Monthly reminder', 'A card on Home when you haven\'t downloaded a copy for a month.') + '</section>',
+    '<section class="card"><h3>Account</h3>'
+      + (TEST_MODE ? '<p class="set-intro">Test mode: data stays on this device</p>' : '')
+      + setRow('Name', '', '<span>' + esc(S.user && S.user.name ? S.user.name : '') + '</span>')
+      + setRow('Gemini key', 'Not used yet.', '<input class="input set-key" id="set-gemini" type="password" autocomplete="off" spellcheck="false" data-draft="set.gemini" value="' + esc(setVal('gemini', st.geminiKey)) + '">', { for: 'set-gemini' })
+      + (TEST_MODE ? '' : setRow('Sign out', 'Your library stays saved in your account.', '<button type="button" class="btn small ghost" data-act="set-signout">Sign out</button>'))
+      + '</section>',
+    '<section class="card"><h3>About</h3><p class="set-ver">Book Nook ' + esc(APP_DISPLAY) + ' · build ' + APP_VERSION + '</p>'
+      + '<h4 class="label">Patch notes</h4>' + patchNotesHtml(PATCH_NOTES) + '</section>'
+  ];
+  if (TEST_MODE) cards.push('<section class="card"><h3>Test data</h3>' + setRow('Load sample books', 'Adds a few books to try things out.', '<button type="button" class="btn small tonal" data-act="seed"' + busyAttr('seed') + '>Load</button>') + '</section>');
+  return header(TITLES.settings) + '<div class="set-grid">' + cards.join('') + '</div>';
+}
+// Save one field (change/blur). Bad input stays in the field with an inline message.
+function saveSetting(k, raw) {
+  const KNOWN = ['goal', 'year', 'dayend', 'week', 'ask', 'auto', 'scount', 'sasof', 'gemini'];
+  if (KNOWN.indexOf(k) < 0) return;
+  const st = S.settings, v = String(raw == null ? '' : raw).trim();
+  SET.d[k] = String(raw == null ? '' : raw); delete SET.err[k]; SET.note = {};
+  const whole = /^\d+$/.test(v), n = whole ? Number(v) : NaN;
+  let patch = null, done = [k];
+  const fail = function (field, msg) { SET.err[field] = msg; settingsRedraw(); };
+  if (k === 'goal') {
+    if (!whole || n > 1440) return fail(k, 'Type minutes from 0 to 1440. 0 turns the goal off.');
+    patch = { dailyGoalMin: n };
+  } else if (k === 'year') {
+    if (!(v === '' || (whole && n <= 999))) return fail(k, 'Type a number of books from 0 to 999.');
+    const goals = Object.assign({}, st.yearlyGoals), y = String(new Date().getFullYear());
+    if (v === '' || n === 0) delete goals[y]; else goals[y] = n;
+    patch = { yearlyGoals: goals };
+  } else if (k === 'dayend') { patch = { dayEndsHour: parseInt(v, 10) || 0 }; }
+  else if (k === 'week') { patch = { weekStart: parseInt(v, 10) || 0 }; }
+  else if (k === 'ask') {
+    if (!whole || n < 1 || n > 23) return fail(k, 'Type whole hours from 1 to 23.');
+    const l = Core.clampTimerLimits(n, st.timerAutoStopHours);   // R2: auto-stop moves up to stay after the question
+    patch = { timerAskHours: l.ask, timerAutoStopHours: l.auto };
+    if (l.auto !== st.timerAutoStopHours) { SET.note.auto = 'Moved to ' + l.auto + ' h so it stays after the question.'; done.push('auto'); }
+  } else if (k === 'auto') {
+    if (!whole || n < 2 || n > 24) return fail(k, 'Type whole hours from 2 to 24.');
+    if (n <= st.timerAskHours) return fail(k, 'Must be more than ' + st.timerAskHours + ' h, when it asks if you\'re still reading.');
+    patch = { timerAutoStopHours: n };
+  } else if (k === 'scount' || k === 'sasof') {
+    const cur = st.startingStreak;
+    const c = String(setVal('scount', cur ? cur.count : '')).trim(), d = String(setVal('sasof', cur ? cur.asOf : '')).trim();
+    delete SET.err.scount; delete SET.err.sasof;
+    done = ['scount', 'sasof'];
+    if (c === '' || /^0+$/.test(c)) patch = { startingStreak: null };
+    else if (!/^\d+$/.test(c) || Number(c) > 99999) return fail('scount', 'Type a whole number of days.');
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return fail('sasof', 'Pick the last day that streak counted.');
+    else if (d > localKey(Date.now())) return fail('sasof', 'Pick today or an earlier day.');
+    else patch = { startingStreak: { count: Number(c), asOf: d } };
+  } else if (k === 'gemini') { patch = { geminiKey: v }; }
+  done.forEach(function (f) { delete SET.d[f]; delete SET.err[f]; });
+  S.settings = Core.normalizeSettings(Object.assign({}, S.settings, patch));   // shown at once; the store confirms
+  settingsRedraw();
+  Store.updateSettings(patch).catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+}
+// 'change' fires before Tab moves focus on, so redraw a tick later and put focus back where it went.
+// A press in progress (a button tapped right after typing) must not have its button replaced mid-click.
+function settingsRedraw() { setTimeout(function () { if (pointerActive) requestRender(); else renderKeep(); }, 0); }
+
+// ---- downloads ----
+function saveFile(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type: type }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.style.display = 'none';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+}
+function liveState() { return { books: S.books, sessions: S.sessions, openSessions: S.opens, notes: S.notes, settings: S.settings }; }
+function downloadEverything() {
+  const now = Date.now();
+  saveFile('book-nook-' + localKey(now) + '.json', Core.exportJSON(liveState(), now), 'application/json');
+  S.settings = Core.normalizeSettings(Object.assign({}, S.settings, { lastBackupDownload: now }));
+  render();
+  return Store.updateSettings({ lastBackupDownload: now }).catch(function (err) { console.error(err); });
+}
+
+// ---- dated backups: in the app (the store's 'backups' collection, keep 30) + this device (IndexedDB, keep 7) ----
+// Doc shape: see Core.makeBackup. Pre-restore snapshots ('<date>-pre-restore-<HHmm>') count toward both limits.
+const CLOUD_KEEP = 30, SNAP_KEY = 'booknook:lastSnapshotDay';
+function isQuota(err) { return !!err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22); }
+function cloudBackupDocs() {
+  return new Promise(function (resolve) {
+    const off = Store.watch('backups', function (list) { off(); resolve(list); });
+  });
+}
+async function pruneCloud() {
+  try {
+    const list = await cloudBackupDocs(), heads = {};
+    list.forEach(function (d) { if (Core.isBackupHead(d.id)) heads[d.id] = d.partCount; });
+    const del = Core.backupPrune(list.map(function (d) { return d.id; }), CLOUD_KEEP);
+    list.forEach(function (d) {   // parts left over from an older backup with the same id
+      if (Core.isBackupHead(d.id)) return;
+      const i = d.id.lastIndexOf('_'), base = d.id.slice(0, i);
+      if (hasProp(heads, base) && !(Number(d.id.slice(i + 1)) < heads[base])) del.push(d.id);
+    });
+    for (const id of new Set(del)) await Store.remove('backups', id);
+  } catch (err) { console.error('Backup prune failed', err); }
+}
+// Parts first, head last; on failure the half-written backup is removed again.
+async function writeCloudBackup(b) {
+  const written = [];
+  try {
+    for (const p of b.parts) { await Store.set('backups', p.id, p.doc); written.push(p.id); }
+    await Store.set('backups', b.id, b.head);
+  } catch (err) {
+    for (const id of written.concat([b.id])) { try { await Store.remove('backups', id); } catch (e) {} }
+    throw err;
+  }
+  await pruneCloud();
+}
+// IndexedDB 'booknook-backups' (R6). Every call resolves to undefined when IndexedDB is unavailable.
+const DeviceBackups = (function () {
+  const NAME = 'booknook-backups', ST = 'backups', KEEP = 7;
+  let dbp = null;
+  function open() {
+    if (dbp) return dbp;
+    dbp = new Promise(function (resolve) {
+      try {
+        if (!window.indexedDB) { resolve(null); return; }
+        const r = indexedDB.open(NAME, 1);
+        r.onupgradeneeded = function () { if (!r.result.objectStoreNames.contains(ST)) r.result.createObjectStore(ST, { keyPath: 'id' }); };
+        r.onsuccess = function () { const db = r.result; db.onversionchange = function () { db.close(); dbp = null; }; resolve(db); };
+        r.onerror = function () { resolve(null); };
+      } catch (e) { resolve(null); }
+    }).then(function (db) { if (!db) dbp = null; return db; });
+    return dbp;
+  }
+  function run(mode, fn) {
+    return open().then(function (db) {
+      if (!db) return undefined;
+      return new Promise(function (resolve) {
+        try {
+          const t = db.transaction(ST, mode), req = fn(t.objectStore(ST));
+          t.oncomplete = function () { resolve(req ? req.result : true); };
+          t.onerror = t.onabort = function () { resolve(undefined); };
+        } catch (e) { resolve(undefined); }
+      });
+    }).catch(function () { return undefined; });
+  }
+  function prune() {
+    return run('readonly', function (s) { return s.getAllKeys(); }).then(function (keys) {
+      const del = keys ? Core.pruneBackups(keys, KEEP) : [];
+      if (del.length) return run('readwrite', function (s) { del.forEach(function (k) { s.delete(k); }); });
+    });
+  }
+  return {
+    put: function (rec) {
+      return run('readwrite', function (s) { s.put(rec); }).then(function (ok) { return ok ? prune().then(function () { return true; }) : undefined; });
+    },
+    list: function () {
+      return run('readonly', function (s) { return s.getAll(); }).then(function (all) {
+        return all ? all.map(function (r) { return { id: r.id, date: r.date, createdAt: r.createdAt, counts: r.counts }; }) : undefined;
+      });
+    },
+    get: function (id) { return run('readonly', function (s) { return s.get(id); }); }
+  };
+})();
+async function makeSnapshot(id) {
+  const now = Date.now(), b = Core.makeBackup(id, liveState(), now), out = { cloud: false, device: false };
+  try { await writeCloudBackup(b); out.cloud = true; }
+  catch (err) {
+    console.error('Backup failed', err);
+    toast(isQuota(err) ? 'Not enough room on this device for a backup. Download one from Settings.' : 'Couldn\'t save a backup. It will try again next time.');
+  }
+  out.device = !!(await DeviceBackups.put({ id: id, date: b.head.date, createdAt: now, counts: b.head.counts, json: b.json }));
+  return out;
+}
+// Once a day, on the first open after all data has loaded (R7).
+let snapBusy = false, snapFailedDay = '';
+function maybeSnapshot() {
+  if (!allLoaded || snapBusy || !S.user) return;
+  const day = Core.dayKey(Date.now(), S.settings.dayEndsHour);
+  if (!day || day === snapFailedDay) return;
+  let last = '';
+  try { last = localStorage.getItem(SNAP_KEY) || ''; } catch (e) {}
+  if (last === day) return;
+  if (!S.books.length && !S.sessions.length && !S.notes.length) return;   // nothing to keep yet
+  snapBusy = true;
+  makeSnapshot(day).then(function (r) {
+    if (r.cloud || r.device) { try { localStorage.setItem(SNAP_KEY, day); } catch (e) {} }
+    else snapFailedDay = day;   // no retry loop: the next app run tries again
+  }).catch(function (err) { console.error(err); snapFailedDay = day; })
+    .then(function () { snapBusy = false; });
+}
+
+// ---- restore (R8) ----
+let RESTORE = { cloud: [], device: [] }, restoring = false;
+function restoreConfirm(summary) {
+  sheet('<h3>Restore this copy?</h3><p class="restore-sum">' + esc(summary) + '</p>'
+    + '<p class="sub">Everything in Book Nook now is replaced by this copy. Your library as it is now is saved first, so you can go back to it.</p>'
+    + '<div class="sheet-actions wrap"><button type="button" class="btn ghost" data-act="confirm-no">Keep current</button>'
+    + '<button type="button" class="btn danger" data-act="confirm-yes">Replace my library</button></div>');
+  return new Promise(function (resolve) { sheetResolve = resolve; });
+}
+async function runRestore(state, summary) {
+  if (restoring) return;
+  if (!(await restoreConfirm(summary))) return;
+  restoring = true;
+  toast('Restoring…');
+  try {
+    const snap = await makeSnapshot(Core.preRestoreId(Date.now()));
+    if (!snap.cloud && !snap.device) { toast('Couldn\'t save your library first, so nothing was changed.'); return; }
+    const plan = Core.restorePlan(liveState(), state), cols = ['books', 'sessions', 'openSessions', 'notes'];
+    for (const c of cols) for (const d of plan[c].set) await Store.set(c, c === 'openSessions' ? d.bookId : d.id, d);
+    for (const c of cols.slice().reverse()) for (const id of plan[c].remove) await Store.remove(c, id);
+    await Store.updateSettings(plan.settings);   // the backup's settings; the Gemini key stays as it is now
+    if (plan.settings.theme !== themePref()) setTheme(plan.settings.theme);
+    toast('Library restored');
+  } catch (err) {
+    console.error('Restore failed', err);
+    toast('Restore stopped part way. Your library from before is in Restore.');
+  } finally { restoring = false; }
+}
+function restoreListHtml() {
+  const items = RESTORE.cloud.filter(function (d) { return Core.isBackupHead(d.id); }).map(function (d) { return { src: 'cloud', b: d }; })
+    .concat(RESTORE.device.map(function (d) { return { src: 'device', b: d }; }))
+    .sort(function (a, b) { return a.b.id < b.b.id ? 1 : a.b.id > b.b.id ? -1 : a.src === 'cloud' ? -1 : 1; });
+  const list = items.map(function (it) {
+    const id = it.b.id, m = /-pre-restore-(\d{2})(\d{2})$/.exec(id);
+    const title = dayLabel(id, true) + (m ? ' · before a restore at ' + m[1] + ':' + m[2] : '');
+    return '<li><button type="button" class="bk-item" data-act="restore-pick" data-src="' + it.src + '" data-bid="' + esc(id) + '">'
+      + '<span class="bk-top"><b>' + esc(title) + '</b><span class="bk-where">' + (it.src === 'cloud' ? 'In the app' : 'This device') + '</span></span>'
+      + '<span class="sub">' + esc(Core.backupSummary(it.b.counts, '')) + '</span></button></li>';
+  }).join('');
+  return '<h3>Restore a backup</h3>'
+    + (list ? '<p class="sub">Pick a copy to see what\'s in it. Nothing changes until you confirm.</p><ul class="bk-list">' + list + '</ul>'
+      : '<p class="sub">No backups yet. Book Nook saves one each day you open it.</p>')
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="restore-close">Close</button></div>';
+}
+async function restoreFromFile(f) {
+  let state, when = '';
+  try {
+    const text = await f.text();
+    state = Core.importJSON(text);
+    try { when = Core.dayKey(JSON.parse(text).exportedAt, 0); } catch (e) {}
+  } catch (err) { console.error(err); toast('That file isn\'t a Book Nook backup.'); return; }
+  await runRestore(state, Core.backupSummary(Core.backupCounts(state), when));
+}
+
+// ---- What's New (R11): the top patch note once per new version; a fresh install just stores it ----
+const SEEN_KEY = 'booknook:lastSeenVer';
+let wnTries = 0;
+function maybeWhatsNew() {
+  let seen;
+  try { seen = localStorage.getItem(SEEN_KEY); } catch (e) { return; }
+  if (seen === APP_DISPLAY) return;
+  const store = function () { try { localStorage.setItem(SEEN_KEY, APP_DISPLAY); } catch (e) {} };
+  if (seen === null && !S.books.length && !S.sessions.length && !S.notes.length) { store(); return; }
+  if (sheetOpen() || route.name === 'timer') { if (wnTries++ < 30) setTimeout(maybeWhatsNew, 2000); return; }
+  store();
+  sheet('<h3>What\'s new</h3>' + patchNotesHtml([PATCH_NOTES[0]])
+    + '<div class="sheet-actions"><button type="button" class="btn" data-act="wn-close">Got it</button></div>');
+}
+
+// ---- Home: monthly "download a backup" card (R12) ----
+const NUDGE_MS = 30 * 864e5;
+function homeNudge(now) {
+  const st = S.settings;
+  if (!st.backupNudge || !S.books.length || now - st.lastBackupDownload <= NUDGE_MS) return '';
+  return '<section class="card nudge" aria-label="Backup reminder"><h3>Keep a copy of your library</h3>'
+    + '<p class="sub">It\'s been a month or more since you downloaded one. Save it somewhere safe, like your email or Drive.</p>'
+    + '<div class="row-acts"><button type="button" class="btn small" data-act="nudge-download">Download</button>'
+    + '<button type="button" class="btn small ghost" data-act="nudge-later">Not now</button></div></section>';
+}
+
+Object.assign(ACTIONS, {
+  'set-toggle': function (el) {
+    const k = el.getAttribute('data-key');
+    if (k !== 'showLocations' && k !== 'backupNudge') return;
+    haptic();
+    const patch = {}; patch[k] = !S.settings[k];
+    S.settings = Core.normalizeSettings(Object.assign({}, S.settings, patch));
+    renderKeep();
+    return Store.updateSettings(patch).catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+  },
+  'set-download': function () { return downloadEverything(); },
+  'set-csv': function (el) {
+    const k = el.getAttribute('data-kind');
+    if (k !== 'books' && k !== 'sessions' && k !== 'notes') return;
+    saveFile('book-nook-' + k + '-' + localKey(Date.now()) + '.csv', '﻿' + Core.exportCSV(k, liveState()), 'text/csv');
+  },
+  'set-restore': async function () {
+    const r = await Promise.all([cloudBackupDocs().catch(function () { return []; }), DeviceBackups.list()]);
+    RESTORE = { cloud: r[0] || [], device: r[1] || [] };
+    sheet(restoreListHtml());
+  },
+  'restore-close': function () { closeSheet(); },
+  'restore-pick': async function (el) {
+    const src = el.getAttribute('data-src'), id = el.getAttribute('data-bid') || '';
+    let state;
+    try {
+      let text;
+      if (src === 'device') {
+        const rec = await DeviceBackups.get(id);
+        if (!rec || typeof rec.json !== 'string') throw new Error('This backup is no longer on this device.');
+        text = rec.json;
+      } else {
+        const head = RESTORE.cloud.filter(function (d) { return d.id === id; })[0];
+        const parts = RESTORE.cloud.filter(function (d) { return d.id.indexOf(id + '_') === 0 && /^\d+$/.test(d.id.slice(id.length + 1)); });
+        text = Core.joinBackup(head, parts);
+      }
+      state = Core.importJSON(text);
+    } catch (err) {
+      console.error(err);
+      toast(/^This backup/.test(err.message) ? err.message : 'This backup couldn\'t be read. Try another one.');
+      return;
+    }
+    await runRestore(state, Core.backupSummary(Core.backupCounts(state), id));
+  },
+  'set-signout': async function () {
+    if (!(await confirmSheet('Sign out of Book Nook on this device?', 'Sign out'))) return;
+    await Store.signOut();
+    location.reload();   // drops every watcher; the app starts again signed out
+  },
+  'wn-close': function () { closeSheet(); },
+  'nudge-download': function () { return downloadEverything(); },
+  'nudge-later': function () {
+    const now = Date.now();
+    S.settings = Core.normalizeSettings(Object.assign({}, S.settings, { lastBackupDownload: now }));
+    render();
+    return Store.updateSettings({ lastBackupDownload: now }).catch(function (err) { console.error(err); });
+  }
+});
+
+// All five data sets have loaded once (books, sessions, open timers, notes, settings): daily backup, What's New.
+const allLoadedSet = new Set();
+let allLoaded = false;
+function allReady(k) {
+  if (allLoaded) return;
+  allLoadedSet.add(k);
+  if (allLoadedSet.size < 5) return;
+  allLoaded = true;
+  setTimeout(maybeSnapshot, 0);
+  setTimeout(maybeWhatsNew, 700);   // after the forgotten-timer check, which may open its own sheet
+}
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') maybeSnapshot(); });
+
 // ---- watchers -> S ----
 function startWatchers() {
   // The forgotten-timer check (R5) runs once books, sessions, open timers and settings have all loaded.
@@ -4494,12 +5055,12 @@ function startWatchers() {
   Store.watch('books', function (list) {
     const byId = {};
     list.forEach(function (b) { byId[b.id] = b; });
-    S.books = list; S.booksById = byId; scheduleRender(); ready('books');
+    S.books = list; S.booksById = byId; scheduleRender(); ready('books'); allReady('books');
   });
-  Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); });
-  Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); });
-  Store.watch('notes', function (list) { S.notes = list; scheduleRender(); });
-  Store.watchSettings(function (s) { S.settings = s; scheduleRender(); ready('settings'); });
+  Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); allReady('sessions'); });
+  Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); allReady('opens'); });
+  Store.watch('notes', function (list) { S.notes = list; scheduleRender(); allReady('notes'); });
+  Store.watchSettings(function (s) { S.settings = s; scheduleRender(); ready('settings'); allReady('settings'); });
 }
 </script>
 

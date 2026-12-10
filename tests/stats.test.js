@@ -156,7 +156,7 @@ test('CSV quotes commas, quotes and newlines', () => {
   /* title: He said, "hi"\nthere */
   const csv = C.exportCSV('books', STATE);
   const lines = csv.split('\r\n');
-  assert.equal(lines[0], 'id,title,authors,status,formats,pageCount,owned,tags,rating,started,finished');
+  assert.equal(lines[0], 'id,title,authors,status,formats,pageCount,owned,tags,rating,review,started,finished');
   assert.ok(csv.indexOf('"He said, ""hi""\nthere"') >= 0);
 });
 
@@ -272,7 +272,7 @@ test('ruling 10: exportJSON shape and importJSON validation', () => {
 
 test('ruling 11: CSV columns for sessions and notes; unknown kind throws', () => {
   const b = C.exportCSV('books', STATE).split('\r\n');
-  assert.equal(b[2], 'B,Plain,,want,,200,true,,,,');
+  assert.equal(b[2], 'B,Plain,,want,,200,true,,,,,');
   assert.ok(b[1].startsWith('A,"He said'));
   const s = C.exportCSV('sessions', STATE).split('\r\n');
   assert.equal(s[0], 'id,bookId,start,end,durationMs,fromPos,toPos,unit,source,needsReview');
@@ -280,13 +280,13 @@ test('ruling 11: CSV columns for sessions and notes; unknown kind throws', () =>
   const n = C.exportCSV('notes', STATE).split('\r\n');
   assert.equal(n[0], 'id,bookId,type,text,createdAt,position,tags');
   assert.equal(n[1], 'n1,A,quote,"a, b",2026-12-03T00:00:00.000Z,,');
-  assert.equal(C.exportCSV('books', {}), 'id,title,authors,status,formats,pageCount,owned,tags,rating,started,finished');
+  assert.equal(C.exportCSV('books', {}), 'id,title,authors,status,formats,pageCount,owned,tags,rating,review,started,finished');
   assert.throws(() => C.exportCSV('pets', STATE), /Unknown export kind/);
 });
 
 test('ruling 11: books CSV uses latest read and joins arrays with "; "', () => {
   const row = C.exportCSV('books', STATE).split('\r\n').slice(1).join('\r\n');
-  assert.ok(row.indexOf(',Author One; Author Two,read,paperback; kindle,300,true,fiction,4.5,2026-12-01T00:00:00.000Z,2026-12-05T00:00:00.000Z') >= 0);
+  assert.ok(row.indexOf(',Author One; Author Two,read,paperback; kindle,300,true,fiction,4.5,,2026-12-01T00:00:00.000Z,2026-12-05T00:00:00.000Z') >= 0);
 });
 
 test('ruling 12: pruneBackups edge cases', () => {
