@@ -143,3 +143,10 @@ test('withIsbn puts the searched ISBN in its slot', () => {
   assert.equal(C.withIsbn(b, '0765387565').isbn10, '0765387565');
   assert.equal(C.withIsbn(b, 'nope').isbn13, b.isbn13);
 });
+test('mergeLookup: Google\'s match without a cover keeps its details and takes Open Library\'s cover', () => {
+  const g = { title: 'The Lantern Keeper', authors: ['Mira Quill'], cover: '', description: 'From Google.', pageCount: 312, isbn13: '', isbn10: '' };
+  const ol = { title: 'Lantern Keeper', authors: ['Mira Quill'], cover: 'https://img.test/ol.jpg', description: '', pageCount: 0 };
+  const m = C.mergeLookup(g, ol);
+  assert.equal(m.cover, 'https://img.test/ol.jpg');
+  assert.equal(m.description, 'From Google.'); assert.equal(m.pageCount, 312); assert.equal(m.title, 'The Lantern Keeper');
+});

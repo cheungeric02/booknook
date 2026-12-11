@@ -92,6 +92,8 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(caches.match(req, { cacheName: CACHE }).then((hit) => hit || fetch(req)));
     return;
   }
-  if (req.destination === 'image') { e.respondWith(cacheFirst(req, IMG_CACHE, IMG_MAX)); return; }
+  // Images asked for with default=false ("this cover, or fail") go straight to the network: a cross-origin miss
+  // comes back opaque, and caching it would keep a missing cover missing.
+  if (req.destination === 'image' && !url.href.includes('default=false')) { e.respondWith(cacheFirst(req, IMG_CACHE, IMG_MAX)); return; }
   // Other cross-origin requests (book lookups etc.) go straight to the network.
 });

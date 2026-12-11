@@ -81,3 +81,22 @@ test('coverChoices: safe covers only, deduped by URL, first max kept', () => {
   assert.deepEqual(C.coverChoices(cands, 0), []);
   assert.deepEqual(C.coverChoices(null, 5), []);
 });
+
+// ---- coverPatch (Edit book → Save) ----
+test('coverPatch: an untouched draft writes nothing, so a cover found while Edit was open stays', () => {
+  assert.equal(C.coverPatch('', '', 'https://img.test/found.jpg'), undefined);
+  assert.equal(C.coverPatch('https://img.test/a.jpg', 'https://img.test/a.jpg', 'https://img.test/b.jpg'), undefined);
+  assert.equal(C.coverPatch('', '', ''), undefined);
+});
+test('coverPatch: a picked or removed cover is written, through safeCover', () => {
+  assert.equal(C.coverPatch('', 'https://img.test/pick.jpg', ''), 'https://img.test/pick.jpg');
+  assert.equal(C.coverPatch('https://img.test/a.jpg', '', 'https://img.test/a.jpg'), '');
+  assert.equal(C.coverPatch('https://img.test/a.jpg', 'https://img.test/pick.jpg', 'https://img.test/b.jpg'), 'https://img.test/pick.jpg');
+  assert.equal(C.coverPatch('', 'http://img.test/plain.jpg', 'https://img.test/a.jpg'), '');
+  assert.equal(C.coverPatch('', 'javascript:alert(1)', 'https://img.test/a.jpg'), '');
+});
+test('coverPatch: nothing to write when the choice already matches the stored cover', () => {
+  assert.equal(C.coverPatch('', 'https://img.test/a.jpg', 'https://img.test/a.jpg'), undefined);
+  assert.equal(C.coverPatch('https://img.test/a.jpg', 'http://img.test/plain.jpg', ''), undefined);   // unsafe → '' = stored
+  assert.equal(C.coverPatch(undefined, null, undefined), undefined);
+});

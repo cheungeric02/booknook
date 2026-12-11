@@ -164,10 +164,11 @@ select.input{appearance:none;-webkit-appearance:none;min-height:44px;padding:8px
 .cover-pick-acts{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
 .cover-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 @media (min-width:600px){ .cover-grid{grid-template-columns:repeat(5,minmax(0,1fr))} }
-.cover-opt{display:block;padding:0;border:0;aspect-ratio:2/3;border-radius:4px 8px 8px 4px;overflow:hidden;background:var(--surface2);box-shadow:0 6px 14px rgba(0,0,0,.35);cursor:pointer}
+.cover-opt{position:relative;display:block;padding:0;border:0;aspect-ratio:2/3;border-radius:4px 8px 8px 4px;overflow:hidden;background:var(--surface2);box-shadow:0 6px 14px rgba(0,0,0,.35);cursor:pointer}
 .cover-opt[hidden]{display:none}
 .cover-opt img{display:block;width:100%;height:100%;object-fit:cover}
 .cover-opt[aria-pressed=true]{outline:3px solid var(--green);outline-offset:2px}
+.cover-opt[aria-pressed=true]::after{content:"✓";position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--green);color:var(--green-ink);font-size:14px;font-weight:700;box-shadow:0 2px 6px rgba(0,0,0,.4)}
 
 .pick-head{display:flex;gap:14px;align-items:center}
 .toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px}
@@ -504,7 +505,7 @@ const BN_FB_CONFIG = {
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
 const APP_VERSION = 9;
 const PATCH_NOTES = [
-  {v:9, ver:'1.2', date:'2026-12-10', title:'Covers', notes:['Settings → Bookmory → Missing covers finds covers for every book that doesn\'t have one.','Edit a book → Choose a cover to pick a different one.']},
+  {v:9, ver:'1.2', date:'2026-12-10', title:'Fill in missing covers', notes:['Settings → Bookmory → Missing covers looks for a cover for every book that doesn\'t have one.','Edit a book → Choose a cover to pick a different one.']},
   {v:8, ver:'1.1', date:'2026-12-10', title:'Bring your Bookmory library', notes:['Settings → Bookmory → Import reads your Bookmory export: books, reading days, ratings, reviews, tags and notes.','You see everything first, and can type the page you\'re on in each book you\'re reading.','Covers are filled in where Book Nook finds a clear match.','A backup is saved before anything is added, and Remove imported books takes it all back out.','Imported Kindle books came in as Bought. Settings → Bookmory → Kindle Unlimited switches them all in one tap.']},
   {v:6, ver:'1.0', date:'2026-12-10', title:'Welcome to Book Nook', notes:[
     'Sign in with Google to open your library. Your books, reading sessions and notes are saved to your account.',
@@ -1714,6 +1715,14 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     });
     return out;
   };
+  // Edit book → Save: the cover to write, or undefined to leave the stored one alone. cover0 is the stored cover the
+  // draft started from (or that her last pick/remove replaced); an untouched draft never writes, so a cover that
+  // arrived while Edit was open (Missing covers, another device) is kept.
+  Core.coverPatch = function (cover0, draft, live) {
+    if (str(draft) === str(cover0)) return undefined;
+    const v = Core.safeCover(draft);
+    return v === str(live) ? undefined : v;
+  };
   // Fills only the imported book's empty fields from a lookup result; title, authors, tags, status and reads never change.
   Core.enrichFromLookup = function (imported, found) {
     const out = Core.normalizeBook(imported), f = obj(found);
@@ -2752,6 +2761,7 @@ function sheet(html) {
 // DOM only: no history change (used by popstate and route changes).
 function hideSheet() {
   resolvePending(false);
+  abortCoverSearch();   // scrim, Back or Escape: a cover search still going stops
   const host = $('#sheet');
   if (!host.classList.contains('open')) return;
   host.classList.remove('open');
@@ -4049,7 +4059,7 @@ function openDnf(b) {
 }
 
 // -- edit book: a screen whose draft (EDIT) survives any redraw --
-let EDIT = null;   // {id, f:{text fields}, formats, unit, source, owned, cover}
+let EDIT = null;   // {id, f:{text fields}, formats, unit, source, owned, cover, cover0}
 function initEdit(b) {
   return {
     id: b.id,
@@ -4057,8 +4067,16 @@ function initEdit(b) {
       publisher: b.publisher, publishedDate: b.publishedDate, pageCount: b.pageCount ? String(b.pageCount) : '',
       kindleLocations: b.kindleLocations ? String(b.kindleLocations) : '', tags: b.tags.join(', '), language: b.language,
       description: b.description, series: b.series, seriesNumber: b.seriesNumber === null ? '' : String(b.seriesNumber) },
-    formats: b.formats.slice(), unit: b.unit, source: b.source, owned: b.owned, cover: b.cover
+    formats: b.formats.slice(), unit: b.unit, source: b.source, owned: b.owned, cover: b.cover, cover0: b.cover
   };
+}
+// The cover the Edit screen shows: her pick, or (untouched) the live one, so a cover found meanwhile appears.
+function editCoverShown(b) { return EDIT.cover === EDIT.cover0 ? b.cover : EDIT.cover; }
+// A pick or Remove cover replaces the stored cover as it is now, so Save writes her choice (unless it already matches).
+function setEditCover(v) {
+  const b = S.booksById[EDIT.id];
+  if (b) EDIT.cover0 = b.cover;
+  EDIT.cover = v;
 }
 function allTags() {
   const seen = {}, out = [];
@@ -4080,11 +4098,11 @@ SCREENS.edit = function () {
     return '<button type="button" data-act="edit-unit" data-v="' + u[0] + '" data-focus-key="edit-unit-' + u[0] + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '">' + u[1] + '</button>';
   }).join('');
   const mine = splitList(m.tags).map(lower);
-  const pickTags = allTags();
+  const pickTags = allTags(), shown = editCoverShown(b);
   return backHeader(TITLES.edit) + '<div class="form" data-form>'
-    + '<div class="cover-pick">' + coverEl({ title: m.title || 'Untitled', authors: splitList(m.authors), cover: EDIT.cover }, 'm')
+    + '<div class="cover-pick">' + coverEl({ title: m.title || 'Untitled', authors: splitList(m.authors), cover: shown }, 'm')
     + '<div class="cover-pick-acts"><button type="button" class="btn small tonal" data-act="cover-choose" data-focus-key="cover-choose">Choose a cover</button>'
-    + (EDIT.cover ? '<button type="button" class="btn small ghost" data-act="cover-clear">Remove cover</button>' : '') + '</div></div>'
+    + (shown ? '<button type="button" class="btn small ghost" data-act="cover-clear">Remove cover</button>' : '') + '</div></div>'
     + f('title', 'Title', ' autocomplete="off" required')
     + f('subtitle', 'Subtitle', ' autocomplete="off"')
     + f('authors', 'Authors (separate with commas)', ' autocomplete="off"')
@@ -4122,7 +4140,8 @@ function editPatch(b) {
     formats: FORMAT_ORDER.filter(function (x) { return EDIT.formats.indexOf(x) >= 0; }),
     unit: EDIT.unit, source: EDIT.source, owned: EDIT.owned
   };
-  if (EDIT.cover !== b.cover) patch.cover = Core.safeCover(EDIT.cover);
+  const cover = Core.coverPatch(EDIT.cover0, EDIT.cover, b.cover);   // untouched: a cover found meanwhile stays
+  if (cover !== undefined) patch.cover = cover;
   patch.currentPos = Core.convertPos(b, Object.assign({}, b, patch));
   return patch;
 }
@@ -4147,26 +4166,36 @@ async function openCoverChooser() {
   const m = EDIT.f, i13 = m.isbn13.replace(/[\s-]/g, ''), i10 = m.isbn10.replace(/[\s-]/g, '').toUpperCase();
   const book = { title: m.title.trim(), authors: splitList(m.authors),
     isbn13: /^\d{13}$/.test(i13) ? i13 : '', isbn10: /^\d{9}[\dX]$/.test(i10) ? i10 : '' };
-  const urls = lookupUrls(book, 20);
-  if (!urls) { say(COVER_MSG.none); return; }   // no title or no author: nothing to search for
   const isbn = book.isbn13 || book.isbn10;
-  let olFailed = false;
-  const res = await Promise.all([
-    googleItems(urls.googleTitle, ctl.signal, false),
-    fetchJson(urls.ol, ctl.signal).then(function (j) { return j && Array.isArray(j.docs) ? j.docs : []; },
-      function () { olFailed = true; return []; })
-  ]);
-  if (!live()) return;
-  if (res[0] === null && olFailed) { say(COVER_MSG.failed); return; }
   // Open Library's cover for the ISBN goes first, unchecked: if it does not load, its button hides.
-  const all = (isbn ? [{ cover: 'https://covers.openlibrary.org/b/isbn/' + encodeURIComponent(isbn) + '-L.jpg?default=false' }] : [])
-    .concat((res[0] || []).map(Core.mapGoogleBook))
-    .concat(res[1].map(function (d) { return Core.mapOpenLibrary(d, [book.isbn13, book.isbn10]); }));
-  pick.choices = Core.coverChoices(all, 18);   // every URL goes through Core.safeCover here
-  if (!pick.choices.length) { say(COVER_MSG.none); return; }
-  const cur = Core.safeCover(EDIT.cover), n = pick.choices.length;
-  box.querySelector('.cover-grid').innerHTML = pick.choices.map(function (c, i) {
-    return '<button type="button" class="cover-opt" data-act="cover-pick" data-i="' + i + '" aria-label="Cover ' + (i + 1) + ' of ' + n + '"'
+  // Offered even with no title or author to search for.
+  const isbnTile = isbn ? [{ cover: 'https://covers.openlibrary.org/b/isbn/' + encodeURIComponent(isbn) + '-L.jpg?default=false',
+    title: book.title, authors: book.authors }] : [];
+  const urls = lookupUrls(book, 20);   // null: no title or no author, so nothing to search for
+  let gItems = [], olFound = [], gFailed = false;
+  if (urls) {
+    let olFailed = false;
+    const res = await Promise.all([
+      googleItems(urls.googleTitle, ctl.signal, false),
+      fetchJson(urls.ol, ctl.signal).then(function (j) { return j && Array.isArray(j.docs) ? j.docs : []; },
+        function () { olFailed = true; return []; })
+    ]);
+    if (!live()) return;
+    if (res[0] === null && olFailed) { say(COVER_MSG.failed); return; }
+    gFailed = res[0] === null; gItems = res[0] || [];
+    olFound = res[1].map(function (d) { return Core.mapOpenLibrary(d, [book.isbn13, book.isbn10]); });
+  }
+  // Google failed and Open Library had no cover to offer: say it couldn't look, not that there are none.
+  const empty = gFailed && !Core.coverChoices(olFound, 1).length ? 'failed' : 'none';
+  pick.choices = Core.coverChoices(isbnTile.concat(gItems.map(Core.mapGoogleBook), olFound), 18);   // every URL goes through Core.safeCover here
+  if (!EDIT) return;   // the Edit screen was left meanwhile
+  if (!pick.choices.length) { say(COVER_MSG[empty]); return; }
+  const b = S.booksById[EDIT.id], cur = Core.safeCover(b ? editCoverShown(b) : EDIT.cover), n = pick.choices.length;
+  const grid = box.querySelector('.cover-grid');
+  grid.setAttribute('data-empty', empty);
+  grid.innerHTML = pick.choices.map(function (c, i) {
+    const label = 'Cover ' + (i + 1) + ' of ' + n + (c.title ? ': ' + c.title : '') + (c.authors[0] ? ' by ' + c.authors[0] : '');
+    return '<button type="button" class="cover-opt" data-act="cover-pick" data-i="' + i + '" aria-label="' + esc(label) + '"'
       + ' aria-pressed="' + (c.cover === cur) + '"><img src="' + esc(c.cover) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>';
   }).join('');
   say(COVER_MSG.ready);
@@ -4177,7 +4206,10 @@ document.addEventListener('error', function (e) {
   if (!btn) return;
   btn.hidden = true;
   const grid = btn.closest('.cover-grid'), box = btn.closest('.sheet');
-  if (grid && box && !grid.querySelector('.cover-opt:not([hidden])')) { const p = box.querySelector('.sub'); if (p) p.textContent = COVER_MSG.none; }
+  if (grid && box && !grid.querySelector('.cover-opt:not([hidden])')) {
+    const p = box.querySelector('.sub');
+    if (p) p.textContent = COVER_MSG[grid.getAttribute('data-empty') === 'failed' ? 'failed' : 'none'];
+  }
 }, true);
 function bookFromEl(el) { return S.booksById[el.getAttribute('data-id')] || null; }
 
@@ -4282,12 +4314,13 @@ Object.assign(ACTIONS, {
   'cover-pick': function (el) {
     const c = COVER_PICK && COVER_PICK.choices[Number(el.getAttribute('data-i'))];
     if (!EDIT || !c) return;
-    EDIT.cover = c.cover;
+    setEditCover(c.cover);
     haptic(); abortCoverSearch(); closeSheet(); render();
+    const n = document.querySelector('#app [data-focus-key="cover-choose"]'); if (n) n.focus({ preventScroll: true });
   },
   'cover-clear': function () {
     if (!EDIT) return;
-    EDIT.cover = '';
+    setEditCover('');
     haptic(); render();
     const n = document.querySelector('#app [data-focus-key="cover-choose"]'); if (n) n.focus({ preventScroll: true });
   },
@@ -6072,8 +6105,9 @@ function abortableWait(ms, signal) {
 }
 // Google Books items: the key, then keyless (not when the key got a 429: the round counts as limited).
 // null when neither answered. backoff: on an HTTP 429 wait 2 s, 4 s, then 8 s and ask again; still 429
-// after that → null (the caller goes on to Open Library).
-async function googleItems(url, signal, backoff) {
+// after that → null (the caller goes on to Open Library). info (optional): info.limited is true when the null
+// came from that last 429.
+async function googleItems(url, signal, backoff, info) {
   const waits = backoff ? [2000, 4000, 8000] : [];
   for (let i = 0; ; i++) {
     let items = null, limited = false;
@@ -6085,13 +6119,17 @@ async function googleItems(url, signal, backoff) {
       try { const j = await fetchJson(url, signal); items = j && Array.isArray(j.items) ? j.items : []; }
       catch (e) { if (e && e.status === 429) limited = true; /* else offline or blocked */ }
     }
-    if (items !== null || signal.aborted || !limited || i >= waits.length) return items;
+    if (items !== null || signal.aborted || !limited || i >= waits.length) {
+      if (info) info.limited = items === null && limited && !signal.aborted;
+      return items;
+    }
     await abortableWait(waits[i], signal);
     if (signal.aborted) return null;
   }
 }
 // A clear match only (Core.lookupAgrees), one with a cover preferred: Google Books (the key, then keyless)
-// with a cover, else Open Library with a cover, else the first agreeing one (Google's, then Open Library's).
+// with a cover, else Open Library with a cover (filled out with Google's agreeing match when there is one),
+// else the first agreeing one (Google's, then Open Library's).
 async function lookupImported(book, signal) {
   const urls = lookupUrls(book, 5);
   if (!urls) return null;   // no author: nothing can agree
@@ -6105,7 +6143,9 @@ async function lookupImported(book, signal) {
     const j = await fetchJson(urls.ol, signal);
     os = (j && Array.isArray(j.docs) ? j.docs : []).map(function (d) { return Core.mapOpenLibrary(d, [book.isbn13, book.isbn10]); });
   } catch (e) { if (!gAgree) throw e; /* else keep Google's match */ }
-  return Core.pickCovered(book, os) || gAgree || os.find(agrees) || null;
+  const oc = Core.pickCovered(book, os);
+  if (oc) return gAgree ? Core.mergeLookup(gAgree, oc) : oc;   // Google's details (description, pages) kept, Open Library's cover taken
+  return gAgree || os.find(agrees) || null;
 }
 // Open Library's large cover for an ISBN, or '' when it has none (?default=false makes a missing one fail to
 // load), it is a 1-pixel image, it takes over 8 s, or the signal aborts. Browser only (needs Image).
@@ -6137,20 +6177,31 @@ function olIsbnCover(isbn, signal) {
 // one), then Open Library search, all through Core.pickCovered; then Open Library's cover for the book's
 // ISBN. Once a Google query gets no answer (still 429, offline or blocked) Google is skipped for this book.
 // Throws when every query it made got no answer and the ISBN cover did not load either.
-async function findCover(book, signal) {
-  const sig = signal || new AbortController().signal, b = Core.normalizeBook(book), urls = lookupUrls(b, 10);
+// run (optional, one per bulk run): run.asked = how many queries this call made (0: nothing was asked);
+// when Google stays rate-limited (429 through all the waits) on 3 books in a row, run.skipGoogle is set and
+// later calls go straight to Open Library.
+async function findCover(book, signal, run) {
+  const sig = signal || new AbortController().signal, b = Core.normalizeBook(book), urls = lookupUrls(b, 10), r = run || {};
   let asked = 0, failed = 0, lastErr = null;
+  r.asked = 0;
   if (urls) {
-    const gUrls = [urls.googleIsbn, urls.googleTitle].filter(Boolean);
+    const gUrls = r.skipGoogle ? [] : [urls.googleIsbn, urls.googleTitle].filter(Boolean);
+    let gCover = '', gLimited = false;
     for (let i = 0; i < gUrls.length; i++) {
-      asked++;
-      const items = await googleItems(gUrls[i], sig, true);
+      r.asked = ++asked;
+      const info = {};
+      const items = await googleItems(gUrls[i], sig, true, info);
       if (sig.aborted) return '';
-      if (items === null) { failed++; break; }
+      if (items === null) { failed++; gLimited = info.limited === true; break; }
       const g = Core.pickCovered(b, items.map(Core.mapGoogleBook));
-      if (g) return Core.safeCover(g.cover);
+      if (g) { gCover = Core.safeCover(g.cover); break; }
     }
-    asked++;
+    if (gUrls.length) {
+      r.limitedRow = gLimited ? (r.limitedRow || 0) + 1 : 0;
+      if (r.limitedRow >= 3) r.skipGoogle = true;
+    }
+    if (gCover) return gCover;
+    r.asked = ++asked;
     try {
       const j = await fetchJson(urls.ol, sig);
       const o = Core.pickCovered(b, (j && Array.isArray(j.docs) ? j.docs : []).map(function (d) { return Core.mapOpenLibrary(d, [b.isbn13, b.isbn10]); }));
@@ -6246,7 +6297,7 @@ function missingCoversLine(c) { return 'Finding covers… ' + c.done + ' / ' + c
 // The Bookmory card's Missing covers row: shown while books lack a cover, or while a run is going.
 function missingCoversRow() {
   if (COVERS) {
-    return setRow('Missing covers', '<span id="cov-find-msg" role="status">' + esc(missingCoversLine(COVERS)) + '</span>',
+    return setRow('Missing covers', '<span id="cov-find-msg" aria-live="off">' + esc(missingCoversLine(COVERS)) + '</span>',
       '<button type="button" class="btn small ghost" data-act="covers-stop">Stop</button>');
   }
   const n = Core.booksMissingCovers(liveState()).length;
@@ -6261,13 +6312,19 @@ function paintMissingCovers(c) {
 }
 // Settings: swaps the row between Find and Stop (deferred while a field is being typed in, like watcher renders).
 function rerenderSettings() { if (route.name === 'settings') requestRender(); }
+const COVERS_OFFLINE = 'Couldn\'t reach the book search. Check your connection and try again.';
 async function findMissingCovers() {
   if (COVERS) return;   // already running: a second tap does nothing
+  if (navigator.onLine === false) { toast(COVERS_OFFLINE); return; }
   const ids = Core.booksMissingCovers(liveState());
   if (!ids.length) return;
+  const who = S.user;
   const c = COVERS = { done: 0, total: ids.length, found: 0, ctl: new AbortController() }, signal = c.ctl.signal;
   const current = function (id) { const b = S.books.find(function (x) { return x && x.id === id; }); return b ? Core.normalizeBook(b) : null; };
-  let tried = 0, netFails = 0, offline = false;
+  // failRow: lookups in a row that couldn't reach anything (findCover threw); any lookup that answered resets it,
+  // a book where nothing was asked leaves it. run: Google's run-level rate-limit cut-off (see findCover).
+  const run = { asked: 0, limitedRow: 0, skipGoogle: false };
+  let tried = 0, failRow = 0, answered = 0, offline = false;
   rerenderSettings();
   try {
     for (let i = 0; i < ids.length && !signal.aborted; i++) {
@@ -6275,28 +6332,32 @@ async function findMissingCovers() {
       if (b && b.cover === '') {   // gone, or given a cover since the start: skipped
         if (tried > 0) { await abortableWait(400, signal); if (signal.aborted) break; }
         tried++;
-        let url = '';
-        try { url = await findCover(b, signal); }
-        catch (err) { netFails++; console.error('Cover lookup failed', err); }
+        let url = '', threw = false;
+        try { url = await findCover(b, signal, run); }
+        catch (err) { threw = true; console.error('Cover lookup failed', err); }
         if (signal.aborted) break;
+        if (threw) failRow++;
+        else if (url || run.asked > 0) { failRow = 0; answered++; }
         const now = url ? current(id) : null;
         if (now && now.cover === '') {   // still no cover at the moment of writing: never overwrite one
           try { await Store.update('books', id, { cover: url }); c.found++; }
           catch (err) { console.error('Couldn\'t save a cover', err); }
         }
-        if (tried === 3 && netFails === 3) { offline = true; break; }
+        if (failRow >= 3) { offline = true; break; }
       }
       c.done++;
       paintMissingCovers(c);
     }
-    if (!offline && !signal.aborted && tried > 0 && tried < 3 && netFails === tried) offline = true;   // fewer than 3 to look up, all unreachable
+    // Fewer than 3 to look up and none answered (e.g. one book, unreachable): offline too.
+    if (!offline && !signal.aborted && failRow > 0 && answered === 0) offline = true;
   } finally {
     if (COVERS === c) COVERS = null;
     rerenderSettings();
   }
-  if (signal.aborted) toast('Stopped. Found covers for ' + nounCount(c.found, 'book', 'books') + '.');
-  else if (offline) toast('Couldn\'t reach the book search. Check your connection and try again.');
-  else if (c.found) toast('Found covers for ' + c.found + ' of ' + nounCount(c.total, 'book', 'books'));
+  if (!S.user || S.user !== who) return;   // signed out (or another account) meanwhile: no toasts
+  if (signal.aborted) toast(c.found ? 'Stopped. Found covers for ' + nounCount(c.found, 'book', 'books') + '.' : 'Stopped. No covers found yet.');
+  else if (offline) toast(COVERS_OFFLINE + (c.found ? ' Found covers for ' + nounCount(c.found, 'book', 'books') + ' first.' : ''));
+  else if (c.found) toast('Found covers for ' + c.found + ' of ' + nounCount(c.total, 'book', 'books') + (c.found < c.total ? '. Pick the rest on each book\'s Edit screen.' : ''));
   else toast('No covers found. You can pick one on each book\'s Edit screen.');
 }
 async function removeImported() {
@@ -6469,6 +6530,7 @@ function onUser(u) {
 function leaveLibrary(mode) {
   stopWatchers();
   hideSheet(); sheetEntry = false;
+  if (COVERS) COVERS.ctl.abort();   // a Missing covers run stops (its end toast is skipped: signed out)
   stopScan(); stopTick(); wakeRelease();
   S.user = null; S.books = []; S.sessions = []; S.opens = []; S.notes = []; S.booksById = {};
   S.settings = Core.normalizeSettings({});
