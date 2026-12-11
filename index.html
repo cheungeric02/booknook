@@ -268,9 +268,13 @@ a.btn{text-decoration:none}
 .bag{position:absolute;top:4px;right:4px;z-index:2;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:rgba(0,0,0,.55);color:#fff;pointer-events:none}
 .books:has(.sh-item) .sh-hint{display:none}
 .pot{display:flex;align-items:flex-end;flex:none;margin-left:auto}
+.pot.back{position:absolute;right:6px;bottom:16px;z-index:0;margin:0;pointer-events:none}   /* behind the books: covers slide in front */
+.sh-item:not(:has(.sh-tag)){padding-bottom:0}
 .pip{display:block;flex:none;margin-bottom:-2px}
-.sh-item.dragging{z-index:5}
-.sh-item.dragging .cover{transform:scale(1.06);box-shadow:0 14px 26px rgba(0,0,0,.5)}
+.sh-item.dragging{opacity:.28}   /* the gap where the book will land */
+.drag-ghost{position:fixed;left:0;top:0;margin:0;z-index:60;pointer-events:none;will-change:transform}
+.drag-ghost .cover{transform:scale(1.08) rotate(-3deg);box-shadow:0 18px 30px rgba(0,0,0,.55);transition:transform var(--dur-1)}
+.drag-ghost.landing .cover{transform:none;box-shadow:0 6px 14px rgba(0,0,0,.35)}
 .today{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:0 0 14px}
 .picker-btn{width:100%;margin-bottom:14px}
 .highlights .hl{display:flex;flex-direction:column;gap:4px;padding-top:10px;border-top:1px solid var(--line)}
@@ -460,11 +464,13 @@ body:has(.upd) .fab{bottom:calc(156px + env(safe-area-inset-bottom))}
 
 <script id="config">
 const BN_FB_CONFIG = null;
-const APP_VERSION = 3;
+const APP_VERSION = 4;
 const PATCH_NOTES = [
-  {v:3, ver:'0.2', date:'2026-12-10', title:'Tidier shelves', notes:[
+  {v:4, ver:'0.2', date:'2026-12-10', title:'Tidier shelves', notes:[
     'Move a book to Up next by holding it in Want to read and dragging it up. Drag it back down to take it off.',
-    'Books you don\'t own yet now show a small bag icon. Every book on the shelf shows its author underneath.'
+    'Books you don\'t own yet show a small bag icon. Up next and Want to read now show just the books, with no labels.',
+    'Pip and the potted plant have moved to the Want to read shelf.',
+    'A book you drag now floats under your finger and settles into place when you let go.'
   ]},
   {v:2, ver:'0.1', date:'2026-12-10', title:'Welcome to Book Nook', notes:[
     'Add your books by searching, scanning the barcode or typing them in, as paperbacks or Kindle books.',
@@ -4321,7 +4327,7 @@ function shelfHead(title, extra, seeStatus, n) {
 function shelfItem(b, size, inner, tag, drag) {
   return '<div class="sh-item ' + size + '" data-id="' + esc(b.id) + '"' + (drag ? ' data-drag="1"' : '') + '>'
     + '<button type="button" class="sh-cover" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b)) + '">' + coverEl(b, 'm') + '</button>'
-    + inner + '<div class="sh-tag">' + tag + '</div></div>';
+    + inner + (tag ? '<div class="sh-tag">' + tag + '</div>' : '') + '</div>';
 }
 function bagBadge(b) {
   return b.owned ? '' : '<span class="bag" role="img" aria-label="Not owned yet" title="Not owned yet">' + icon('bag', 14) + '</span>';
@@ -4338,19 +4344,20 @@ function homeShelves(h, now) {
         const play = '<button type="button" class="play" data-act="home-play" data-id="' + esc(b.id) + '" aria-label="' + (o ? 'Resume ' : 'Start reading ') + esc(b.title || 'book') + '">' + icon('play', 18) + '</button>';
         const tag = (f !== null ? Math.min(f < 1 ? 99 : 100, Math.round(f * 100)) + '% · ' : '') + esc(posShort(b.unit, b.currentPos));
         return shelfItem(b, 'r', badge + play, tag, false);
-      }).join('') + '<div class="pot">' + ART.pipWater + ART.plant + '</div></div><div class="plank"></div></section>';
+      }).join('') + '</div><div class="plank"></div></section>';
   }
   const want = Core.upNext(S.books);
   if (want.length) {
     const pinned = want.filter(function (b) { return b.pinned; }), rest = want.filter(function (b) { return !b.pinned; });
     out += '<section class="shelf" data-o="shelf">' + shelfHead('Up next', '', '', 0)
       + '<div class="books" data-list="next">' + pinned.map(function (b) {
-        return shelfItem(b, 'n', bagBadge(b), esc((b.authors || []).join(', ')), true);
+        return shelfItem(b, 'n', bagBadge(b), '', true);
       }).join('') + (pinned.length ? '' : '<p class="sh-hint sub">Hold a book in Want to read and drag it up here (up to ' + MAX_PINS + ').</p>')
       + '<div class="pot">' + ART.pipRead + '</div></div><div class="plank"></div></section>';
-    out += '<section class="shelf" data-o="shelf">' + shelfHead('Want to read', '', 'want', want.length)
+    out += '<section class="shelf want" data-o="shelf">' + shelfHead('Want to read', '', 'want', want.length)
+      + '<div class="pot back" aria-hidden="true">' + ART.pipWater + ART.plant + '</div>'
       + '<div class="books" data-list="want">' + rest.map(function (b) {
-        return shelfItem(b, 'w', bagBadge(b), esc((b.authors || []).join(', ')), true);
+        return shelfItem(b, 'w', bagBadge(b), '', true);
       }).join('') + '<p class="sh-hint sub">Drag a book down here to take it off Up next.</p></div><div class="plank"></div></section>';
   }
   return out;
@@ -4463,7 +4470,15 @@ function dragActivate() {
   d.active = true;
   clearTimeout(d.timer);
   const r = d.el.getBoundingClientRect();
-  d.grab = d.x - r.left;
+  d.gx = d.x - r.left; d.gy = d.y - r.top;
+  const g = d.el.cloneNode(true);
+  g.removeAttribute('data-drag');
+  g.classList.add('drag-ghost');
+  g.setAttribute('aria-hidden', 'true');
+  g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
+  g.style.transform = 'translate(' + r.left + 'px,' + r.top + 'px)';
+  document.body.appendChild(g);
+  d.ghost = g;
   d.el.classList.add('dragging');
   d.list.classList.add('drag-on');
   try { d.el.setPointerCapture(d.pid); } catch (e) {}
@@ -4511,9 +4526,10 @@ function dragMove(x, y) {
     list.insertBefore(d.el, anchor);
     try { d.el.setPointerCapture(d.pid); } catch (e) {}   // moving the node releases capture
   }
-  d.el.style.transform = '';
-  const nr = d.el.getBoundingClientRect();
-  d.el.style.transform = 'translateX(' + Math.round(x - d.grab - nr.left) + 'px)';
+  if (y != null) {
+    if (y < 70) window.scrollBy(0, -12); else if (y > window.innerHeight - 90) window.scrollBy(0, 12);
+    d.ghost.style.transform = 'translate(' + Math.round(x - d.gx) + 'px,' + Math.round(y - d.gy) + 'px)';
+  }
 }
 function dragEnd(commit) {
   const d = DRAG;
@@ -4522,9 +4538,17 @@ function dragEnd(commit) {
   clearTimeout(d.timer);
   if (!d.active) return;
   suppressClickUntil = Date.now() + 500;
-  d.el.classList.remove('dragging');
   d.list.classList.remove('drag-on');
-  d.el.style.transform = '';
+  const g = d.ghost, slot = d.el.getBoundingClientRect(), ms = durMs('--dur-2');
+  if (g) {
+    g.classList.add('landing');
+    g.style.transition = 'transform ' + ms + 'ms cubic-bezier(.2,.8,.2,1)';
+    g.style.transform = 'translate(' + slot.left + 'px,' + slot.top + 'px)';
+    setTimeout(function () {
+      g.remove();
+      document.querySelectorAll('#app .sh-item.dragging').forEach(function (n) { n.classList.remove('dragging'); });
+    }, ms);
+  } else d.el.classList.remove('dragging');
   if (!commit) { render(); return; }
   const kind = d.list.getAttribute('data-list');
   const to = dragItems(d.list).indexOf(d.el);
