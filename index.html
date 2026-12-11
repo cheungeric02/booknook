@@ -444,6 +444,28 @@ select.input.set-sel{width:auto;min-width:120px;max-width:100%}
   .set-grid{column-count:2;column-gap:14px}
 }
 
+/* Bookmory import (1.1); the toast moves up over the sticky Add bar */
+.imp-work .btn{align-self:flex-start}
+.st-nums.imp-nums{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:0}
+.imp-list{display:flex;flex-direction:column;gap:4px}
+.lib-row.imp-row{flex-wrap:wrap;padding:8px 0}
+.lib-row.imp-row:hover{background:transparent}
+.imp-row .meta{flex:1 1 160px}
+.imp-row .chip.tag{min-height:32px;padding:4px 12px;font-size:13px}
+.imp-pg{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:14px;color:var(--muted)}
+.imp-pg .input{width:96px;min-height:44px;padding:8px 12px}
+.imp-un{padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:14px;overflow-wrap:anywhere}
+.imp-bar{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom));z-index:5;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px;margin-top:14px;padding:10px;border-radius:var(--r);background:var(--bg2);border:1px solid var(--line);box-shadow:0 6px 16px rgba(0,0,0,.25)}
+.imp-bar .status{flex:1 1 120px;padding:0 6px;font-size:14px}
+.imp-bar .status:empty{flex:0 0 0;padding:0}
+body:has(.imp-bar) .toast{bottom:calc(150px + env(safe-area-inset-bottom))}
+body:has(.upd) .imp-bar{bottom:calc(144px + env(safe-area-inset-bottom))}
+@media (min-width:701px){
+  .imp-bar{bottom:16px}
+  body:has(.imp-bar) .toast{bottom:90px}
+  body:has(.upd) .imp-bar{bottom:84px}
+}
+
 /* "New version ready" banner (service worker update); toast and Add button move up while it shows */
 .upd{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:35;width:max-content;max-width:calc(100% - 24px);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 18px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.35);font-weight:500}
 body:has(.timer-screen) .upd{display:none}   /* never over the always-dark timer; back when it closes */
@@ -473,8 +495,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 const PATCH_NOTES = [
+  {v:7, ver:'1.1', date:'2026-12-10', title:'Bring your Bookmory library', notes:['Settings → Bookmory → Import reads your Bookmory export: books, reading days, ratings, reviews, tags and notes.','You see everything first, and can type the page you\'re on in each book you\'re reading.','Covers are filled in where Book Nook finds a clear match.','A backup is saved before anything is added, and Remove imported books takes it all back out.']},
   {v:6, ver:'1.0', date:'2026-12-10', title:'Welcome to Book Nook', notes:[
     'Sign in with Google to open your library. Your books, reading sessions and notes are saved to your account.',
     'Your library is the same on your phone and your computer: add a book on one and it appears on the other.',
@@ -2598,8 +2621,9 @@ const GATE = { mode: TEST_MODE ? null : 'loading' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory' };
+let IMP = null;   // the pending Bookmory import: in memory only (a reload drops it)
 const NAV = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['calendar', '▦', 'Calendar'], ['stats', '◔', 'Stats']];
 const ICON_GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>';
 
@@ -2768,6 +2792,7 @@ function showRoute(r) {
   stopTick();                                   // the 1 s timer tick never outlives its screen
   if (r.name === 'timer' && route.name !== 'timer') timerDetails = false;
   if (r.name === 'settings' && route.name !== 'settings') resetSettingsDrafts();
+  if (route.name === 'import' && r.name !== 'import' && IMP && IMP.phase !== 'writing') dropImport();   // a pending import never outlives its screen
   route = r;
   const sh = $('#sheet'); if (sh) sh.classList.toggle('on-timer', r.name === 'timer' && !isWide());   // sheets over the timer stay dark
   if (r.name !== 'add') { stopScan(); clearTimeout(searchTimer); }   // camera and pending search never outlive Add
@@ -2880,7 +2905,13 @@ function fieldGroup(el) { return el.closest('form, [data-form]') || $('#app'); }
 let editGroup = null;        // group of the field that was focused when the render was deferred
 let pointerActive = false;   // between pointerdown and pointerup/pointercancel
 let renderQueued = false;
+let renderEvery = 0, renderWait = null;   // renderEvery > 0 while an import or removal writes: at most one watcher render per renderEvery ms
 function requestRender() {
+  if (renderQueued || renderWait) return;
+  if (renderEvery) { renderWait = setTimeout(function () { renderWait = null; queueRender(); }, renderEvery); return; }
+  queueRender();
+}
+function queueRender() {
   if (renderQueued) return;
   renderQueued = true;
   Promise.resolve().then(function () {
@@ -5280,6 +5311,7 @@ document.addEventListener('input', function (e) {
   if (!t || !t.getAttribute) return;
   if (t.getAttribute('data-lib') === 'q') { LIB.q = t.value; paintLib(); return; }
   if (t.id === 'notes-q') { NOTES_UI.q = t.value; clearTimeout(NOTES_UI.timer); NOTES_UI.timer = setTimeout(paintNotes, 200); return; }
+  if (t.hasAttribute('data-imp-pos')) { if (IMP) IMP.pages[t.getAttribute('data-imp-pos')] = t.value; return; }
   const d = t.getAttribute('data-draft');
   if (!d) return;
   setDraft(d, t.value);
@@ -5290,6 +5322,7 @@ document.addEventListener('change', function (e) {
   if (!t || !t.getAttribute) return;
   if (t.id === 'note-photo-in') { const f = t.files && t.files[0]; t.value = ''; if (f) addNotePhoto(f); return; }
   if (t.id === 'set-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) restoreFromFile(f); return; }
+  if (t.id === 'bm-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) importFromFile(f); return; }
   if (t.id && t.id.indexOf('set-') === 0) { saveSetting(t.id.slice(4), t.value); return; }
   if (t.id === 'st-from' || t.id === 'st-to') {
     if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { STATS_UI[t.id === 'st-from' ? 'from' : 'to'] = t.value; renderKeep(); }
@@ -5358,6 +5391,7 @@ function settingsScreen() {
   }).join('');
   const ss = st.startingStreak, yGoal = st.yearlyGoals[String(year)] || 0;
   const last = st.lastBackupDownload > 0 ? 'Last downloaded ' + dayLabel(localKey(st.lastBackupDownload), true) + '.' : 'Not downloaded yet.';
+  const rm = Core.importedRemoval(liveState());
   const cards = [
     '<section class="card"><h3>Appearance</h3>'
       + setRow('Theme', '', '<div class="seg" role="group" aria-label="Theme">' + seg + '</div>') + '</section>',
@@ -5379,6 +5413,14 @@ function settingsScreen() {
       + '<p class="set-intro">Had a reading streak in another app, like Bookmory? Add it here and it carries on.</p>'
       + setRow('Days in a row', '0 means none.', setNum('scount', setVal('scount', ss ? ss.count : 0), 0, 99999), { for: 'set-scount' }) + setMsg('scount')
       + setRow('As of', 'The last day that streak counted.', '<input class="input set-date" id="set-sasof" type="date" max="' + todayKey + '" data-draft="set.sasof" value="' + esc(setVal('sasof', ss ? ss.asOf : '')) + '">', { for: 'set-sasof' }) + setMsg('sasof')
+      + '</section>',
+    '<section class="card"><h3>Bookmory</h3>'
+      + '<p class="set-intro">Moving over from Bookmory? Bring your books, reading days and notes. You see everything before anything is added.</p>'
+      + setRow('Import', 'From a Bookmory export (.xlsx)', '<label class="btn small tonal" for="bm-file-in">Choose file</label>'
+        + '<input type="file" id="bm-file-in" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>')
+      + (rm.books.length || rm.sessions.length || rm.notes.length
+        ? setRow('Remove imported books', 'Takes out only what the import added. Books you\'ve read or written notes in since stay.',
+          '<button type="button" class="btn small ghost" data-act="bm-remove"' + busyAttr('bm-remove') + '>Remove…</button>') : '')
       + '</section>',
     '<section class="card"><h3>Backups &amp; export</h3>'
       + '<p class="set-intro">Book Nook saves a copy of your library each day you open it: the last 30 in the app, and the last 7 on this device.</p>'
@@ -5781,6 +5823,282 @@ Object.assign(ACTIONS, {
   }
 });
 
+// ---- Bookmory import (1.1): file → sheets → Core.mapBookmory → covers → preview (nothing written) → backup → write ----
+const SHEETJS_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+let sheetjsLoad = null;
+function loadSheetJS() {
+  if (!sheetjsLoad) {
+    sheetjsLoad = new Promise(function (resolve, reject) {
+      if (window.XLSX) { resolve(window.XLSX); return; }
+      const s = document.createElement('script');
+      s.src = SHEETJS_URL; s.async = true; s.crossOrigin = 'anonymous'; s.referrerPolicy = 'no-referrer';
+      s.onload = function () { if (window.XLSX) resolve(window.XLSX); else reject(new Error('SheetJS missing')); };
+      s.onerror = function () { s.remove(); reject(new Error('SheetJS failed to load')); };
+      document.head.appendChild(s);
+    }).catch(function (e) { sheetjsLoad = null; throw e; });
+  }
+  return sheetjsLoad;
+}
+// Every sheet as rows of text cells: the shape Core.mapBookmory reads.
+async function readBookmoryFile(file) {
+  const XLSX = await loadSheetJS();
+  const wb = XLSX.read(await file.arrayBuffer());
+  return wb.SheetNames.map(function (n) {
+    return { name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' }) };
+  });
+}
+function nounCount(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+function openImport() {
+  IMP = { phase: 'reading', mapped: null, plan: null, pages: {}, ctl: null, coverDone: 0, coverTotal: 0, coversFound: 0,
+    lookedUp: false, msg: '', back: route.name === 'settings' && !sheetEntry };   // back: Settings is the entry below
+  if (route.name === 'import') render(); else go({ name: 'import' });
+  return IMP;
+}
+function dropImport() { if (IMP && IMP.ctl) IMP.ctl.abort(); IMP = null; }
+// Off the import screen to `to`: Back when it was opened from Settings, else this entry becomes `to`.
+function leaveImport(to) {
+  const imp = IMP;
+  if (imp) { if (imp.ctl) imp.ctl.abort(); imp.phase = 'closed'; }   // showRoute drops it on the way out
+  afterHistory(function () {
+    if (route.name !== 'import') { if (IMP === imp) IMP = null; return; }
+    if (to === 'settings' && imp && imp.back) { history.back(); return; }
+    history.replaceState({ route: { name: to } }, '');
+    showRoute({ name: to });
+  });
+}
+async function importFromFile(file) {
+  if (IMP && IMP.phase === 'writing') { go({ name: 'import' }); return; }   // one import at a time: show the running one
+  const imp = openImport();
+  try { await loadSheetJS(); }
+  catch (err) {
+    console.error(err);
+    if (IMP === imp) { toast('Couldn\'t load the importer. Check your connection and try again.'); leaveImport('settings'); }
+    return;
+  }
+  let sheets = null;
+  try { sheets = await readBookmoryFile(file); } catch (err) { console.error('Couldn\'t read the file', err); }
+  if (IMP !== imp) return;
+  if (!sheets) { imp.phase = 'notbm'; render(); return; }
+  return startBookmoryImport(sheets);
+}
+// sheets: [{name, rows}] as readBookmoryFile gives them. Opens the import screen if it isn't showing (tests call this directly).
+async function startBookmoryImport(sheets) {
+  const imp = IMP && route.name === 'import' && IMP.phase === 'reading' ? IMP : openImport();
+  let mapped = null;
+  try { mapped = Core.mapBookmory(sheets); } catch (err) { console.error(err); }
+  if (IMP !== imp) return;
+  if (!mapped || !mapped.books.length) { imp.phase = 'notbm'; render(); return; }
+  let plan = Core.planImport(liveState(), mapped);
+  if (plan.create.books.length) {
+    Object.assign(imp, { phase: 'covers', lookedUp: true, coverTotal: plan.create.books.length, coverDone: 0, coversFound: 0 });
+    render();
+    const found = await findCovers(imp, plan.create.books);
+    if (IMP !== imp) return;
+    mapped = Object.assign({}, mapped, { books: mapped.books.map(function (b) { return found[b.id] || b; }) });
+    plan = Core.planImport(liveState(), mapped);
+  }
+  Object.assign(imp, { mapped: mapped, plan: plan, phase: 'preview' });
+  render();
+}
+// fn over items, n at a time. The first failure stops new work and is thrown once the running ones settle.
+async function runPool(items, n, fn) {
+  let next = 0, failed = null;
+  async function worker() {
+    while (next < items.length && !failed) {
+      const i = next++;
+      try { await fn(items[i], i); } catch (err) { if (!failed) failed = err; }
+    }
+  }
+  const workers = [];
+  for (let k = 0; k < Math.min(n, items.length); k++) workers.push(worker());
+  await Promise.all(workers);
+  if (failed) throw failed;
+}
+// Enriched copies by id, for the books with a clear match. Skip covers (or leaving) aborts what's in flight.
+async function findCovers(imp, books) {
+  const ctl = imp.ctl = new AbortController(), found = {};
+  await runPool(books, 3, async function (b) {
+    if (ctl.signal.aborted) return;
+    try {
+      const f = await lookupImported(b, ctl.signal);
+      if (f && !ctl.signal.aborted) {
+        const e = Core.enrichFromLookup(b, f);
+        found[b.id] = e;
+        if (e.cover && !b.cover) imp.coversFound++;
+      }
+    } catch (err) { /* failed or timed out: the book stays as it is */ }
+    if (ctl.signal.aborted) return;
+    imp.coverDone++;
+    paintCovers(imp);
+  });
+  if (imp.ctl === ctl) imp.ctl = null;
+  return found;
+}
+// A clear match only (Core.lookupAgrees): Google Books (the key, then keyless), else Open Library.
+async function lookupImported(book, signal) {
+  const first = (book.authors[0] || '').trim(), last = first.split(/\s+/).pop() || '';
+  if (!last || !book.title) return null;   // no author: nothing can agree
+  const q = book.isbn13 ? 'isbn:' + book.isbn13
+    : 'intitle:"' + book.title.replace(/"/g, '') + '" inauthor:"' + last.replace(/"/g, '') + '"';
+  const gUrl = 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&maxResults=5&printType=books';
+  let items = null;
+  if (BN_BOOKS_KEY) { try { const j = await fetchJson(gUrl + '&key=' + BN_BOOKS_KEY, signal, true); items = j && Array.isArray(j.items) ? j.items : []; } catch (e) { /* key refused, offline or blocked */ } }
+  if (items === null && !signal.aborted) { try { const j = await fetchJson(gUrl, signal); items = j && Array.isArray(j.items) ? j.items : []; } catch (e) { /* offline or blocked */ } }
+  const agrees = function (f) { return Core.lookupAgrees(book, f); };
+  const g = (items || []).map(Core.mapGoogleBook).find(agrees);
+  if (g || signal.aborted) return g || null;
+  const j = await fetchJson('https://openlibrary.org/search.json?title=' + encodeURIComponent(book.title) + '&author=' + encodeURIComponent(first)
+    + '&limit=5&fields=' + OL_FIELDS, signal);
+  return (j && Array.isArray(j.docs) ? j.docs : []).map(function (d) { return Core.mapOpenLibrary(d, [book.isbn13, book.isbn10]); }).find(agrees) || null;
+}
+function coversLine(imp) { return 'Finding covers… ' + imp.coverDone + ' / ' + imp.coverTotal; }
+function coversPct(imp) { return imp.coverTotal ? Math.round(imp.coverDone / imp.coverTotal * 100) : 0; }
+function paintCovers(imp) {
+  if (IMP !== imp || route.name !== 'import' || imp.phase !== 'covers') return;
+  const t = document.getElementById('imp-cov'), bar = document.getElementById('imp-cov-bar');
+  if (t) t.textContent = coversLine(imp);
+  if (bar) { bar.setAttribute('aria-valuenow', coversPct(imp)); bar.firstElementChild.style.width = coversPct(imp) + '%'; }
+}
+function paintImportMsg(imp) {
+  const el = document.getElementById('imp-msg');
+  if (el && IMP === imp && route.name === 'import') el.textContent = imp.msg;
+}
+// An import or a removal holds the restore lock: no daily backup copies a half-written library, and sign-out waits.
+async function holdLibrary(fn) {
+  while (restoring) await restoreDone;
+  restoring = true;
+  let finished = null;
+  restoreDone = new Promise(function (resolve) { finished = resolve; });
+  try { await backupChain; return await fn(); }
+  finally { restoring = false; finished(); }
+}
+async function backupFirst() {
+  try { const snap = await makeSnapshot(freshPreRestoreId); return snap.cloud || snap.device; }
+  catch (err) { console.error('Backup failed', err); return false; }
+}
+async function confirmImport() {
+  const imp = IMP;
+  if (!imp || imp.phase !== 'preview' || !imp.mapped) return;
+  imp.phase = 'writing'; imp.msg = 'Saving a backup first…';
+  render();
+  let outcome = 'error', added = 0;
+  try {
+    await holdLibrary(async function () {
+      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
+      const plan = Core.planImport(liveState(), imp.mapped);   // fresh: anything added since the preview is skipped, not doubled
+      const c = plan.create, now = Date.now(), lastRead = {};
+      c.sessions.forEach(function (s) { if (s.start > (lastRead[s.bookId] || 0)) lastRead[s.bookId] = s.start; });
+      const total = c.books.length + plan.bookPatches.length + c.sessions.length + c.notes.length;
+      let done = 0;
+      const step = function () { done++; imp.msg = 'Adding… ' + done + ' / ' + total; paintImportMsg(imp); };
+      imp.msg = 'Adding… 0 / ' + total; paintImportMsg(imp);
+      renderEvery = 500;
+      await runPool(c.books, 8, async function (b, i) {
+        const text = String(imp.pages[b.id] == null ? '' : imp.pages[b.id]).trim(), page = Number(text);
+        const pos = text !== '' && isFinite(page) ? Core.clampPos(b, Math.round(page)) : b.currentPos;
+        await Store.set('books', b.id, Object.assign({}, b, { createdAt: now + i, updatedAt: now + i, currentPos: pos, lastReadAt: lastRead[b.id] || 0 }));
+        step();
+      });
+      await runPool(plan.bookPatches, 8, async function (p) { await Store.update('books', p.id, { reads: p.reads }); step(); });
+      await runPool(c.sessions, 8, async function (s) { await Store.set('sessions', s.id, s); step(); });
+      await runPool(c.notes, 8, async function (n) { await Store.set('notes', n.id, n); step(); });
+      added = c.books.length; outcome = 'done';
+    });
+  } catch (err) { console.error('Import failed', err); }
+  finally { renderEvery = 0; }
+  if (outcome === 'nobackup') {
+    toast('Couldn\'t save a backup, so nothing was imported.');
+    if (IMP === imp && route.name === 'import') { imp.phase = 'preview'; imp.msg = ''; render(); }   // still there to try again
+    else if (IMP === imp) IMP = null;
+    return;
+  }
+  if (outcome === 'done') { toast('Added ' + nounCount(added, 'book', 'books') + ' from Bookmory'); leaveImport('library'); return; }
+  toast('Import stopped partway. Run it again to finish — nothing gets added twice.');
+  leaveImport('settings');
+}
+async function removeImported() {
+  const rm = Core.importedRemoval(liveState());
+  if (!rm.books.length && !rm.sessions.length && !rm.notes.length) return;
+  const text = 'Remove ' + nounCount(rm.books.length, 'imported book', 'imported books') + ', ' + nounCount(rm.sessions.length, 'reading day', 'reading days')
+    + ' and ' + nounCount(rm.notes.length, 'note', 'notes') + '? A backup is saved first.';
+  if (!(await confirmSheet(text, 'Remove'))) return;
+  let outcome = 'error';
+  try {
+    await holdLibrary(async function () {
+      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
+      const now = Core.importedRemoval(liveState());   // fresh: a book read since the confirm stays
+      renderEvery = 500;
+      await runPool(now.notes, 8, function (id) { return Store.remove('notes', id); });
+      await runPool(now.sessions, 8, function (id) { return Store.remove('sessions', id); });
+      await runPool(now.books, 8, function (id) { return Store.remove('books', id); });
+      outcome = 'done';
+    });
+  } catch (err) { console.error('Remove imported failed', err); }
+  finally { renderEvery = 0; }
+  toast(outcome === 'done' ? 'Removed what the import added.'
+    : outcome === 'nobackup' ? 'Couldn\'t save a backup, so nothing was removed.' : 'Couldn\'t save. Try again.');
+  render();
+}
+SCREENS.import = function () {
+  const imp = IMP;
+  if (!imp) {   // nothing pending (e.g. after a reload): Settings, in this history entry
+    route = { name: 'settings' };
+    history.replaceState({ route: route }, '');
+    resetSettingsDrafts(); updateNav();
+    return SCREENS.settings();
+  }
+  const head = backHeader(TITLES.import);
+  if (imp.phase === 'reading') return head + '<p class="status" role="status">Reading your file…</p>';
+  if (imp.phase === 'notbm') {
+    return head + '<div class="msg"><p>This doesn\'t look like a Bookmory export.</p>'
+      + '<button type="button" class="btn tonal" data-act="imp-exit">Back to Settings</button></div>';
+  }
+  if (imp.phase === 'covers') {
+    return head + '<section class="card imp-work"><p id="imp-cov" role="status">' + esc(coversLine(imp)) + '</p>'
+      + '<div class="bar" id="imp-cov-bar" role="progressbar" aria-label="Finding covers" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + coversPct(imp) + '">'
+      + '<span style="width:' + coversPct(imp) + '%"></span></div>'
+      + '<button type="button" class="btn ghost" data-act="imp-skip">Skip covers</button></section>';
+  }
+  if (!imp.plan || imp.phase === 'closed') return head;
+  const p = imp.plan, c = p.create, writing = imp.phase === 'writing', dis = writing ? ' disabled' : '';
+  const tile = function (n, one, many) { return '<div class="st-n"><b>' + n + '</b><span class="sub">' + (n === 1 ? one : many) + '</span></div>'; };
+  let html = head + '<section class="card"><h3>Ready to add</h3><div class="st-nums imp-nums">'
+    + tile(c.books.length, 'book', 'books') + tile(c.sessions.length, 'reading day', 'reading days') + tile(c.notes.length, 'note', 'notes') + '</div>'
+    + (p.skip.books.length ? '<p class="sub">Already in Book Nook: ' + nounCount(p.skip.books.length, 'book', 'books') + ' (their new reads, days and notes are still added)</p>' : '')
+    + (imp.lookedUp ? '<p class="sub">Covers found for ' + imp.coversFound + ' of ' + imp.coverTotal + '</p>' : '')
+    + '</section>';
+  const current = c.books.filter(function (b) { return b.status === 'reading' || b.status === 'paused'; });
+  if (current.length) {
+    html += '<section class="card"><h3>Where you\'re up to</h3><p class="set-intro">Type the page you\'re on in each. Leave it blank to start at page 0.</p>'
+      + '<div class="imp-list">' + current.map(function (b) {
+        const t = b.pageCount > 0 ? b.pageCount : 0, title = b.title || 'Untitled';
+        return '<div class="lib-row imp-row">' + coverEl(b, 's')
+          + '<span class="meta"><span class="t">' + esc(title) + '</span>'
+          + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '')
+          + '<span class="line"><span class="chip tag">' + esc(STATUS_LABELS[b.status]) + '</span></span></span>'
+          + '<label class="imp-pg">page <input class="input" type="number" min="0"' + (t ? ' max="' + t + '"' : '') + ' step="1" inputmode="numeric"'
+          + ' data-imp-pos="' + esc(b.id) + '" value="' + esc(imp.pages[b.id] || '') + '" aria-label="' + esc('Page you\'re on in ' + title) + '"' + dis + '>'
+          + (t ? ' of ' + t : '') + '</label></div>';
+      }).join('') + '</div></section>';
+  }
+  if (p.unmatched.length) {
+    html += '<section class="card"><h3>Not added</h3><p>These notes pages didn\'t match a book:</p><ul class="imp-un">'
+      + p.unmatched.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></section>';
+  }
+  const any = c.books.length + c.sessions.length + c.notes.length + p.bookPatches.length;
+  return html + '<div class="imp-bar"><span class="status" id="imp-msg" role="status">' + esc(imp.msg) + '</span>'
+    + '<button type="button" class="btn ghost" data-act="imp-cancel"' + dis + '>Cancel</button>'
+    + '<button type="button" class="btn" data-act="imp-add"' + (writing || !any ? ' disabled' : '') + '>'
+    + esc(c.books.length ? 'Add ' + nounCount(c.books.length, 'book', 'books') : 'Import') + '</button></div>';
+};
+Object.assign(ACTIONS, {
+  'imp-skip': function () { if (IMP && IMP.ctl) IMP.ctl.abort(); },
+  'imp-cancel': function () { if (IMP && IMP.phase === 'preview') leaveImport('settings'); },
+  'imp-exit': function () { leaveImport('settings'); },
+  'imp-add': function () { confirmImport().catch(function (err) { console.error(err); }); },
+  'bm-remove': function () { return removeImported(); }
+});
+
 // All five data sets have loaded once (books, sessions, open timers, notes, settings): daily backup, What's New.
 const allLoadedSet = new Set();
 let allLoaded = false;
@@ -5870,7 +6188,7 @@ function leaveLibrary(mode) {
   S.settings = Core.normalizeSettings({});
   RESTORE = { cloud: [], device: [] };
   keptGoing.clear(); lastForgotCheck = 0; snapFailedDay = '';
-  NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null;
+  NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; dropImport();
   NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = '';
   resetSettingsDrafts();
   route = { name: 'home' };
