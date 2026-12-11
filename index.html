@@ -4196,7 +4196,7 @@ async function openCoverChooser() {
   grid.innerHTML = pick.choices.map(function (c, i) {
     const label = 'Cover ' + (i + 1) + ' of ' + n + (c.title ? ': ' + c.title : '') + (c.authors[0] ? ' by ' + c.authors[0] : '');
     return '<button type="button" class="cover-opt" data-act="cover-pick" data-i="' + i + '" aria-label="' + esc(label) + '"'
-      + ' aria-pressed="' + (c.cover === cur) + '"><img src="' + esc(c.cover) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>';
+      + ' aria-pressed="' + (c.cover.replace('?default=false', '') === cur) + '"><img src="' + esc(c.cover) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>';
   }).join('');
   say(COVER_MSG.ready);
 }
@@ -4314,6 +4314,8 @@ Object.assign(ACTIONS, {
   'cover-pick': function (el) {
     const c = COVER_PICK && COVER_PICK.choices[Number(el.getAttribute('data-i'))];
     if (!EDIT || !c) return;
+    const img = el.querySelector('img');
+    if (/default=false/.test(c.cover) && !(img && img.complete && img.naturalWidth > 1)) return;   // the ISBN cover has not loaded yet: it may not exist
     setEditCover(c.cover.replace('?default=false', ''));   // saved without the probe flag, so it caches offline
     haptic(); abortCoverSearch(); closeSheet(); render();
     const n = document.querySelector('#app [data-focus-key="cover-choose"]'); if (n) n.focus({ preventScroll: true });
