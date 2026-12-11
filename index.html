@@ -554,6 +554,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   const SESSION_SOURCES = ['timer', 'manual', 'tick', 'import'];
   const NOTE_TYPES = ['note', 'quote', 'highlight'];
   const THEMES = ['system', 'light', 'dark'];
+  const IMPORTED_FROM = ['', 'bookmory'];
 
   // ---- normalizers (return a new object; never mutate input) ----
   Core.normalizeRead = function (raw) {
@@ -575,7 +576,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       cover: str(b.cover), isbn10: str(b.isbn10), isbn13: str(b.isbn13), publisher: str(b.publisher),
       publishedDate: str(b.publishedDate), pageCount: num(b.pageCount),
       formats: Array.isArray(b.formats) ? b.formats.filter(function (f) { return FORMATS.indexOf(f) >= 0; }) : [],
-      kindleLocations: num(b.kindleLocations), tags: strArr(b.tags), language: str(b.language),
+      kindleLocations: num(b.kindleLocations), tags: strArr(b.tags), collections: strArr(b.collections), language: str(b.language),
       description: str(b.description), series: str(b.series),
       seriesNumber: typeof b.seriesNumber === 'number' && isFinite(b.seriesNumber) ? b.seriesNumber : null,
       status: oneOf(b.status, BOOK_STATUS), unit: oneOf(b.unit, UNITS),
@@ -584,7 +585,8 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       reads: Array.isArray(b.reads) ? b.reads.filter(function (r) {
         return r && typeof r === 'object' && !Array.isArray(r) && typeof r.readId === 'string' && r.readId !== '';
       }).map(Core.normalizeRead) : [],
-      createdAt: num(b.createdAt), updatedAt: num(b.updatedAt)
+      createdAt: num(b.createdAt), updatedAt: num(b.updatedAt),
+      importedFrom: oneOf(b.importedFrom, IMPORTED_FROM)     // '' = added in Book Nook
     };
   };
 
@@ -1404,6 +1406,278 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       throw new Error('Not a Book Nook backup');
     }
     return backupState(o);
+  };
+
+  // ---- Bookmory import ----
+  // Input: SheetJS sheet_to_json(ws, {header:1, raw:false, defval:''}) per sheet, as [{name, rows: string[][]}].
+  // Rows may be ragged. Columns are found by their name in the header row; the reading-log columns repeat, the
+  // k-th occurrence being reading log k. Dates are local time. Every id is derived from the data
+  // (bm-<bookKey>...), so mapping the same file twice gives the same docs and a re-run plans nothing new.
+  function cellAt(row, i) {
+    const v = typeof i === 'number' && i >= 0 && Array.isArray(row) ? row[i] : '';
+    return v === null || v === undefined ? '' : String(v).trim();
+  }
+  // Lowercase, accents stripped, anything but letters and digits collapsed to one space.
+  function normKey(v) {
+    return str(v).normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  }
+  function hash36(s) {                                   // FNV-1a 32-bit, base 36
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return h.toString(36);
+  }
+  // Same title + first author (case, accents, spacing and punctuation ignored) → same key.
+  function bookKey(b) { return hash36(normKey(b.title) + '|' + normKey(strArr(b.authors)[0])); }
+  function pick(map, k) { return k && hasOwn(map, k) ? map[k] : null; }
+  function headerRow(rows, need) {
+    for (let i = 0; i < Math.min(rows.length, 5); i++) {
+      const r = arr(rows[i]).map(function (c, j, a) { return cellAt(a, j); });
+      if (need.every(function (n) { return r.indexOf(n) >= 0; })) return i;
+    }
+    return -1;
+  }
+  function colsNamed(head, name) {
+    const out = [];
+    head.forEach(function (h, i) { if (h === name) out.push(i); });
+    return out;
+  }
+  // 'M/D/YYYY' naming a real day → [y, m, d], else null.
+  function mdy(s) {
+    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+    return m && isRealDate(m[3] + '-' + pad(+m[1], 2) + '-' + pad(+m[2], 2)) ? [+m[3], +m[1], +m[2]] : null;
+  }
+  function localTs(ymd, h, plusDays) { return new Date(ymd[0], ymd[1] - 1, ymd[2] + (plusDays || 0), h || 0).getTime(); }
+  function ymdDn(ymd) { return Math.round(Date.UTC(ymd[0], ymd[1] - 1, ymd[2]) / DAY_MS); }
+  // 'M/D/YYYY ~ M/D/YYYY' closed, 'M/D/YYYY ~ ' open (to: null), 'junk ~ M/D/YYYY' = the end day only. null = no day.
+  function bmPeriod(s) {
+    const parts = s.split('~'), a = mdy(str(parts[0]).trim()), b = mdy(str(parts[1]).trim());
+    if (a && b) return ymdDn(a) <= ymdDn(b) ? { from: a, to: b } : { from: b, to: a };
+    if (b) return { from: b, to: b };
+    return a ? { from: a, to: null } : null;
+  }
+  // 'M/D/YYYY h:mm PM' (any space before AM/PM, incl. U+202F/U+00A0) → local ms; 0 if unreadable.
+  function bmNoteDate(s) {
+    const m = /^(\d{1,2}\/\d{1,2}\/\d{4})(?:\s+(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?)?$/.exec(s);
+    const d = m && mdy(m[1]);
+    if (!d) return 0;
+    let h = m[2] ? +m[2] : 0;
+    const min = m[3] ? +m[3] : 0;
+    if (m[4]) { if (h < 1 || h > 12) return 0; h = h % 12 + (/p/i.test(m[4]) ? 12 : 0); }
+    if (h > 23 || min > 59) return 0;
+    return new Date(d[0], d[1] - 1, d[2], h, min).getTime();
+  }
+  function bmMs(s) {                                     // '12h 16m', '7h', '33m'
+    const h = /(\d+)\s*h/i.exec(s), m = /(\d+)\s*m/i.exec(s);
+    return ((h ? +h[1] : 0) * 60 + (m ? +m[1] : 0)) * 60000;
+  }
+  function bmPage(s) {                                   // 'p. 1,950' → 1950; null if none
+    const m = /^(?:p\.?\s*)?(\d[\d,]*)$/i.exec(s);
+    return m ? +m[1].replace(/,/g, '') : null;
+  }
+  function bmPubDate(s) {
+    const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(s);
+    return m ? m[1] + '-' + pad(+m[2], 2) + '-' + pad(+m[3], 2) : s;
+  }
+  function bmList(s, sep) { return s.split(sep).map(function (x) { return x.trim(); }).filter(Boolean); }
+  const BM_STATUS = { "i've read it all!": 'read', reading: 'reading', 'to read': 'want', 'gave up': 'dnf', pause: 'paused' };
+  const BM_FORMAT = { 'e-book': 'kindle', paperback: 'paperback', hardcover: 'hardcover', audiobook: 'audiobook' };
+  const BM_RANK = { want: 0, paused: 1, reading: 2, dnf: 3, read: 4 };
+  const BM_LANG = { english: 'en' };
+  const BM_LOG = { period: 'Read period', rating: 'Star ratings', comment: 'Comment', time: 'Read time' };
+
+  // One "Book list" row → {status, title, authors, tags, collections, fields, logs}; null for a row without a title.
+  function bmRow(row, col, logCols) {
+    const get = function (n) { return cellAt(row, col(n)); };
+    const title = get('Title');
+    if (!title) return null;
+    const isbn = digits(get('ISBN')), collections = noteTags(bmList(get('Collections'), ','));
+    const tags = noteTags(bmList(get('Tags in use'), '#').concat(collections, /^yes$/i.test(get('Plan to read again')) ? ['Read again'] : []));
+    const fmt = BM_FORMAT[get('Book type').toLowerCase()], lang = get('Language');
+    return {
+      status: BM_STATUS[get('Read status').toLowerCase().replace(/[‘’]/g, "'")] || 'want',
+      title: title, authors: bmList(get('Authors'), ','), tags: tags, collections: collections,
+      fields: {
+        publisher: get('Publisher'), publishedDate: bmPubDate(get('Publication date')),
+        language: hasOwn(BM_LANG, lang.toLowerCase()) ? BM_LANG[lang.toLowerCase()] : lang,
+        isbn13: /^\d{13}$/.test(isbn) ? isbn : '', isbn10: /^\d{9}[\dX]$/.test(isbn) ? isbn : '',
+        pageCount: bmPage(get('Total pages')) || 0, formats: fmt ? [fmt] : []
+      },
+      logs: logCols.map(function (c, k) {
+        return { n: k + 1, period: cellAt(row, c.period), rating: cellAt(row, c.rating), comment: cellAt(row, c.comment), time: cellAt(row, c.time) };
+      }).filter(function (lg) { return lg.period || lg.rating || lg.comment || lg.time; })
+    };
+  }
+  // A merged row → the book (reads included) and its sessions.
+  function bmBook(key, e) {
+    const id = 'bm-' + key, reads = [], sessions = [];
+    e.logs.forEach(function (lg, j) {
+      const readId = id + '-' + lg.n, per = bmPeriod(lg.period);
+      const status = j < e.logs.length - 1 || e.status === 'want' ? 'read' : e.status;
+      reads.push(Core.normalizeRead({
+        readId: readId, start: per ? localTs(per.from) : 0, finish: per && per.to ? localTs(per.to) : 0,
+        status: status, rating: Number(lg.rating), review: lg.comment, dnfReason: '', dnfPos: 0
+      }));
+      if (!per) return;
+      // Closed: the read time spread evenly over every day of the period. Open-ended: one session on the start day.
+      const days = per.to ? ymdDn(per.to) - ymdDn(per.from) + 1 : 1, each = Math.round(bmMs(lg.time) / days);
+      for (let k = 0; k < days; k++) {
+        const t = localTs(per.from, 20, k), d = new Date(t);
+        sessions.push(Core.normalizeSession({
+          id: readId + '-' + pad(d.getFullYear(), 4) + pad(d.getMonth() + 1, 2) + pad(d.getDate(), 2),
+          bookId: id, readId: readId, start: t, end: t + each, pausedMs: 0, durationMs: each,
+          fromPos: 0, toPos: 0, unit: 'page', device: '', source: 'import', needsReview: false
+        }));
+      }
+    });
+    const book = Core.normalizeBook(Object.assign({}, e.fields, {
+      id: id, title: e.title, authors: e.authors, tags: e.tags, collections: e.collections, status: e.status,
+      unit: 'page', owned: false, reads: reads, importedFrom: 'bookmory',
+      lastReadAt: sessions.reduce(function (m, s) { return Math.max(m, s.start); }, 0)
+    }));
+    return { book: book, sessions: sessions };
+  }
+  // Excel sheet names drop : \ / ? * [ ] and are cut to 31 characters (losing the closing ')').
+  function bmSheetStem(title) { return 'Notes (' + title.replace(/[:\\\/?*\[\]]/g, ''); }
+  function bmNotesBook(name, books) {
+    let c = books.filter(function (b) { return bmSheetStem(b.title) + ')' === name; });
+    if (!c.length) c = books.filter(function (b) { return bmSheetStem(b.title).indexOf(name) === 0; });
+    if (c.length > 1) c = c.filter(function (b) { return b.status !== 'want'; });
+    return c.length === 1 ? c[0] : null;
+  }
+
+  Core.mapBookmory = function (sheets) {
+    const list = arr(sheets).map(obj);
+    const bl = list.find(function (s) { return str(s.name).trim() === 'Book list'; });
+    const rows = bl ? arr(bl.rows) : [], hi = headerRow(rows, ['Title', 'Read status']);
+    if (hi < 0) throw new Error('Not a Bookmory export');
+    const head = arr(rows[hi]).map(function (c, j, a) { return cellAt(a, j); });
+    const col = function (n) { return head.indexOf(n); };
+    const logCols = colsNamed(head, BM_LOG.period).map(function (p, k) {
+      return { period: p, rating: colsNamed(head, BM_LOG.rating)[k], comment: colsNamed(head, BM_LOG.comment)[k], time: colsNamed(head, BM_LOG.time)[k] };
+    });
+    // Rows with the same title + first author are one book: the most progressed row wins, tags/collections are unioned.
+    const groups = {}, order = [];
+    let merged = 0;
+    rows.slice(hi + 1).forEach(function (row) {
+      const e = bmRow(row, col, logCols);
+      if (!e) return;
+      const key = bookKey(e);
+      if (!hasOwn(groups, key)) { groups[key] = e; order.push(key); return; }
+      merged++;
+      const g = groups[key], win = BM_RANK[e.status] > BM_RANK[g.status] ? e : g, lose = win === e ? g : e;
+      win.tags = noteTags(win.tags.concat(lose.tags));
+      win.collections = noteTags(win.collections.concat(lose.collections));
+      groups[key] = win;
+    });
+    const books = [], sessions = [], notes = [], unmatched = [];
+    order.forEach(function (key) {
+      const r = bmBook(key, groups[key]);
+      books.push(r.book);
+      Array.prototype.push.apply(sessions, r.sessions);
+    });
+    list.forEach(function (s) {
+      const name = str(s.name);
+      if (name.indexOf('Notes (') !== 0) return;
+      const book = bmNotesBook(name, books), nrows = arr(s.rows), h = headerRow(nrows, ['Contents']);
+      if (!book || h < 0) { unmatched.push(name); return; }
+      const nh = arr(nrows[h]).map(function (c, j, a) { return cellAt(a, j); });
+      const key = book.id.slice(3);
+      for (let i = h + 1; i < nrows.length; i++) {
+        const row = nrows[i], get = function (n) { return cellAt(row, nh.indexOf(n)); };
+        if (!arr(row).some(function (c, j, a) { return cellAt(a, j) !== ''; })) continue;
+        const createdAt = bmNoteDate(get('Date'));
+        notes.push(Core.normalizeNote({
+          id: 'bm-' + key + '-' + createdAt + '-' + i, bookId: book.id,
+          type: get('Note type').toLowerCase() === 'book content' ? 'quote' : 'note',
+          text: get('Contents'), createdAt: createdAt, editedAt: 0, position: bmPage(get('Page')),
+          unit: 'page', tags: [], photo: '', source: 'bookmory'
+        }));
+      }
+    });
+    return { books: books, sessions: sessions, notes: notes, unmatched: unmatched, merged: merged };
+  };
+
+  // What an import would write. An incoming book that matches one of hers (same id, ISBN-13, ISBN-10, then
+  // title + first author) is skipped: her book only gains the imported reads it lacks (bookPatches), and the
+  // incoming sessions/notes are re-pointed to it. Sessions/notes already there (same id, or same book and
+  // start / createdAt) are skipped.
+  Core.planImport = function (existingState, incoming) {
+    const ex = obj(existingState), inc = obj(incoming);
+    const plan = { create: { books: [], sessions: [], notes: [] }, skip: { books: [], sessions: [], notes: [] },
+      unmatched: strArr(inc.unmatched), bookPatches: [] };
+    const byId = {}, by13 = {}, by10 = {}, byKey = {};
+    function keep(map, k, b) { if (k && !hasOwn(map, k)) map[k] = b; }
+    arr(ex.books).map(Core.normalizeBook).forEach(function (b) {
+      keep(byId, b.id, b); keep(by13, digits(b.isbn13), b); keep(by10, digits(b.isbn10), b);
+      if (normKey(b.title)) keep(byKey, bookKey(b), b);
+    });
+    const target = {}, patches = {}, patchOrder = [];
+    arr(inc.books).map(Core.normalizeBook).forEach(function (b) {
+      const hit = pick(byId, b.id) || pick(by13, digits(b.isbn13)) || pick(by10, digits(b.isbn10)) ||
+        (normKey(b.title) ? pick(byKey, bookKey(b)) : null);
+      if (!hit) { target[b.id] = b.id; plan.create.books.push(b); return; }
+      target[b.id] = hit.id; plan.skip.books.push(b);
+      if (!hasOwn(patches, hit.id)) patches[hit.id] = hit.reads.slice();
+      const have = patches[hit.id];
+      b.reads.forEach(function (r) {
+        if (have.some(function (x) { return x.readId === r.readId; })) return;
+        have.push(r);
+        if (patchOrder.indexOf(hit.id) < 0) patchOrder.push(hit.id);
+      });
+    });
+    plan.bookPatches = patchOrder.map(function (id) { return { id: id, reads: patches[id] }; });
+    function sift(kind, norm, when) {
+      const ids = {}, keys = {};
+      arr(ex[kind]).map(norm).forEach(function (d) { ids[d.id] = true; if (d[when] > 0) keys[d.bookId + '|' + d[when]] = true; });
+      arr(inc[kind]).map(norm).forEach(function (raw) {
+        const d = Object.assign({}, raw, { bookId: hasOwn(target, raw.bookId) ? target[raw.bookId] : raw.bookId });
+        const k = d[when] > 0 ? d.bookId + '|' + d[when] : '';
+        if ((d.id && hasOwn(ids, d.id)) || (k && hasOwn(keys, k))) { plan.skip[kind].push(d); return; }
+        if (d.id) ids[d.id] = true;
+        if (k) keys[k] = true;
+        plan.create[kind].push(d);
+      });
+    }
+    sift('sessions', Core.normalizeSession, 'start');
+    sift('notes', Core.normalizeNote, 'createdAt');
+    return plan;
+  };
+
+  // A cover lookup result is used only when the titles agree (equal, or one is the other plus a ':' or '('
+  // subtitle) and so does the first author's last word.
+  function titleBase(t) { return normKey(str(t).split(/[:(]/)[0]); }
+  function surname(b) { const w = normKey(strArr(obj(b).authors)[0]).split(' '); return w[w.length - 1]; }
+  Core.lookupAgrees = function (imported, found) {
+    const a = obj(imported), f = obj(found), ta = normKey(a.title), tf = normKey(f.title), sa = surname(a);
+    return ta !== '' && tf !== '' && (ta === tf || titleBase(a.title) === tf || ta === titleBase(f.title)) &&
+      sa !== '' && sa === surname(f);
+  };
+  // Fills only the imported book's empty fields from a lookup result; title, authors, tags, status and reads never change.
+  Core.enrichFromLookup = function (imported, found) {
+    const out = Core.normalizeBook(imported), f = obj(found);
+    if (!out.cover) out.cover = Core.safeCover(f.cover);
+    if (!out.description) out.description = str(f.description);
+    if (!out.pageCount) out.pageCount = Math.round(num(f.pageCount));
+    if (!out.isbn13 && /^\d{13}$/.test(digits(f.isbn13))) out.isbn13 = digits(f.isbn13);
+    if (!out.isbn10 && /^\d{9}[\dX]$/.test(digits(f.isbn10))) out.isbn10 = digits(f.isbn10);
+    if (!out.publisher) out.publisher = str(f.publisher);
+    if (!out.publishedDate) out.publishedDate = str(f.publishedDate);
+    return Core.normalizeBook(out);
+  };
+  // "Remove imported books": every imported session and note, and every imported book she has not used since
+  // (no session of her own, no note of her own, no open timer).
+  Core.importedRemoval = function (state) {
+    const s = obj(state), used = {};
+    const sessions = arr(s.sessions).map(Core.normalizeSession), notes = arr(s.notes).map(Core.normalizeNote);
+    sessions.forEach(function (x) { if (x.source !== 'import' && x.bookId) used[x.bookId] = true; });
+    notes.forEach(function (x) { if (x.source !== 'bookmory' && x.bookId) used[x.bookId] = true; });
+    arr(s.openSessions).map(Core.normalizeOpenSession).forEach(function (o) { if (o.bookId) used[o.bookId] = true; });
+    return {
+      books: arr(s.books).map(Core.normalizeBook).filter(function (b) { return b.importedFrom === 'bookmory' && b.id && !hasOwn(used, b.id); })
+        .map(byDocId),
+      sessions: sessions.filter(function (x) { return x.source === 'import'; }).map(byDocId),
+      notes: notes.filter(function (x) { return x.source === 'bookmory'; }).map(byDocId)
+    };
   };
 
   // Text starting with = + - @ (or a tab/CR) gets a leading ' so a spreadsheet shows it, not runs it (R13).
