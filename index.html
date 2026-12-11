@@ -1491,7 +1491,8 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const title = get('Title');
     if (!title) return null;
     const isbn = digits(get('ISBN')), collections = noteTags(bmList(get('Collections'), ','));
-    const tags = noteTags(bmList(get('Tags in use'), '#').concat(collections, /^yes$/i.test(get('Plan to read again')) ? ['Read again'] : []));
+    // A tag starts at a '#' that begins the cell or follows a space, so '#C# Lang' stays one tag.
+    const tags = noteTags(bmList(get('Tags in use'), /(?:^|\s)#/).concat(collections, /^yes$/i.test(get('Plan to read again')) ? ['Read again'] : []));
     const fmt = BM_FORMAT[get('Book type').toLowerCase()], lang = get('Language');
     return {
       status: BM_STATUS[get('Read status').toLowerCase().replace(/[‘’]/g, "'")] || 'want',
@@ -1584,7 +1585,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       const key = book.id.slice(3);
       for (let i = h + 1; i < nrows.length; i++) {
         const row = nrows[i], get = function (n) { return cellAt(row, nh.indexOf(n)); };
-        if (!arr(row).some(function (c, j, a) { return cellAt(a, j) !== ''; })) continue;
+        if (!get('Contents')) continue;                  // blank row, or a dated row with no text
         const createdAt = bmNoteDate(get('Date'));
         notes.push(Core.normalizeNote({
           id: 'bm-' + key + '-' + createdAt + '-' + i, bookId: book.id,
@@ -1598,8 +1599,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   };
 
   // What an import would write. An incoming book that matches one of hers (same id, ISBN-13, ISBN-10, then
-  // title + first author) is skipped: her book only gains the imported reads it lacks (bookPatches), and the
-  // incoming sessions/notes are re-pointed to it. A session already there (same id, or same book and start)
+  // title + first author) is skipped: her book only gains the finished ('read'/'dnf') imported reads it lacks,
+  // put BEFORE hers, oldest first, so her last read stays the current one (bookPatches; in-progress imported
+  // reads are dropped since she tracks that book here). The incoming sessions/notes are re-pointed to it. A session already there (same id, or same book and start)
   // or a note already there (same id, or same book, createdAt and text) is skipped.
   Core.planImport = function (existingState, incoming) {
     const ex = obj(existingState), inc = obj(incoming);
@@ -1617,15 +1619,20 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
         (normKey(b.title) ? pick(byKey, bookKey(b)) : null);
       if (!hit) { target[b.id] = b.id; plan.create.books.push(b); return; }
       target[b.id] = hit.id; plan.skip.books.push(b);
-      if (!hasOwn(patches, hit.id)) patches[hit.id] = hit.reads.slice();
-      const have = patches[hit.id];
+      if (!hasOwn(patches, hit.id)) patches[hit.id] = { hers: hit.reads, add: [] };
+      const pt = patches[hit.id];
       b.reads.forEach(function (r) {
-        if (have.some(function (x) { return x.readId === r.readId; })) return;
-        have.push(r);
+        if (r.status !== 'read' && r.status !== 'dnf') return;
+        if (pt.hers.concat(pt.add).some(function (x) { return x.readId === r.readId; })) return;
+        pt.add.push(r);
         if (patchOrder.indexOf(hit.id) < 0) patchOrder.push(hit.id);
       });
     });
-    plan.bookPatches = patchOrder.map(function (id) { return { id: id, reads: patches[id] }; });
+    plan.bookPatches = patchOrder.map(function (id) {
+      const pt = patches[id];
+      const add = pt.add.slice().sort(function (x, y) { return x.start - y.start; });   // stable: ties keep order
+      return { id: id, reads: add.concat(pt.hers) };
+    });
     // Incoming docs are checked against the existing ones only, never against each other: Bookmory keeps
     // note times to the minute, so two notes of one book can share a createdAt.
     function sift(kind, norm, keyOf) {

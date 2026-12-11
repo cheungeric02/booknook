@@ -62,7 +62,8 @@ function exportSheets(head) {
       ['11/21/2026 9:05 PM', 'p. 12', 'Book Content', '  A line\nwith break  '],
       ['11/22/2026 12:30 AM', '', 'Thought', 'My thought'],
       ['11/23/2026 12:15 PM', 'p. 1,002', 'Summary', 'Sum'],
-      ['not a date', 'p. 3', 'Thought', 'undated']
+      ['not a date', 'p. 3', 'Thought', 'undated'],
+      ['11/24/2026 1:00 PM', 'p. 9', 'Thought', '   ']          // dated but empty → skipped
     ]),
     notesSheet(('Notes (' + 'A Very Long Title With Subtitle').slice(0, 31), [['1/2/2026 8:00 AM', '', 'Thought', 'cut name']]),
     notesSheet('Notes (Game Night)', [['5/1/2026 10:00 PM', 'p. 5', 'Thought', 'which one']]),
@@ -188,6 +189,12 @@ test('mapBookmory: notes sheet by exact name, formats, types and ids', () => {
   assert.deepEqual(ns.map((n) => n.id), ['bm-' + k + '-' + at(2026, 11, 21, 21, 5) + '-2', 'bm-' + k + '-' + at(2026, 11, 22, 0, 30) + '-3',
     'bm-' + k + '-' + at(2026, 11, 23, 12, 15) + '-4', 'bm-' + k + '-0-5']);
   ns.forEach((n) => { assert.equal(n.source, 'bookmory'); assert.equal(n.unit, 'page'); assert.deepEqual(plain(n), plain(C.normalizeNote(n))); });
+  assert.ok(!M.notes.some((n) => n.createdAt === at(2026, 11, 24, 13)));   // the empty dated row is not a note
+});
+test('mapBookmory: hashtags split only on a # that starts the cell or follows a space', () => {
+  const m = C.mapBookmory([{ name: 'Book list', rows: [groupRow(), HEAD,
+    bookRow({ title: 'Sharp Notes', authors: 'Lee Key', tags: ' #C# Lang #Fantasy  #  # Odd#Tag ' })] }]);
+  assert.deepEqual(plain(m.books[0].tags), ['C# Lang', 'Fantasy', 'Odd#Tag']);
 });
 test('mapBookmory: cut sheet name matches by prefix; a shared title prefers the book not on want', () => {
   assert.deepEqual(M.notes.filter((n) => n.bookId === byTitle(LONG).id).map((n) => n.text), ['cut name']);
@@ -237,22 +244,46 @@ test('planImport: matches her books by ISBN-13, ISBN-10 and title+author; re-poi
   const p = C.planImport(state, M);
   assert.deepEqual(p.skip.books.map((b) => b.id).sort(), [lantern.id, paper.id, quiet.id].sort());
   assert.ok(!p.create.books.some((b) => [lantern.id, paper.id, quiet.id].indexOf(b.id) >= 0));
-  // Lantern → mine1: its sessions re-pointed, readIds kept; mine1 gains the two imported reads
+  // Lantern → mine1: its sessions re-pointed, readIds kept; mine1 gains the two imported reads BEFORE hers
   const ls = p.create.sessions.filter((s) => s.readId.indexOf('bm-' + lk + '-') === 0);
   assert.equal(ls.length, 5);
   ls.forEach((s) => assert.equal(s.bookId, 'mine1'));
   const patch1 = p.bookPatches.find((x) => x.id === 'mine1');
-  assert.deepEqual(patch1.reads.map((r) => r.readId), ['r0', 'bm-' + lk + '-1', 'bm-' + lk + '-2']);
-  assert.deepEqual(plain(patch1.reads[1]), plain(lantern.reads[0]));
+  assert.deepEqual(patch1.reads.map((r) => r.readId), ['bm-' + lk + '-1', 'bm-' + lk + '-2', 'r0']);
+  assert.deepEqual(plain(patch1.reads[0]), plain(lantern.reads[0]));
   // Paper Moons → mine2 by title+author: its session clashes on (bookId, start) → skipped; one note clashes → skipped
   assert.equal(p.create.sessions.filter((s) => s.bookId === 'mine2').length, 0);
   assert.equal(p.skip.sessions.filter((s) => s.bookId === 'mine2').length, 1);
   assert.deepEqual(p.create.notes.filter((n) => n.bookId === 'mine2').map((n) => n.text), ['My thought', 'Sum', 'undated']);
   assert.deepEqual(p.skip.notes.map((n) => n.text), ['A line\nwith break']);
-  assert.deepEqual(p.bookPatches.find((x) => x.id === 'mine2').reads.map((r) => r.readId), ['bm-' + keyOf(paper) + '-1']);
+  // its only imported read is still 'reading' → dropped (she tracks it in Book Nook) → no patch
+  assert.equal(p.bookPatches.find((x) => x.id === 'mine2'), undefined);
   // Quiet Rivers → mine3 by ISBN-10; it has no imported reads → no patch
   assert.equal(p.bookPatches.find((x) => x.id === 'mine3'), undefined);
-  assert.equal(p.bookPatches.length, 2);
+  assert.equal(p.bookPatches.length, 1);
+});
+const emberRow = (status, logs) => C.mapBookmory([{ name: 'Book list', rows: [groupRow(), HEAD,
+  bookRow({ title: 'Ember Road', authors: 'Jo Vale', status: status, logs: logs })] }]);
+const hers = (reads) => ({ books: [{ id: 'hers', title: 'Ember Road', authors: ['Jo Vale'], status: 'read', reads: reads }] });
+test('planImport: finished imported reads go before hers (oldest first), so her latest read stays last', () => {
+  // log 1 = a later 'read' rated 3, log 2 (the last) takes the row status → an older 'dnf'
+  const inc = emberRow('Gave up', [{ period: '3/1/2025 ~ 3/2/2025', rating: '3' }, { period: '1/1/2024 ~ 1/5/2024' }]);
+  const k = keyOf(inc.books[0]);
+  const p = C.planImport(hers([{ readId: 'h1', start: at(2026, 8, 1), finish: at(2026, 8, 9), status: 'read', rating: 5 }]), inc);
+  assert.equal(p.bookPatches.length, 1);
+  const reads = p.bookPatches[0].reads;
+  assert.equal(p.bookPatches[0].id, 'hers');
+  assert.deepEqual(reads.map((r) => [r.readId, r.status, r.rating]), [['bm-' + k + '-2', 'dnf', 0], ['bm-' + k + '-1', 'read', 3], ['h1', 'read', 5]]);
+  assert.equal(reads[reads.length - 1].readId, 'h1');
+});
+test('planImport: in-progress imported reads are never added to her book', () => {
+  const p = C.planImport(hers([]), emberRow('Reading', [{ period: '11/1/2026 ~ ' }]));
+  assert.deepEqual(plain(p.bookPatches), []);
+  assert.equal(p.skip.books.length, 1);
+  // paused last read dropped, the finished one before it still added
+  const inc = emberRow('Pause', [{ period: '1/1/2024 ~ 1/5/2024' }, { period: '10/1/2026 ~ ' }]);
+  const q = C.planImport(hers([{ readId: 'h1', status: 'reading' }]), inc);
+  assert.deepEqual(q.bookPatches[0].reads.map((r) => r.readId), ['bm-' + keyOf(inc.books[0]) + '-1', 'h1']);
 });
 test('planImport: a session or note whose id already exists is skipped', () => {
   const s = M.sessions[0], n = M.notes[0];
