@@ -5969,15 +5969,16 @@ async function findCovers(imp, books) {
   return found;
 }
 // The Google Books and Open Library queries for a book (only its title, first author's surname / name and
-// ISBN-13 are sent), or null when it has no title or author (nothing could agree).
+// ISBN-13 are sent), or null when it has no title or author (nothing could agree). googleIsbn is '' when
+// the book has no ISBN-13.
 function lookupUrls(book, max) {
   const first = (book.authors[0] || '').trim(), last = first.split(/\s+/).pop() || '';
   if (!last || !book.title) return null;
-  const q = book.isbn13 ? 'isbn:' + book.isbn13
-    : 'intitle:"' + book.title.replace(/"/g, '') + '" inauthor:"' + last.replace(/"/g, '') + '"';
+  const gUrl = function (q) { return 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&maxResults=' + max + '&printType=books'; };
   return {
-    google: 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&maxResults=' + max + '&printType=books',
-    ol: 'https://openlibrary.org/search.json?title=' + encodeURIComponent(book.title) + '&author=' + encodeURIComponent(first)
+    googleIsbn: book.isbn13 ? gUrl('isbn:' + book.isbn13) : '',
+    googleTitle: gUrl('intitle:"' + book.title.replace(/"/g, '') + '" inauthor:"' + last.replace(/"/g, '') + '"'),
+    ol:'https://openlibrary.org/search.json?title=' + encodeURIComponent(book.title) + '&author=' + encodeURIComponent(first)
       + '&limit=' + max + '&fields=' + OL_FIELDS
   };
 }
@@ -5990,8 +5991,9 @@ function abortableWait(ms, signal) {
     signal.addEventListener('abort', done);
   });
 }
-// Google Books items: the key, then keyless. null when neither answered. backoff: on an HTTP 429 wait
-// 2 s, 4 s, then 8 s and ask again; still 429 after that → null (the caller goes on to Open Library).
+// Google Books items: the key, then keyless (not when the key got a 429: the round counts as limited).
+// null when neither answered. backoff: on an HTTP 429 wait 2 s, 4 s, then 8 s and ask again; still 429
+// after that → null (the caller goes on to Open Library).
 async function googleItems(url, signal, backoff) {
   const waits = backoff ? [2000, 4000, 8000] : [];
   for (let i = 0; ; i++) {
@@ -6000,7 +6002,7 @@ async function googleItems(url, signal, backoff) {
       try { const j = await fetchJson(url + '&key=' + BN_BOOKS_KEY, signal, true); items = j && Array.isArray(j.items) ? j.items : []; }
       catch (e) { if (e && e.status === 429) limited = true; /* else key refused, offline or blocked */ }
     }
-    if (items === null && !signal.aborted) {
+    if (items === null && !limited && !signal.aborted) {
       try { const j = await fetchJson(url, signal); items = j && Array.isArray(j.items) ? j.items : []; }
       catch (e) { if (e && e.status === 429) limited = true; /* else offline or blocked */ }
     }
@@ -6009,19 +6011,22 @@ async function googleItems(url, signal, backoff) {
     if (signal.aborted) return null;
   }
 }
-// A clear match only (Core.lookupAgrees), one with a cover preferred: Google Books (the key, then keyless),
-// else Open Library.
+// A clear match only (Core.lookupAgrees), one with a cover preferred: Google Books (the key, then keyless)
+// with a cover, else Open Library with a cover, else the first agreeing one (Google's, then Open Library's).
 async function lookupImported(book, signal) {
   const urls = lookupUrls(book, 5);
   if (!urls) return null;   // no author: nothing can agree
-  const items = await googleItems(urls.google, signal, false);
+  const items = await googleItems(urls.googleIsbn || urls.googleTitle, signal, false);
   const agrees = function (f) { return Core.lookupAgrees(book, f); };
-  const gs = (items || []).map(Core.mapGoogleBook);
-  const g = Core.pickCovered(book, gs) || gs.find(agrees);
-  if (g || signal.aborted) return g || null;
-  const j = await fetchJson(urls.ol, signal);
-  const os = (j && Array.isArray(j.docs) ? j.docs : []).map(function (d) { return Core.mapOpenLibrary(d, [book.isbn13, book.isbn10]); });
-  return Core.pickCovered(book, os) || os.find(agrees) || null;
+  const gs = (items || []).map(Core.mapGoogleBook), gAgree = gs.find(agrees) || null;
+  const gc = Core.pickCovered(book, gs);
+  if (gc || signal.aborted) return gc || gAgree;
+  let os = [];
+  try {
+    const j = await fetchJson(urls.ol, signal);
+    os = (j && Array.isArray(j.docs) ? j.docs : []).map(function (d) { return Core.mapOpenLibrary(d, [book.isbn13, book.isbn10]); });
+  } catch (e) { if (!gAgree) throw e; /* else keep Google's match */ }
+  return Core.pickCovered(book, os) || gAgree || os.find(agrees) || null;
 }
 // Open Library's large cover for an ISBN, or '' when it has none (?default=false makes a missing one fail to
 // load), it is a 1-pixel image, it takes over 8 s, or the signal aborts. Browser only (needs Image).
@@ -6049,19 +6054,23 @@ function olIsbnCover(isbn, signal) {
   });
 }
 // A cover URL for a book, or '' (also '' when the signal aborts: callers check signal.aborted before
-// treating '' as "no cover"). Google Books (10 results, 429 backoff), then Open Library search, both through
-// Core.pickCovered; then Open Library's cover for the book's ISBN. Throws when it asked Google and Open
-// Library and neither answered (offline or blocked) and the ISBN cover did not load either.
+// treating '' as "no cover"). Google Books (10 results, 429 backoff; the ISBN query, then the title/author
+// one), then Open Library search, all through Core.pickCovered; then Open Library's cover for the book's
+// ISBN. Once a Google query gets no answer (still 429, offline or blocked) Google is skipped for this book.
+// Throws when every query it made got no answer and the ISBN cover did not load either.
 async function findCover(book, signal) {
   const sig = signal || new AbortController().signal, b = Core.normalizeBook(book), urls = lookupUrls(b, 10);
   let asked = 0, failed = 0, lastErr = null;
   if (urls) {
-    asked++;
-    const items = await googleItems(urls.google, sig, true);
-    if (sig.aborted) return '';
-    if (items === null) failed++;
-    const g = Core.pickCovered(b, items ? items.map(Core.mapGoogleBook) : []);
-    if (g) return Core.safeCover(g.cover);
+    const gUrls = [urls.googleIsbn, urls.googleTitle].filter(Boolean);
+    for (let i = 0; i < gUrls.length; i++) {
+      asked++;
+      const items = await googleItems(gUrls[i], sig, true);
+      if (sig.aborted) return '';
+      if (items === null) { failed++; break; }
+      const g = Core.pickCovered(b, items.map(Core.mapGoogleBook));
+      if (g) return Core.safeCover(g.cover);
+    }
     asked++;
     try {
       const j = await fetchJson(urls.ol, sig);
