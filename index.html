@@ -4169,7 +4169,6 @@ const COVER_PHOTO_MAX = 150000;   // a cover photo's JPEG data URL, in character
 async function useCoverPhoto(file) {
   const draft = EDIT;
   if (!draft) return;
-  if (sheetOpen() && COVER_PICK) { abortCoverSearch(); closeSheet(); }   // chosen from the chooser sheet
   let url = '';
   try {
     if (file.type && !/^image\//i.test(file.type)) throw new Error('Not an image');
@@ -4181,6 +4180,7 @@ async function useCoverPhoto(file) {
   } catch (err) { console.error(err); toast('Couldn\'t open that photo. Try another one.'); return; }
   if (url.length > COVER_PHOTO_MAX) { toast('That photo is too big. Try another one.'); return; }
   if (EDIT !== draft) return;   // the Edit screen was left meanwhile
+  if (sheetOpen() && COVER_PICK) { abortCoverSearch(); closeSheet(); }   // chosen from the chooser sheet: close it only once the photo worked
   setEditCover(url);
   haptic(); render();
   const n = document.querySelector('#app [data-focus-key="cover-choose"]'); if (n) n.focus({ preventScroll: true });
