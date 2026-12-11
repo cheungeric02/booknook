@@ -100,3 +100,31 @@ test('coverPatch: nothing to write when the choice already matches the stored co
   assert.equal(C.coverPatch('https://img.test/a.jpg', 'http://img.test/plain.jpg', ''), undefined);   // unsafe → '' = stored
   assert.equal(C.coverPatch(undefined, null, undefined), undefined);
 });
+
+// ---- Use a photo (build 11): a cover photo is a JPEG data URL ----
+const PHOTO = 'data:image/jpeg;base64,AAAA';
+test('use a photo: safeCover keeps a JPEG data URL cover', () => {
+  assert.equal(C.safeCover(PHOTO), PHOTO);
+  assert.equal(C.normalizeBook({ id: 'p1', title: 'Snapped', cover: PHOTO }).cover, PHOTO);
+});
+test('use a photo: a book with a photo cover is not missing a cover', () => {
+  const state = { books: [{ id: 'p1', title: 'Snapped', cover: PHOTO }, { id: 'p2', title: 'Bare', cover: '' }] };
+  assert.deepEqual(C.booksMissingCovers(state), ['p2']);
+});
+test('use a photo: Save writes the photo cover picked on Edit', () => {
+  assert.equal(C.coverPatch('', PHOTO, ''), PHOTO);
+  assert.equal(C.coverPatch('https://img.test/old.jpg', PHOTO, 'https://img.test/old.jpg'), PHOTO);
+});
+test('use a photo: the books CSV has no cover column, so no base64 lands in a cell', () => {
+  const csv = C.exportCSV('books', { books: [{ id: 'p1', title: 'Snapped', cover: PHOTO }] });
+  assert.equal(csv.indexOf('base64'), -1);
+  assert.equal(csv.split('\r\n')[0].split(',').indexOf('cover'), -1);
+});
+test('use a photo: one file input, images only, no capture attribute (camera and gallery)', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
+  const inputs = html.match(/<input type="file" id="cover-file-in"[^>]*>/g) || [];
+  assert.equal(inputs.length, 1);
+  assert.match(inputs[0], /accept="image\/\*"/);
+  assert.doesNotMatch(inputs[0], /capture/);
+  assert.match(html, /<label class="btn small tonal" for="cover-file-in">Use a photo<\/label>/);
+});

@@ -503,9 +503,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 10;
+const APP_VERSION = 11;
 const PATCH_NOTES = [
-  {v:10, ver:'1.2', date:'2026-12-11', title:'Fill in missing covers', notes:['Settings → Bookmory → Missing covers looks for a cover for every book that doesn\'t have one.','Edit a book → Choose a cover to pick a different one.','Imported Kindle books set to Kindle Unlimited by mistake? Settings → Bookmory → Set back to Bought switches them back. Both buttons now ask first.']},
+  {v:11, ver:'1.2', date:'2026-12-11', title:'Fill in missing covers', notes:['Settings → Bookmory → Missing covers looks for a cover for every book that doesn\'t have one.','Edit a book → Choose a cover to pick a different one.','Imported Kindle books set to Kindle Unlimited by mistake? Settings → Bookmory → Set back to Bought switches them back. Both buttons now ask first.','No cover found? Edit a book → Use a photo to take a picture or pick one from your phone.']},
   {v:8, ver:'1.1', date:'2026-12-10', title:'Bring your Bookmory library', notes:['Settings → Bookmory → Import reads your Bookmory export: books, reading days, ratings, reviews, tags and notes.','You see everything first, and can type the page you\'re on in each book you\'re reading.','Covers are filled in where Book Nook finds a clear match.','A backup is saved before anything is added, and Remove imported books takes it all back out.','Imported Kindle books came in as Bought. Settings → Bookmory → Kindle Unlimited switches them all in one tap.']},
   {v:6, ver:'1.0', date:'2026-12-10', title:'Welcome to Book Nook', notes:[
     'Sign in with Google to open your library. Your books, reading sessions and notes are saved to your account.',
@@ -4108,6 +4108,7 @@ SCREENS.edit = function () {
   return backHeader(TITLES.edit) + '<div class="form" data-form>'
     + '<div class="cover-pick">' + coverEl({ title: m.title || 'Untitled', authors: splitList(m.authors), cover: shown }, 'm')
     + '<div class="cover-pick-acts"><button type="button" class="btn small tonal" data-act="cover-choose" data-focus-key="cover-choose">Choose a cover</button>'
+    + COVER_PHOTO_BTN + '<input type="file" id="cover-file-in" accept="image/*" hidden>'
     + (shown ? '<button type="button" class="btn small ghost" data-act="cover-clear">Remove cover</button>' : '') + '</div></div>'
     + f('title', 'Title', ' autocomplete="off" required')
     + f('subtitle', 'Subtitle', ' autocomplete="off"')
@@ -4155,17 +4156,42 @@ function editPatch(b) {
 // COVER_PICK belongs to the open chooser; results from a closed sheet or an older search are ignored.
 let COVER_PICK = null;   // {ctl, choices}
 const COVER_MSG = {
-  none: 'No covers found for this title. Check the title and author, then try again.',
-  failed: 'Couldn\'t look up covers. Check your connection and try again.',
+  none: 'No covers found. You can use your own photo instead.',
+  failed: 'Couldn\'t look up covers. Check your connection and try again. Or use your own photo.',
   ready: 'Tap a cover to use it.'
 };
+// "Use a photo": one file input, on the Edit screen; the chooser sheet's label points at it too. No capture
+// attribute, so Android offers both the camera and the gallery.
+const COVER_PHOTO_BTN = '<label class="btn small tonal" for="cover-file-in">Use a photo</label>';
+const COVER_PHOTO_MAX = 150000;   // a cover photo's JPEG data URL, in characters: keeps the book document small
+// Shrinks the photo to a JPEG data URL (600 px, then 400 px if still over COVER_PHOTO_MAX) and puts it in the
+// Edit draft like a picked cover: nothing is saved until Save, and Cancel discards it.
+async function useCoverPhoto(file) {
+  const draft = EDIT;
+  if (!draft) return;
+  if (sheetOpen() && COVER_PICK) { abortCoverSearch(); closeSheet(); }   // chosen from the chooser sheet
+  let url = '';
+  try {
+    if (file.type && !/^image\//i.test(file.type)) throw new Error('Not an image');
+    const img = await loadPhoto(file);
+    url = photoJpeg(img, 600);
+    if (url.length > COVER_PHOTO_MAX) url = photoJpeg(img, 400);
+    if (typeof img.close === 'function') img.close();
+    if (!/^data:image\/jpeg/.test(url)) throw new Error('Not drawn');
+  } catch (err) { console.error(err); toast('Couldn\'t open that photo. Try another one.'); return; }
+  if (url.length > COVER_PHOTO_MAX) { toast('That photo is too big. Try another one.'); return; }
+  if (EDIT !== draft) return;   // the Edit screen was left meanwhile
+  setEditCover(url);
+  haptic(); render();
+  const n = document.querySelector('#app [data-focus-key="cover-choose"]'); if (n) n.focus({ preventScroll: true });
+}
 function abortCoverSearch() { if (COVER_PICK) COVER_PICK.ctl.abort(); COVER_PICK = null; }
 async function openCoverChooser() {
   if (!EDIT) return;
   abortCoverSearch();
   const ctl = new AbortController(), pick = COVER_PICK = { ctl: ctl, choices: [] };
   const box = sheet('<h3>Choose a cover</h3><p class="sub" aria-live="polite">Looking for covers…</p><div class="cover-grid"></div>'
-    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button></div>');
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>' + COVER_PHOTO_BTN + '</div>');
   // Still the chooser on screen: no newer search, not cancelled, its sheet not closed or replaced.
   const live = function () { return COVER_PICK === pick && !ctl.signal.aborted && box.isConnected && sheetOpen(); };
   const say = function (t) { const p = box.querySelector('.sub'); if (p) p.textContent = t; };
@@ -5473,6 +5499,7 @@ document.addEventListener('change', function (e) {
   if (!t || !t.getAttribute) return;
   if (t.id === 'note-photo-in') { const f = t.files && t.files[0]; t.value = ''; if (f) addNotePhoto(f); return; }
   if (t.id === 'set-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) restoreFromFile(f); return; }
+  if (t.id === 'cover-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) useCoverPhoto(f); return; }
   if (t.id === 'bm-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) importFromFile(f); return; }
   if (t.id && t.id.indexOf('set-') === 0) { saveSetting(t.id.slice(4), t.value); return; }
   if (t.id === 'st-from' || t.id === 'st-to') {
@@ -6373,7 +6400,7 @@ async function findMissingCovers() {
   if (!S.user || S.user !== who) return;   // signed out (or another account) meanwhile: no toasts
   if (signal.aborted) toast(c.found ? 'Stopped. Found covers for ' + nounCount(c.found, 'book', 'books') + '.' : 'Stopped. No covers found yet.');
   else if (offline) toast(COVERS_OFFLINE + (c.found ? ' Found covers for ' + nounCount(c.found, 'book', 'books') + ' first.' : ''));
-  else if (c.found) toast('Found covers for ' + c.found + ' of ' + nounCount(c.total, 'book', 'books') + (c.found < c.total ? '. Pick the rest on each book\'s Edit screen.' : ''));
+  else if (c.found) toast('Found covers for ' + c.found + ' of ' + nounCount(c.total, 'book', 'books') + (c.found < c.total ? '. Choose a cover or use a photo for the rest on each book\'s Edit screen.' : ''));
   else toast('No covers found. You can pick one on each book\'s Edit screen.');
 }
 async function removeImported() {
