@@ -495,9 +495,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 7;
+const APP_VERSION = 8;
 const PATCH_NOTES = [
-  {v:7, ver:'1.1', date:'2026-12-10', title:'Bring your Bookmory library', notes:['Settings → Bookmory → Import reads your Bookmory export: books, reading days, ratings, reviews, tags and notes.','You see everything first, and can type the page you\'re on in each book you\'re reading.','Covers are filled in where Book Nook finds a clear match.','A backup is saved before anything is added, and Remove imported books takes it all back out.']},
+  {v:8, ver:'1.1', date:'2026-12-10', title:'Bring your Bookmory library', notes:['Settings → Bookmory → Import reads your Bookmory export: books, reading days, ratings, reviews, tags and notes.','You see everything first, and can type the page you\'re on in each book you\'re reading.','Covers are filled in where Book Nook finds a clear match.','A backup is saved before anything is added, and Remove imported books takes it all back out.','Imported Kindle books came in as Bought. Settings → Bookmory → Kindle Unlimited switches them all in one tap.']},
   {v:6, ver:'1.0', date:'2026-12-10', title:'Welcome to Book Nook', notes:[
     'Sign in with Google to open your library. Your books, reading sessions and notes are saved to your account.',
     'Your library is the same on your phone and your computer: add a book on one and it appears on the other.',
@@ -1555,7 +1555,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     });
     const book = Core.normalizeBook(Object.assign({}, e.fields, {
       id: id, title: e.title, authors: e.authors, tags: e.tags, collections: e.collections, status: e.status,
-      unit: 'page', owned: false, reads: reads, importedFrom: 'bookmory',
+      unit: 'page', owned: false, source: e.fields.formats.indexOf('kindle') >= 0 ? 'ku' : 'owned', reads: reads, importedFrom: 'bookmory',
       lastReadAt: sessions.reduce(function (m, s) { return Math.max(m, s.start); }, 0)
     }));
     return { book: book, sessions: sessions };
@@ -1707,6 +1707,13 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       sessions: sessions.filter(function (x) { return x.source === 'import'; }).map(byDocId),
       notes: notes.filter(function (x) { return x.source === 'bookmory'; }).map(byDocId)
     };
+  };
+
+  // Imported Kindle books still marked Bought (1.1 imported every book as Bought): their ids, to set to Kindle Unlimited.
+  Core.importedKindleBought = function (state) {
+    return arr(obj(state).books).map(Core.normalizeBook).filter(function (b) {
+      return b.id && b.importedFrom === 'bookmory' && b.source === 'owned' && b.formats.indexOf('kindle') >= 0;
+    }).map(byDocId);
   };
 
   // Text starting with = + - @ (or a tab/CR) gets a leading ' so a spreadsheet shows it, not runs it (R13).
@@ -5391,7 +5398,7 @@ function settingsScreen() {
   }).join('');
   const ss = st.startingStreak, yGoal = st.yearlyGoals[String(year)] || 0;
   const last = st.lastBackupDownload > 0 ? 'Last downloaded ' + dayLabel(localKey(st.lastBackupDownload), true) + '.' : 'Not downloaded yet.';
-  const rm = Core.importedRemoval(liveState());
+  const rm = Core.importedRemoval(liveState()), kuIds = Core.importedKindleBought(liveState());
   const cards = [
     '<section class="card"><h3>Appearance</h3>'
       + setRow('Theme', '', '<div class="seg" role="group" aria-label="Theme">' + seg + '</div>') + '</section>',
@@ -5418,6 +5425,8 @@ function settingsScreen() {
       + '<p class="set-intro">Moving over from Bookmory? Bring your books, reading days and notes. You see everything before anything is added.</p>'
       + setRow('Import', 'From a Bookmory export (.xlsx)', '<label class="btn small tonal" for="bm-file-in">Choose file</label>'
         + '<input type="file" id="bm-file-in" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>')
+      + (kuIds.length ? setRow('Kindle Unlimited', 'Set ' + nounCount(kuIds.length, 'imported Kindle book', 'imported Kindle books') + ' from Bought to Kindle Unlimited.',
+          '<button type="button" class="btn small tonal" data-act="bm-ku"' + busyAttr('bm-ku') + '>Set</button>') : '')
       + (rm.books.length || rm.sessions.length || rm.notes.length
         ? setRow('Remove imported books', 'Takes out only what the import added. Books you\'ve read or written notes in since stay.',
           '<button type="button" class="btn small ghost" data-act="bm-remove"' + busyAttr('bm-remove') + '>Remove…</button>') : '')
@@ -6016,6 +6025,16 @@ async function confirmImport() {
   toast('Import stopped partway. Run it again to finish — nothing gets added twice.');
   leaveImport('settings');
 }
+async function setImportedKu() {
+  const ids = Core.importedKindleBought(liveState());
+  if (!ids.length) return;
+  let failed = 0;
+  renderEvery = 500;
+  try { await runPool(ids, 8, function (id) { return Store.update('books', id, { source: 'ku' }).catch(function (err) { console.error(err); failed++; }); }); }
+  finally { renderEvery = 0; }
+  toast(failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Tap Set again.' : nounCount(ids.length, 'book', 'books') + ' set to Kindle Unlimited');
+  render();
+}
 async function removeImported() {
   const rm = Core.importedRemoval(liveState());
   if (!rm.books.length && !rm.sessions.length && !rm.notes.length) return;
@@ -6096,7 +6115,8 @@ Object.assign(ACTIONS, {
   'imp-cancel': function () { if (IMP && IMP.phase === 'preview') leaveImport('settings'); },
   'imp-exit': function () { leaveImport('settings'); },
   'imp-add': function () { confirmImport().catch(function (err) { console.error(err); }); },
-  'bm-remove': function () { return removeImported(); }
+  'bm-remove': function () { return removeImported(); },
+  'bm-ku': function () { return setImportedKu(); }
 });
 
 // All five data sets have loaded once (books, sessions, open timers, notes, settings): daily backup, What's New.

@@ -358,3 +358,25 @@ test('importedRemoval: removes imported sessions/notes and only the imported boo
   assert.deepEqual(plain(C.importedRemoval({})), { books: [], sessions: [], notes: [] });
   assert.deepEqual(plain(C.importedRemoval({ books: [{ id: 'A', importedFrom: 'bookmory' }] })), { books: ['A'], sessions: [], notes: [] });
 });
+
+// ---- Kindle → Kindle Unlimited (1.1 build 8) ----
+test('importedKindleBought: only imported Kindle books still marked Bought', () => {
+  const state = { books: [
+    { id: 'A', importedFrom: 'bookmory', formats: ['kindle'], source: 'owned' },
+    { id: 'B', importedFrom: 'bookmory', formats: ['paperback'], source: 'owned' },
+    { id: 'C', importedFrom: 'bookmory', formats: ['kindle'], source: 'ku' },
+    { id: 'D', importedFrom: 'bookmory', formats: ['kindle'], source: 'library' },
+    { id: 'E', formats: ['kindle'], source: 'owned' },
+    { id: 'F', importedFrom: 'bookmory', formats: ['kindle', 'paperback'] }
+  ] };
+  assert.deepEqual(plain(C.importedKindleBought(state)), ['A', 'F']);
+  assert.deepEqual(plain(C.importedKindleBought({})), []);
+});
+test('mapBookmory: Kindle e-books come in as Kindle Unlimited, others as Bought', () => {
+  const sheets = [{ name: 'Book list', rows: [groupRow(), HEAD,
+    bookRow({ title: 'Ebook One', authors: 'Ann Writer', type: 'E-book', status: 'Read' }),
+    bookRow({ title: 'Paper Two', authors: 'Ben Writer', type: 'Paperback', status: 'Read' })] }];
+  const m = C.mapBookmory(sheets), by = (t) => m.books.find((b) => b.title === t);
+  assert.equal(by('Ebook One').source, 'ku'); assert.equal(by('Paper Two').source, 'owned');
+  assert.deepEqual(plain(C.importedKindleBought({ books: m.books })), []);
+});
