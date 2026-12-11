@@ -464,8 +464,12 @@ body:has(.upd) .fab{bottom:calc(156px + env(safe-area-inset-bottom))}
 
 <script id="config">
 const BN_FB_CONFIG = null;
-const APP_VERSION = 4;
+const APP_VERSION = 5;
 const PATCH_NOTES = [
+  {v:5, ver:'0.3', date:'2026-12-10', title:'Share from Amazon', notes:[
+    'In the Amazon or Kindle app, tap Share → Book Nook on a book. Book Nook opens Add a book with it already searched; tap the right one and the details fill in.',
+    'This works once Book Nook is installed on your home screen.'
+  ]},
   {v:4, ver:'0.2', date:'2026-12-10', title:'Tidier shelves', notes:[
     'Move a book to Up next by holding it in Want to read and dragging it up. Drag it back down to take it off.',
     'Books you don\'t own yet show a small bag icon. Up next and Want to read now show just the books, with no labels.',
@@ -1573,6 +1577,50 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.isIsbn = function (text) {
     const d = digits(text);
     return /^\d{13}$/.test(d) || /^\d{9}[\dX]$/.test(d);
+  };
+  // What to search for when a link is shared in (Android Share → Book Nook), e.g. from Amazon or Kindle:
+  // an ISBN when the link or title holds one, else "title author", else the words in the link; '' if nothing.
+  const SHARE_DROP = /^(amazon(\.[a-z.]+)?|books|kindle store|kindle edition|ebook|e-book|paperback|hardcover|audible.*)$/i;
+  function shareWords(v) {
+    let t = str(v).replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!t) return '';
+    if (/:/.test(t) && /amazon\./i.test(t)) {
+      const parts = t.split(':').map(function (p) { return p.replace(/\s+(ebook|kindle edition)$/i, '').trim(); })
+        .filter(function (p) { return p && !SHARE_DROP.test(p) && !/^[\dX-]{10,17}$/i.test(p); });
+      if (!parts.length) return '';
+      const by = parts.slice(1).find(function (p) { return /^[^,]+,\s*[^,]+$/.test(p); });
+      t = parts[0] + (by ? ' ' + by.split(',')[1].trim() + ' ' + by.split(',')[0].trim() : '');
+    }
+    t = t.replace(/^(check (this|it) out!?|check out( this (deal|product|book))?( on amazon)?|i'?m reading|i am reading)\s*[:\-]?\s*/i, '')
+      .replace(/\s+(on|via) (kindle|amazon|goodreads)\b\.?/ig, '')
+      .replace(/\s*-\s*kindle edition by\s+/i, ' by ')
+      .replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '')
+      .replace(/\s+(ebook|kindle edition)\b/ig, '');
+    const i = t.toLowerCase().lastIndexOf(' by ');
+    if (i > 0) t = t.slice(0, i) + ' ' + t.slice(i + 4);
+    t = t.replace(/\s+/g, ' ').replace(/^[\s.,:;!-]+|[\s.,:;!-]+$/g, '');
+    return SHARE_DROP.test(t) ? '' : t;
+  }
+  // words = true skips the ISBN: the fallback when the ISBN search finds nothing.
+  Core.shareQuery = function (title, text, url, words) {
+    const all = [str(title), str(text), str(url)].join(' ');
+    const links = all.match(/https?:\/\/\S+/g) || [];
+    for (let k = 0; !words && k < links.length; k++) {
+      const m = links[k].match(/\/(?:dp|gp\/product)\/([0-9]{9}[0-9X]|97[89][0-9]{10})(?=[\/?#]|$)/i);
+      if (m) return m[1].toUpperCase();
+    }
+    const isbn13 = all.replace(/https?:\/\/\S+/g, ' ').match(/\b97[89]\d{10}\b/);
+    if (isbn13 && !words) return isbn13[0];
+    const named = shareWords(title) || shareWords(text);
+    if (named) return named;
+    for (let k = 0; k < links.length; k++) {
+      const m = links[k].match(/amazon\.[a-z.]+\/([^\/?#]+)\/dp\//i);
+      if (m) {
+        const slug = decodeURIComponent(m[1]).split('-').filter(function (w) { return w && !SHARE_DROP.test(w); }).join(' ');
+        if (slug) return slug;
+      }
+    }
+    return '';
   };
   function splitTags(list) {
     const out = [], seen = {};
@@ -3864,6 +3912,24 @@ function setDraft(path, v) {
     const el = document.getElementById('fin-banner'); if (el) el.innerHTML = finBanner();
   }
 }
+// A book shared in from another app (Android Share → Book Nook): opens Add with it searched once the library is open.
+// PENDING_SHARE = { q, words }: words is the search to try when an ISBN search finds nothing.
+let PENDING_SHARE = null;
+function openShared() {
+  if (PENDING_SHARE === null || !S.user) return;
+  const q = PENDING_SHARE.q, words = PENDING_SHARE.words;
+  PENDING_SHARE = null;
+  clearAddDrafts();
+  ADD.tab = 'search'; ADD.q = q;
+  go({ name: 'add' });
+  if (!q) { toast('Couldn\'t read the book from that link. Type its title instead.'); return; }
+  runSearch(q).then(function () {
+    if (!words || words === q || route.name !== 'add' || ADD.q !== q || ADD.state !== 'done' || ADD.results.length) return;
+    ADD.q = words;
+    const box = document.getElementById('add-q'); if (box) box.value = words;
+    runSearch(words);
+  });
+}
 function clearAddDrafts() {
   clearTimeout(searchTimer);
   if (searchCtl) { searchCtl.abort(); searchCtl = null; }
@@ -5489,6 +5555,7 @@ function onUser(u) {
     updateNav();
     startWatchers();
     render();
+    openShared();
     return;
   }
   if (TEST_MODE) return;
@@ -5523,6 +5590,14 @@ function onStoreDenied() {
 
 <script id="boot">
 (function () {
+  const sp = new URLSearchParams(location.search), SHARE_KEYS = ['share_title', 'share_text', 'share_url'];
+  if (SHARE_KEYS.some(function (k) { return sp.has(k); })) {
+    const st = sp.get('share_title'), sx = sp.get('share_text'), su = sp.get('share_url');
+    PENDING_SHARE = { q: Core.shareQuery(st, sx, su), words: Core.shareQuery(st, sx, su, true) };
+    SHARE_KEYS.forEach(function (k) { sp.delete(k); });
+    const rest = sp.toString();
+    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);   // a reload must not re-share
+  }
   history.replaceState({ route: { name: 'home' } }, '');
   buildNav();
   render();   // TEST_MODE: Home; otherwise the gate until the first auth answer
