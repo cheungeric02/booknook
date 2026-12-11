@@ -1673,13 +1673,38 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   };
 
   // A cover lookup result is used only when the titles agree (equal, or one is the other plus a ':' or '('
-  // subtitle) and so does the first author's last word.
+  // subtitle; a leading "the"/"a"/"an" may be missing on either side) and the imported first author's last
+  // word is the last word of any of the result's authors.
   function titleBase(t) { return normKey(str(t).split(/[:(]/)[0]); }
-  function surname(b) { const w = normKey(strArr(obj(b).authors)[0]).split(' '); return w[w.length - 1]; }
+  function lastWord(name) { const w = normKey(name).split(' '); return w[w.length - 1]; }
+  function surname(b) { return lastWord(strArr(obj(b).authors)[0]); }
+  function noArticle(k) { return k.replace(/^(?:the|a|an) /, ''); }
+  function titlesMatch(ta, ba, tf, bf) { return ta !== '' && tf !== '' && (ta === tf || ba === tf || ta === bf); }
   Core.lookupAgrees = function (imported, found) {
-    const a = obj(imported), f = obj(found), ta = normKey(a.title), tf = normKey(f.title), sa = surname(a);
-    return ta !== '' && tf !== '' && (ta === tf || titleBase(a.title) === tf || ta === titleBase(f.title)) &&
-      sa !== '' && sa === surname(f);
+    const a = obj(imported), f = obj(found), sa = surname(a);
+    const ta = normKey(a.title), tf = normKey(f.title), ba = titleBase(a.title), bf = titleBase(f.title);
+    const titled = titlesMatch(ta, ba, tf, bf) || titlesMatch(noArticle(ta), noArticle(ba), noArticle(tf), noArticle(bf));
+    return titled && sa !== '' && strArr(f.authors).some(function (n) { return lastWord(n) === sa; });
+  };
+  // The first candidate that agrees with the book and has a usable (https / inline) cover, else null.
+  Core.pickCovered = function (book, candidates) {
+    return arr(candidates).find(function (c) { return Core.lookupAgrees(book, c) && Core.safeCover(obj(c).cover) !== ''; }) || null;
+  };
+  // Ids of the books with no cover, in library (state) order.
+  Core.booksMissingCovers = function (state) {
+    return arr(obj(state).books).map(Core.normalizeBook)
+      .filter(function (b) { return b.id !== '' && b.cover === ''; }).map(function (b) { return b.id; });
+  };
+  // Covers to choose from: candidates with a usable cover, one per cover URL, the first `max`. No agreement check.
+  Core.coverChoices = function (candidates, max) {
+    const n = typeof max === 'number' && max >= 0 ? Math.floor(max) : Infinity, seen = {}, out = [];
+    arr(candidates).forEach(function (raw) {
+      const c = obj(raw), cover = Core.safeCover(c.cover);
+      if (out.length >= n || cover === '' || hasOwn(seen, cover)) return;
+      seen[cover] = true;
+      out.push({ cover: cover, title: str(c.title), authors: strArr(c.authors) });
+    });
+    return out;
   };
   // Fills only the imported book's empty fields from a lookup result; title, authors, tags, status and reads never change.
   Core.enrichFromLookup = function (imported, found) {
@@ -4280,7 +4305,7 @@ function fetchJson(url, signal, sendOrigin) {
   const onAbort = function () { ctl.abort(); };
   if (signal) signal.addEventListener('abort', onAbort);
   return fetch(url, { signal: ctl.signal, credentials: 'omit', referrerPolicy: sendOrigin ? 'strict-origin' : 'no-referrer' }).then(function (r) {
-    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (!r.ok) { const err = new Error('HTTP ' + r.status); err.status = r.status; throw err; }
     return r.json();
   }).finally(function () { clearTimeout(t); if (signal) signal.removeEventListener('abort', onAbort); });
 }
@@ -5943,22 +5968,114 @@ async function findCovers(imp, books) {
   if (imp.ctl === ctl) imp.ctl = null;
   return found;
 }
-// A clear match only (Core.lookupAgrees): Google Books (the key, then keyless), else Open Library.
-async function lookupImported(book, signal) {
+// The Google Books and Open Library queries for a book (only its title, first author's surname / name and
+// ISBN-13 are sent), or null when it has no title or author (nothing could agree).
+function lookupUrls(book, max) {
   const first = (book.authors[0] || '').trim(), last = first.split(/\s+/).pop() || '';
-  if (!last || !book.title) return null;   // no author: nothing can agree
+  if (!last || !book.title) return null;
   const q = book.isbn13 ? 'isbn:' + book.isbn13
     : 'intitle:"' + book.title.replace(/"/g, '') + '" inauthor:"' + last.replace(/"/g, '') + '"';
-  const gUrl = 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&maxResults=5&printType=books';
-  let items = null;
-  if (BN_BOOKS_KEY) { try { const j = await fetchJson(gUrl + '&key=' + BN_BOOKS_KEY, signal, true); items = j && Array.isArray(j.items) ? j.items : []; } catch (e) { /* key refused, offline or blocked */ } }
-  if (items === null && !signal.aborted) { try { const j = await fetchJson(gUrl, signal); items = j && Array.isArray(j.items) ? j.items : []; } catch (e) { /* offline or blocked */ } }
+  return {
+    google: 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&maxResults=' + max + '&printType=books',
+    ol: 'https://openlibrary.org/search.json?title=' + encodeURIComponent(book.title) + '&author=' + encodeURIComponent(first)
+      + '&limit=' + max + '&fields=' + OL_FIELDS
+  };
+}
+// Resolves after ms, or as soon as the signal aborts (callers check signal.aborted).
+function abortableWait(ms, signal) {
+  return new Promise(function (resolve) {
+    if (signal.aborted) { resolve(); return; }
+    const done = function () { clearTimeout(t); signal.removeEventListener('abort', done); resolve(); };
+    const t = setTimeout(done, ms);
+    signal.addEventListener('abort', done);
+  });
+}
+// Google Books items: the key, then keyless. null when neither answered. backoff: on an HTTP 429 wait
+// 2 s, 4 s, then 8 s and ask again; still 429 after that → null (the caller goes on to Open Library).
+async function googleItems(url, signal, backoff) {
+  const waits = backoff ? [2000, 4000, 8000] : [];
+  for (let i = 0; ; i++) {
+    let items = null, limited = false;
+    if (BN_BOOKS_KEY) {
+      try { const j = await fetchJson(url + '&key=' + BN_BOOKS_KEY, signal, true); items = j && Array.isArray(j.items) ? j.items : []; }
+      catch (e) { if (e && e.status === 429) limited = true; /* else key refused, offline or blocked */ }
+    }
+    if (items === null && !signal.aborted) {
+      try { const j = await fetchJson(url, signal); items = j && Array.isArray(j.items) ? j.items : []; }
+      catch (e) { if (e && e.status === 429) limited = true; /* else offline or blocked */ }
+    }
+    if (items !== null || signal.aborted || !limited || i >= waits.length) return items;
+    await abortableWait(waits[i], signal);
+    if (signal.aborted) return null;
+  }
+}
+// A clear match only (Core.lookupAgrees), one with a cover preferred: Google Books (the key, then keyless),
+// else Open Library.
+async function lookupImported(book, signal) {
+  const urls = lookupUrls(book, 5);
+  if (!urls) return null;   // no author: nothing can agree
+  const items = await googleItems(urls.google, signal, false);
   const agrees = function (f) { return Core.lookupAgrees(book, f); };
-  const g = (items || []).map(Core.mapGoogleBook).find(agrees);
+  const gs = (items || []).map(Core.mapGoogleBook);
+  const g = Core.pickCovered(book, gs) || gs.find(agrees);
   if (g || signal.aborted) return g || null;
-  const j = await fetchJson('https://openlibrary.org/search.json?title=' + encodeURIComponent(book.title) + '&author=' + encodeURIComponent(first)
-    + '&limit=5&fields=' + OL_FIELDS, signal);
-  return (j && Array.isArray(j.docs) ? j.docs : []).map(function (d) { return Core.mapOpenLibrary(d, [book.isbn13, book.isbn10]); }).find(agrees) || null;
+  const j = await fetchJson(urls.ol, signal);
+  const os = (j && Array.isArray(j.docs) ? j.docs : []).map(function (d) { return Core.mapOpenLibrary(d, [book.isbn13, book.isbn10]); });
+  return Core.pickCovered(book, os) || os.find(agrees) || null;
+}
+// Open Library's large cover for an ISBN, or '' when it has none (?default=false makes a missing one fail to
+// load), it is a 1-pixel image, it takes over 8 s, or the signal aborts. Browser only (needs Image).
+function olIsbnCover(isbn, signal) {
+  const url = 'https://covers.openlibrary.org/b/isbn/' + encodeURIComponent(isbn) + '-L.jpg?default=false';
+  return new Promise(function (resolve) {
+    if (signal.aborted) { resolve(''); return; }
+    const img = new Image();
+    let settled = false, t = null;
+    const finish = function (ok) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(t); signal.removeEventListener('abort', stop);
+      img.onload = img.onerror = null;
+      if (!ok) img.removeAttribute('src');   // stops a load still in flight
+      resolve(ok ? Core.safeCover(url) : '');
+    };
+    const stop = function () { finish(false); };
+    img.onload = function () { finish(img.naturalWidth > 1); };
+    img.onerror = stop;
+    t = setTimeout(stop, 8000);
+    signal.addEventListener('abort', stop);
+    img.referrerPolicy = 'no-referrer';
+    img.src = url;
+  });
+}
+// A cover URL for a book, or '' (also '' when the signal aborts: callers check signal.aborted before
+// treating '' as "no cover"). Google Books (10 results, 429 backoff), then Open Library search, both through
+// Core.pickCovered; then Open Library's cover for the book's ISBN. Throws when it asked Google and Open
+// Library and neither answered (offline or blocked) and the ISBN cover did not load either.
+async function findCover(book, signal) {
+  const sig = signal || new AbortController().signal, b = Core.normalizeBook(book), urls = lookupUrls(b, 10);
+  let asked = 0, failed = 0, lastErr = null;
+  if (urls) {
+    asked++;
+    const items = await googleItems(urls.google, sig, true);
+    if (sig.aborted) return '';
+    if (items === null) failed++;
+    const g = Core.pickCovered(b, items ? items.map(Core.mapGoogleBook) : []);
+    if (g) return Core.safeCover(g.cover);
+    asked++;
+    try {
+      const j = await fetchJson(urls.ol, sig);
+      const o = Core.pickCovered(b, (j && Array.isArray(j.docs) ? j.docs : []).map(function (d) { return Core.mapOpenLibrary(d, [b.isbn13, b.isbn10]); }));
+      if (o) return Core.safeCover(o.cover);
+    } catch (e) { failed++; lastErr = e; }
+    if (sig.aborted) return '';
+  }
+  const isbn = [b.isbn13, b.isbn10].map(function (x) { return x.replace(/[\s-]/g, '').toUpperCase(); })
+    .find(function (x) { return Core.isIsbn(x); });
+  const cover = isbn ? await olIsbnCover(isbn, sig) : '';
+  if (cover || sig.aborted) return cover;
+  if (asked > 0 && failed === asked) throw lastErr || new Error('Cover lookup failed');
+  return '';
 }
 function coversLine(imp) { return 'Finding covers… ' + imp.coverDone + ' / ' + imp.coverTotal; }
 function coversPct(imp) { return imp.coverTotal ? Math.round(imp.coverDone / imp.coverTotal * 100) : 0; }
