@@ -1599,8 +1599,8 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
 
   // What an import would write. An incoming book that matches one of hers (same id, ISBN-13, ISBN-10, then
   // title + first author) is skipped: her book only gains the imported reads it lacks (bookPatches), and the
-  // incoming sessions/notes are re-pointed to it. Sessions/notes already there (same id, or same book and
-  // start / createdAt) are skipped.
+  // incoming sessions/notes are re-pointed to it. A session already there (same id, or same book and start)
+  // or a note already there (same id, or same book, createdAt and text) is skipped.
   Core.planImport = function (existingState, incoming) {
     const ex = obj(existingState), inc = obj(incoming);
     const plan = { create: { books: [], sessions: [], notes: [] }, skip: { books: [], sessions: [], notes: [] },
@@ -1626,20 +1626,19 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       });
     });
     plan.bookPatches = patchOrder.map(function (id) { return { id: id, reads: patches[id] }; });
-    function sift(kind, norm, when) {
+    // Incoming docs are checked against the existing ones only, never against each other: Bookmory keeps
+    // note times to the minute, so two notes of one book can share a createdAt.
+    function sift(kind, norm, keyOf) {
       const ids = {}, keys = {};
-      arr(ex[kind]).map(norm).forEach(function (d) { ids[d.id] = true; if (d[when] > 0) keys[d.bookId + '|' + d[when]] = true; });
+      arr(ex[kind]).map(norm).forEach(function (d) { if (d.id) ids[d.id] = true; const k = keyOf(d); if (k) keys[k] = true; });
       arr(inc[kind]).map(norm).forEach(function (raw) {
         const d = Object.assign({}, raw, { bookId: hasOwn(target, raw.bookId) ? target[raw.bookId] : raw.bookId });
-        const k = d[when] > 0 ? d.bookId + '|' + d[when] : '';
-        if ((d.id && hasOwn(ids, d.id)) || (k && hasOwn(keys, k))) { plan.skip[kind].push(d); return; }
-        if (d.id) ids[d.id] = true;
-        if (k) keys[k] = true;
-        plan.create[kind].push(d);
+        const k = keyOf(d);
+        (hasOwn(ids, d.id) || (k && hasOwn(keys, k)) ? plan.skip : plan.create)[kind].push(d);
       });
     }
-    sift('sessions', Core.normalizeSession, 'start');
-    sift('notes', Core.normalizeNote, 'createdAt');
+    sift('sessions', Core.normalizeSession, function (s) { return s.start > 0 ? s.bookId + '|' + s.start : ''; });
+    sift('notes', Core.normalizeNote, function (n) { return n.bookId + '|' + n.createdAt + '|' + n.text.trim(); });
     return plan;
   };
 

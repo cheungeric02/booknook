@@ -232,7 +232,7 @@ test('planImport: matches her books by ISBN-13, ISBN-10 and title+author; re-poi
       { id: 'mine3', title: 'Quiet', isbn10: '0306406152', reads: [{ readId: 'x' }] }
     ],
     sessions: [{ id: 'own-s', bookId: 'mine2', start: paperSession.start, source: 'timer' }],
-    notes: [{ id: 'own-n', bookId: 'mine2', createdAt: paperNote.createdAt, text: 'mine' }]
+    notes: [{ id: 'own-n', bookId: 'mine2', createdAt: paperNote.createdAt, text: ' ' + paperNote.text + ' ' }]
   };
   const p = C.planImport(state, M);
   assert.deepEqual(p.skip.books.map((b) => b.id).sort(), [lantern.id, paper.id, quiet.id].sort());
@@ -261,6 +261,29 @@ test('planImport: a session or note whose id already exists is skipped', () => {
   assert.equal(p.create.notes.length, M.notes.length - 1);
   assert.deepEqual(p.skip.sessions.map((x) => x.id), [s.id]);
   assert.deepEqual(p.skip.notes.map((x) => x.id), [n.id]);
+});
+
+const sameMinute = C.mapBookmory([
+  { name: 'Book list', rows: [groupRow(), HEAD, bookRow({ title: 'Minute Book', authors: 'Lu Min', status: 'Reading' })] },
+  notesSheet('Notes (Minute Book)', [
+    ['6/1/2026 9:00 PM', 'p. 1', 'Thought', 'first'],
+    ['6/1/2026 9:00 PM', 'p. 2', 'Book Content', 'second'],
+    ['6/1/2026 9:00 PM', 'p. 2', 'Book Content', 'second']
+  ])
+]);
+test('planImport: notes in one import never knock each other out, even in the same minute', () => {
+  assert.equal(sameMinute.notes.length, 3);
+  const p = C.planImport(EMPTY, sameMinute);
+  assert.deepEqual(p.create.notes.map((n) => n.text), ['first', 'second', 'second']);
+  assert.equal(p.skip.notes.length, 0);
+  const again = C.planImport(p.create, sameMinute);           // a re-run still creates nothing
+  assert.equal(again.create.notes.length, 0); assert.equal(again.skip.notes.length, 3);
+});
+test('planImport: an existing note skips only the same book, minute and text', () => {
+  const book = sameMinute.books[0], t = at(2026, 6, 1, 21);
+  const p = C.planImport({ books: [book], notes: [{ id: 'own', bookId: book.id, createdAt: t, text: 'first' }] }, sameMinute);
+  assert.deepEqual(p.skip.notes.map((n) => n.text), ['first']);
+  assert.deepEqual(p.create.notes.map((n) => n.text), ['second', 'second']);
 });
 
 // ---- lookupAgrees / enrichFromLookup ----
