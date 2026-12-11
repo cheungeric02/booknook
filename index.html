@@ -463,9 +463,24 @@ body:has(.upd) .fab{bottom:calc(156px + env(safe-area-inset-bottom))}
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script id="config">
-const BN_FB_CONFIG = null;
-const APP_VERSION = 5;
+const BN_FB_CONFIG = {
+  apiKey: 'AIzaSyDbyQiXH3QPqyrF0oajkw4KxWfVXWE9_2M',
+  authDomain: 'book-nook-97638.firebaseapp.com',
+  projectId: 'book-nook-97638',
+  storageBucket: 'book-nook-97638.firebasestorage.app',
+  messagingSenderId: '713671487150',
+  appId: '1:713671487150:web:3c67a6f2fc146e90c7473f'
+};
+// Google Books key: restricted in Google Cloud to this site and the Books API only.
+const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
+const APP_VERSION = 6;
 const PATCH_NOTES = [
+  {v:6, ver:'1.0', date:'2026-12-10', title:'Welcome to Book Nook', notes:[
+    'Sign in with Google to open your library. Your books, reading sessions and notes are saved to your account.',
+    'Your library is the same on your phone and your computer: add a book on one and it appears on the other.',
+    'No signal? Keep reading and taking notes. Book Nook saves them when you are back online.',
+    'Book search is faster and more reliable.'
+  ]},
   {v:5, ver:'0.3', date:'2026-12-10', title:'Share from Amazon', notes:[
     'In the Amazon or Kindle app, tap Share → Book Nook on a book. Book Nook opens Add a book with it already searched; tap the right one and the details fill in.',
     'This works once Book Nook is installed on your home screen.'
@@ -3941,11 +3956,12 @@ function clearAddDrafts() {
 // -- search (Google Books, Open Library fallback). Only the typed text is sent. --
 const OL_FIELDS = 'title,subtitle,author_name,number_of_pages_median,isbn,subject,cover_i,first_publish_year,publisher,language';
 let searchTimer = null, searchCtl = null;
-function fetchJson(url, signal) {
+// sendOrigin: the keyed Google Books call must send the site's origin, which the key is restricted to.
+function fetchJson(url, signal, sendOrigin) {
   const ctl = new AbortController(), t = setTimeout(function () { ctl.abort(); }, 8000);
   const onAbort = function () { ctl.abort(); };
   if (signal) signal.addEventListener('abort', onAbort);
-  return fetch(url, { signal: ctl.signal, credentials: 'omit', referrerPolicy: 'no-referrer' }).then(function (r) {
+  return fetch(url, { signal: ctl.signal, credentials: 'omit', referrerPolicy: sendOrigin ? 'strict-origin' : 'no-referrer' }).then(function (r) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }).finally(function () { clearTimeout(t); if (signal) signal.removeEventListener('abort', onAbort); });
@@ -3973,7 +3989,9 @@ async function runSearch(text) {
   const gUrl = 'https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(isbn ? 'isbn:' + clean : q) + '&maxResults=20&printType=books';
   const oUrl = 'https://openlibrary.org/search.json?q=' + encodeURIComponent(isbn ? clean : q) + '&limit=20&fields=' + OL_FIELDS;
   let gItems = null, oDocs = null;
-  try { const j = await fetchJson(gUrl, ctl.signal); gItems = j && Array.isArray(j.items) ? j.items : []; } catch (e) { /* offline or blocked */ }
+  // With the key first (its own quota); if the key is refused, the shared keyless quota.
+  if (BN_BOOKS_KEY) { try { const j = await fetchJson(gUrl + '&key=' + BN_BOOKS_KEY, ctl.signal, true); gItems = j && Array.isArray(j.items) ? j.items : []; } catch (e) { /* key refused, offline or blocked */ } }
+  if (gItems === null && !ctl.signal.aborted) { try { const j = await fetchJson(gUrl, ctl.signal); gItems = j && Array.isArray(j.items) ? j.items : []; } catch (e) { /* offline or blocked */ } }
   if (seq !== ADD.seq) return;   // a newer search owns the results
   let results = (gItems || []).map(Core.mapGoogleBook).filter(function (b) { return b.title; });
   if (!results.length || results.some(function (b) { return !b.pageCount || !b.cover; })) {

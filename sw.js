@@ -1,4 +1,4 @@
-const CACHE = 'booknook-v5';
+const CACHE = 'booknook-v6';
 const IMG_CACHE = 'booknook-img';   // book covers (any image), kept across versions
 const EXT_CACHE = 'booknook-ext';   // Firebase SDK modules + Google Fonts, kept across versions
 const IMG_MAX = 300;
