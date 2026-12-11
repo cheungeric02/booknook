@@ -161,6 +161,13 @@ select.input{appearance:none;-webkit-appearance:none;min-height:44px;padding:8px
 .form{display:flex;flex-direction:column;gap:14px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .cover-pick{display:flex;gap:16px;align-items:flex-end}
+.cover-pick-acts{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.cover-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (min-width:600px){ .cover-grid{grid-template-columns:repeat(5,minmax(0,1fr))} }
+.cover-opt{display:block;padding:0;border:0;aspect-ratio:2/3;border-radius:4px 8px 8px 4px;overflow:hidden;background:var(--surface2);box-shadow:0 6px 14px rgba(0,0,0,.35);cursor:pointer}
+.cover-opt[hidden]{display:none}
+.cover-opt img{display:block;width:100%;height:100%;object-fit:cover}
+.cover-opt[aria-pressed=true]{outline:3px solid var(--green);outline-offset:2px}
 
 .pick-head{display:flex;gap:14px;align-items:center}
 .toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px}
@@ -4041,7 +4048,7 @@ function openDnf(b) {
 }
 
 // -- edit book: a screen whose draft (EDIT) survives any redraw --
-let EDIT = null;   // {id, f:{text fields}, formats, unit, source, owned}
+let EDIT = null;   // {id, f:{text fields}, formats, unit, source, owned, cover}
 function initEdit(b) {
   return {
     id: b.id,
@@ -4049,7 +4056,7 @@ function initEdit(b) {
       publisher: b.publisher, publishedDate: b.publishedDate, pageCount: b.pageCount ? String(b.pageCount) : '',
       kindleLocations: b.kindleLocations ? String(b.kindleLocations) : '', tags: b.tags.join(', '), language: b.language,
       description: b.description, series: b.series, seriesNumber: b.seriesNumber === null ? '' : String(b.seriesNumber) },
-    formats: b.formats.slice(), unit: b.unit, source: b.source, owned: b.owned
+    formats: b.formats.slice(), unit: b.unit, source: b.source, owned: b.owned, cover: b.cover
   };
 }
 function allTags() {
@@ -4074,6 +4081,9 @@ SCREENS.edit = function () {
   const mine = splitList(m.tags).map(lower);
   const pickTags = allTags();
   return backHeader(TITLES.edit) + '<div class="form" data-form>'
+    + '<div class="cover-pick">' + coverEl({ title: m.title || 'Untitled', authors: splitList(m.authors), cover: EDIT.cover }, 'm')
+    + '<div class="cover-pick-acts"><button type="button" class="btn small tonal" data-act="cover-choose" data-focus-key="cover-choose">Choose a cover</button>'
+    + (EDIT.cover ? '<button type="button" class="btn small ghost" data-act="cover-clear">Remove cover</button>' : '') + '</div></div>'
     + f('title', 'Title', ' autocomplete="off" required')
     + f('subtitle', 'Subtitle', ' autocomplete="off"')
     + f('authors', 'Authors (separate with commas)', ' autocomplete="off"')
@@ -4111,9 +4121,63 @@ function editPatch(b) {
     formats: FORMAT_ORDER.filter(function (x) { return EDIT.formats.indexOf(x) >= 0; }),
     unit: EDIT.unit, source: EDIT.source, owned: EDIT.owned
   };
+  if (EDIT.cover !== b.cover) patch.cover = Core.safeCover(EDIT.cover);
   patch.currentPos = Core.convertPos(b, Object.assign({}, b, patch));
   return patch;
 }
+// -- Edit book → Choose a cover: a sheet of covers found for the draft's title and first author --
+// COVER_PICK belongs to the open chooser; results from a closed sheet or an older search are ignored.
+let COVER_PICK = null;   // {ctl, choices}
+const COVER_MSG = {
+  none: 'No covers found for this title. Check the title and author, then try again.',
+  failed: 'Couldn\'t look up covers. Check your connection and try again.',
+  ready: 'Tap a cover to use it.'
+};
+function abortCoverSearch() { if (COVER_PICK) COVER_PICK.ctl.abort(); COVER_PICK = null; }
+async function openCoverChooser() {
+  if (!EDIT) return;
+  abortCoverSearch();
+  const ctl = new AbortController(), pick = COVER_PICK = { ctl: ctl, choices: [] };
+  const box = sheet('<h3>Choose a cover</h3><p class="sub" aria-live="polite">Looking for covers…</p><div class="cover-grid"></div>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button></div>');
+  // Still the chooser on screen: no newer search, not cancelled, its sheet not closed or replaced.
+  const live = function () { return COVER_PICK === pick && !ctl.signal.aborted && box.isConnected && sheetOpen(); };
+  const say = function (t) { const p = box.querySelector('.sub'); if (p) p.textContent = t; };
+  const m = EDIT.f, i13 = m.isbn13.replace(/[\s-]/g, ''), i10 = m.isbn10.replace(/[\s-]/g, '').toUpperCase();
+  const book = { title: m.title.trim(), authors: splitList(m.authors),
+    isbn13: /^\d{13}$/.test(i13) ? i13 : '', isbn10: /^\d{9}[\dX]$/.test(i10) ? i10 : '' };
+  const urls = lookupUrls(book, 20);
+  if (!urls) { say(COVER_MSG.none); return; }   // no title or no author: nothing to search for
+  const isbn = book.isbn13 || book.isbn10;
+  let olFailed = false;
+  const res = await Promise.all([
+    googleItems(urls.googleTitle, ctl.signal, false),
+    fetchJson(urls.ol, ctl.signal).then(function (j) { return j && Array.isArray(j.docs) ? j.docs : []; },
+      function () { olFailed = true; return []; })
+  ]);
+  if (!live()) return;
+  if (res[0] === null && olFailed) { say(COVER_MSG.failed); return; }
+  // Open Library's cover for the ISBN goes first, unchecked: if it does not load, its button hides.
+  const all = (isbn ? [{ cover: 'https://covers.openlibrary.org/b/isbn/' + encodeURIComponent(isbn) + '-L.jpg?default=false' }] : [])
+    .concat((res[0] || []).map(Core.mapGoogleBook))
+    .concat(res[1].map(function (d) { return Core.mapOpenLibrary(d, [book.isbn13, book.isbn10]); }));
+  pick.choices = Core.coverChoices(all, 18);   // every URL goes through Core.safeCover here
+  if (!pick.choices.length) { say(COVER_MSG.none); return; }
+  const cur = Core.safeCover(EDIT.cover), n = pick.choices.length;
+  box.querySelector('.cover-grid').innerHTML = pick.choices.map(function (c, i) {
+    return '<button type="button" class="cover-opt" data-act="cover-pick" data-i="' + i + '" aria-label="Cover ' + (i + 1) + ' of ' + n + '"'
+      + ' aria-pressed="' + (c.cover === cur) + '"><img src="' + esc(c.cover) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>';
+  }).join('');
+  say(COVER_MSG.ready);
+}
+// A chooser cover that fails to load hides its whole button; when none are left, say so.
+document.addEventListener('error', function (e) {
+  const img = e.target, btn = img && img.tagName === 'IMG' && img.closest('.cover-opt');
+  if (!btn) return;
+  btn.hidden = true;
+  const grid = btn.closest('.cover-grid'), box = btn.closest('.sheet');
+  if (grid && box && !grid.querySelector('.cover-opt:not([hidden])')) { const p = box.querySelector('.sub'); if (p) p.textContent = COVER_MSG.none; }
+}, true);
 function bookFromEl(el) { return S.booksById[el.getAttribute('data-id')] || null; }
 
 Object.assign(ACTIONS, {
@@ -4159,7 +4223,7 @@ Object.assign(ACTIONS, {
     toast('Book deleted');
     afterHistory(function () { if (route.name === 'book' && route.id === id) history.back(); });
   },
-  'sheet-cancel': function () { POS = null; FIN = null; DNF = null; TD = null; NOTE = null; closeSheet(); },
+  'sheet-cancel': function () { POS = null; FIN = null; DNF = null; TD = null; NOTE = null; abortCoverSearch(); closeSheet(); },
   'pos-save': async function () {
     if (!POS) return;
     const b = S.booksById[POS.bookId]; if (!b) return;
@@ -4212,6 +4276,19 @@ Object.assign(ACTIONS, {
     if (i >= 0) list.splice(i, 1); else list.push(t);
     EDIT.f.tags = list.join(', ');
     haptic(); renderKeep();
+  },
+  'cover-choose': function () { if (!EDIT) return; haptic(); return openCoverChooser(); },
+  'cover-pick': function (el) {
+    const c = COVER_PICK && COVER_PICK.choices[Number(el.getAttribute('data-i'))];
+    if (!EDIT || !c) return;
+    EDIT.cover = c.cover;
+    haptic(); abortCoverSearch(); closeSheet(); render();
+  },
+  'cover-clear': function () {
+    if (!EDIT) return;
+    EDIT.cover = '';
+    haptic(); render();
+    const n = document.querySelector('#app [data-focus-key="cover-choose"]'); if (n) n.focus({ preventScroll: true });
   },
   'edit-cancel': function () { EDIT = null; history.back(); },
   'edit-save': async function () {
