@@ -503,9 +503,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 const PATCH_NOTES = [
-  {v:9, ver:'1.2', date:'2026-12-10', title:'Fill in missing covers', notes:['Settings → Bookmory → Missing covers looks for a cover for every book that doesn\'t have one.','Edit a book → Choose a cover to pick a different one.']},
+  {v:10, ver:'1.2', date:'2026-12-11', title:'Fill in missing covers', notes:['Settings → Bookmory → Missing covers looks for a cover for every book that doesn\'t have one.','Edit a book → Choose a cover to pick a different one.','Imported Kindle books set to Kindle Unlimited by mistake? Settings → Bookmory → Set back to Bought switches them back. Both buttons now ask first.']},
   {v:8, ver:'1.1', date:'2026-12-10', title:'Bring your Bookmory library', notes:['Settings → Bookmory → Import reads your Bookmory export: books, reading days, ratings, reviews, tags and notes.','You see everything first, and can type the page you\'re on in each book you\'re reading.','Covers are filled in where Book Nook finds a clear match.','A backup is saved before anything is added, and Remove imported books takes it all back out.','Imported Kindle books came in as Bought. Settings → Bookmory → Kindle Unlimited switches them all in one tap.']},
   {v:6, ver:'1.0', date:'2026-12-10', title:'Welcome to Book Nook', notes:[
     'Sign in with Google to open your library. Your books, reading sessions and notes are saved to your account.',
@@ -1755,6 +1755,12 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.importedKindleBought = function (state) {
     return arr(obj(state).books).map(Core.normalizeBook).filter(function (b) {
       return b.id && b.importedFrom === 'bookmory' && b.source === 'owned' && b.formats.indexOf('kindle') >= 0;
+    }).map(byDocId);
+  };
+  // The undo of that: imported Kindle books marked Kindle Unlimited, to set back to Bought.
+  Core.importedKindleKu = function (state) {
+    return arr(obj(state).books).map(Core.normalizeBook).filter(function (b) {
+      return b.id && b.importedFrom === 'bookmory' && b.source === 'ku' && b.formats.indexOf('kindle') >= 0;
     }).map(byDocId);
   };
 
@@ -5536,7 +5542,7 @@ function settingsScreen() {
   }).join('');
   const ss = st.startingStreak, yGoal = st.yearlyGoals[String(year)] || 0;
   const last = st.lastBackupDownload > 0 ? 'Last downloaded ' + dayLabel(localKey(st.lastBackupDownload), true) + '.' : 'Not downloaded yet.';
-  const rm = Core.importedRemoval(liveState()), kuIds = Core.importedKindleBought(liveState());
+  const rm = Core.importedRemoval(liveState()), kuIds = Core.importedKindleBought(liveState()), kuBackIds = Core.importedKindleKu(liveState());
   const cards = [
     '<section class="card"><h3>Appearance</h3>'
       + setRow('Theme', '', '<div class="seg" role="group" aria-label="Theme">' + seg + '</div>') + '</section>',
@@ -5566,6 +5572,8 @@ function settingsScreen() {
       + missingCoversRow()
       + (kuIds.length ? setRow('Kindle Unlimited', 'Set ' + nounCount(kuIds.length, 'imported Kindle book', 'imported Kindle books') + ' from Bought to Kindle Unlimited.',
           '<button type="button" class="btn small tonal" data-act="bm-ku"' + busyAttr('bm-ku') + '>Set</button>') : '')
+      + (kuBackIds.length ? setRow('Set back to Bought', 'Set ' + nounCount(kuBackIds.length, 'imported Kindle book', 'imported Kindle books') + ' from Kindle Unlimited back to Bought.',
+          '<button type="button" class="btn small tonal" data-act="bm-owned"' + busyAttr('bm-owned') + '>Set back</button>') : '')
       + (rm.books.length || rm.sessions.length || rm.notes.length
         ? setRow('Remove imported books', 'Takes out only what the import added. Books you\'ve read or written notes in since stay.',
           '<button type="button" class="btn small ghost" data-act="bm-remove"' + busyAttr('bm-remove') + '>Remove…</button>') : '')
@@ -6283,14 +6291,20 @@ async function confirmImport() {
   toast('Import stopped partway. Run it again to finish — nothing gets added twice.');
   leaveImport('settings');
 }
-async function setImportedKu() {
-  const ids = Core.importedKindleBought(liveState());
+// Bulk-set the source of imported Kindle books, after an "Are you sure?" (one stray tap changed a whole library).
+async function setImportedSource(toKu) {
+  const ids = toKu ? Core.importedKindleBought(liveState()) : Core.importedKindleKu(liveState());
   if (!ids.length) return;
+  const n = nounCount(ids.length, 'imported Kindle book', 'imported Kindle books');
+  const ok = await confirmSheet(toKu ? 'Set ' + n + ' from Bought to Kindle Unlimited?' : 'Set ' + n + ' from Kindle Unlimited back to Bought?', toKu ? 'Set' : 'Set back');
+  if (!ok) return;
+  const live = toKu ? Core.importedKindleBought(liveState()) : Core.importedKindleKu(liveState());   // re-read: the library may have changed while the sheet was open
   let failed = 0;
   renderEvery = 500;
-  try { await runPool(ids, 8, function (id) { return Store.update('books', id, { source: 'ku' }).catch(function (err) { console.error(err); failed++; }); }); }
+  try { await runPool(live, 8, function (id) { return Store.update('books', id, { source: toKu ? 'ku' : 'owned' }).catch(function (err) { console.error(err); failed++; }); }); }
   finally { renderEvery = 0; }
-  toast(failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Tap Set again.' : nounCount(ids.length, 'book', 'books') + ' set to Kindle Unlimited');
+  toast(failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Tap ' + (toKu ? 'Set' : 'Set back') + ' again.'
+    : nounCount(live.length, 'book', 'books') + ' set to ' + (toKu ? 'Kindle Unlimited' : 'Bought'));
   render();
 }
 // ---- Settings → Find missing covers (1.2): one book at a time over the ids missing a cover at the start ----
@@ -6443,7 +6457,8 @@ Object.assign(ACTIONS, {
   'imp-exit': function () { leaveImport('settings'); },
   'imp-add': function () { confirmImport().catch(function (err) { console.error(err); }); },
   'bm-remove': function () { return removeImported(); },
-  'bm-ku': function () { return setImportedKu(); },
+  'bm-ku': function () { return setImportedSource(true); },
+  'bm-owned': function () { return setImportedSource(false); },
   'covers-find': function () { findMissingCovers().catch(function (err) { console.error(err); }); },   // not returned: COVERS guards repeats and the row swaps to Stop
   'covers-stop': function () { if (COVERS) COVERS.ctl.abort(); }
 });

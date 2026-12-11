@@ -372,6 +372,21 @@ test('importedKindleBought: only imported Kindle books still marked Bought', () 
   assert.deepEqual(plain(C.importedKindleBought(state)), ['A', 'F']);
   assert.deepEqual(plain(C.importedKindleBought({})), []);
 });
+test('importedKindleKu: only imported Kindle books marked Kindle Unlimited (the undo)', () => {
+  const state = { books: [
+    { id: 'A', importedFrom: 'bookmory', formats: ['kindle'], source: 'ku' },
+    { id: 'B', importedFrom: 'bookmory', formats: ['paperback'], source: 'ku' },
+    { id: 'C', importedFrom: 'bookmory', formats: ['kindle'], source: 'owned' },
+    { id: 'D', formats: ['kindle'], source: 'ku' },
+    { id: 'E', importedFrom: 'bookmory', formats: ['audiobook', 'kindle'], source: 'ku' }
+  ] };
+  assert.deepEqual(plain(C.importedKindleKu(state)), ['A', 'E']);
+  assert.deepEqual(plain(C.importedKindleKu({})), []);
+  // Set then Set back is a round trip
+  const after = { books: state.books.map((b) => C.importedKindleKu(state).includes(b.id) ? Object.assign({}, b, { source: 'owned' }) : b) };
+  assert.deepEqual(plain(C.importedKindleBought(after)), ['A', 'C', 'E']);   // C was already Bought
+  assert.deepEqual(plain(C.importedKindleKu(after)), []);
+});
 test('mapBookmory: Kindle e-books come in as Kindle Unlimited, others as Bought', () => {
   const sheets = [{ name: 'Book list', rows: [groupRow(), HEAD,
     bookRow({ title: 'Ebook One', authors: 'Ann Writer', type: 'E-book', status: 'Read' }),
