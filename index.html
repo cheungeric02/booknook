@@ -4314,7 +4314,7 @@ Object.assign(ACTIONS, {
   'cover-pick': function (el) {
     const c = COVER_PICK && COVER_PICK.choices[Number(el.getAttribute('data-i'))];
     if (!EDIT || !c) return;
-    setEditCover(c.cover);
+    setEditCover(c.cover.replace('?default=false', ''));   // saved without the probe flag, so it caches offline
     haptic(); abortCoverSearch(); closeSheet(); render();
     const n = document.querySelector('#app [data-focus-key="cover-choose"]'); if (n) n.focus({ preventScroll: true });
   },
@@ -6161,7 +6161,7 @@ function olIsbnCover(isbn, signal) {
       clearTimeout(t); signal.removeEventListener('abort', stop);
       img.onload = img.onerror = null;
       if (!ok) img.removeAttribute('src');   // stops a load still in flight
-      resolve(ok ? Core.safeCover(url) : '');
+      resolve(ok ? Core.safeCover(url.replace('?default=false', '')) : '');   // saved without the probe flag, so it caches offline
     };
     const stop = function () { finish(false); };
     img.onload = function () { finish(img.naturalWidth > 1); };
