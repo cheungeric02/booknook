@@ -5450,6 +5450,7 @@ function settingsScreen() {
       + '<p class="set-intro">Moving over from Bookmory? Bring your books, reading days and notes. You see everything before anything is added.</p>'
       + setRow('Import', 'From a Bookmory export (.xlsx)', '<label class="btn small tonal" for="bm-file-in">Choose file</label>'
         + '<input type="file" id="bm-file-in" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>')
+      + missingCoversRow()
       + (kuIds.length ? setRow('Kindle Unlimited', 'Set ' + nounCount(kuIds.length, 'imported Kindle book', 'imported Kindle books') + ' from Bought to Kindle Unlimited.',
           '<button type="button" class="btn small tonal" data-act="bm-ku"' + busyAttr('bm-ku') + '>Set</button>') : '')
       + (rm.books.length || rm.sessions.length || rm.notes.length
@@ -6161,6 +6162,65 @@ async function setImportedKu() {
   toast(failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Tap Set again.' : nounCount(ids.length, 'book', 'books') + ' set to Kindle Unlimited');
   render();
 }
+// ---- Settings → Find missing covers (1.2): one book at a time over the ids missing a cover at the start ----
+let COVERS = null;   // null, or the run in progress: {done, total, found, ctl}
+function missingCoversLine(c) { return 'Finding covers… ' + c.done + ' / ' + c.total; }
+// The Bookmory card's Missing covers row: shown while books lack a cover, or while a run is going.
+function missingCoversRow() {
+  if (COVERS) {
+    return setRow('Missing covers', '<span id="cov-find-msg" role="status">' + esc(missingCoversLine(COVERS)) + '</span>',
+      '<button type="button" class="btn small ghost" data-act="covers-stop">Stop</button>');
+  }
+  const n = Core.booksMissingCovers(liveState()).length;
+  if (!n) return '';
+  return setRow('Missing covers', 'Look up covers for ' + nounCount(n, 'book', 'books') + ' that ' + (n === 1 ? 'doesn\'t' : 'don\'t') + ' have one.',
+    '<button type="button" class="btn small tonal" data-act="covers-find">Find</button>');
+}
+function paintMissingCovers(c) {
+  if (COVERS !== c || route.name !== 'settings') return;
+  const el = document.getElementById('cov-find-msg');
+  if (el) el.textContent = missingCoversLine(c);
+}
+// Settings: swaps the row between Find and Stop (deferred while a field is being typed in, like watcher renders).
+function rerenderSettings() { if (route.name === 'settings') requestRender(); }
+async function findMissingCovers() {
+  if (COVERS) return;   // already running: a second tap does nothing
+  const ids = Core.booksMissingCovers(liveState());
+  if (!ids.length) return;
+  const c = COVERS = { done: 0, total: ids.length, found: 0, ctl: new AbortController() }, signal = c.ctl.signal;
+  const current = function (id) { const b = S.books.find(function (x) { return x && x.id === id; }); return b ? Core.normalizeBook(b) : null; };
+  let tried = 0, netFails = 0, offline = false;
+  rerenderSettings();
+  try {
+    for (let i = 0; i < ids.length && !signal.aborted; i++) {
+      const id = ids[i], b = current(id);
+      if (b && b.cover === '') {   // gone, or given a cover since the start: skipped
+        if (tried > 0) { await abortableWait(400, signal); if (signal.aborted) break; }
+        tried++;
+        let url = '';
+        try { url = await findCover(b, signal); }
+        catch (err) { netFails++; console.error('Cover lookup failed', err); }
+        if (signal.aborted) break;
+        const now = url ? current(id) : null;
+        if (now && now.cover === '') {   // still no cover at the moment of writing: never overwrite one
+          try { await Store.update('books', id, { cover: url }); c.found++; }
+          catch (err) { console.error('Couldn\'t save a cover', err); }
+        }
+        if (tried === 3 && netFails === 3) { offline = true; break; }
+      }
+      c.done++;
+      paintMissingCovers(c);
+    }
+    if (!offline && !signal.aborted && tried > 0 && tried < 3 && netFails === tried) offline = true;   // fewer than 3 to look up, all unreachable
+  } finally {
+    if (COVERS === c) COVERS = null;
+    rerenderSettings();
+  }
+  if (signal.aborted) toast('Stopped. Found covers for ' + nounCount(c.found, 'book', 'books') + '.');
+  else if (offline) toast('Couldn\'t reach the book search. Check your connection and try again.');
+  else if (c.found) toast('Found covers for ' + c.found + ' of ' + nounCount(c.total, 'book', 'books'));
+  else toast('No covers found. You can pick one on each book\'s Edit screen.');
+}
 async function removeImported() {
   const rm = Core.importedRemoval(liveState());
   if (!rm.books.length && !rm.sessions.length && !rm.notes.length) return;
@@ -6242,7 +6302,9 @@ Object.assign(ACTIONS, {
   'imp-exit': function () { leaveImport('settings'); },
   'imp-add': function () { confirmImport().catch(function (err) { console.error(err); }); },
   'bm-remove': function () { return removeImported(); },
-  'bm-ku': function () { return setImportedKu(); }
+  'bm-ku': function () { return setImportedKu(); },
+  'covers-find': function () { findMissingCovers().catch(function (err) { console.error(err); }); },   // not returned: COVERS guards repeats and the row swaps to Stop
+  'covers-stop': function () { if (COVERS) COVERS.ctl.abort(); }
 });
 
 // All five data sets have loaded once (books, sessions, open timers, notes, settings): daily backup, What's New.
