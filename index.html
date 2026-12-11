@@ -502,8 +502,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 const PATCH_NOTES = [
+  {v:9, ver:'1.2', date:'2026-12-10', title:'Covers', notes:['Settings → Bookmory → Missing covers finds covers for every book that doesn\'t have one.','Edit a book → Choose a cover to pick a different one.']},
   {v:8, ver:'1.1', date:'2026-12-10', title:'Bring your Bookmory library', notes:['Settings → Bookmory → Import reads your Bookmory export: books, reading days, ratings, reviews, tags and notes.','You see everything first, and can type the page you\'re on in each book you\'re reading.','Covers are filled in where Book Nook finds a clear match.','A backup is saved before anything is added, and Remove imported books takes it all back out.','Imported Kindle books came in as Bought. Settings → Bookmory → Kindle Unlimited switches them all in one tap.']},
   {v:6, ver:'1.0', date:'2026-12-10', title:'Welcome to Book Nook', notes:[
     'Sign in with Google to open your library. Your books, reading sessions and notes are saved to your account.',
@@ -6056,7 +6057,7 @@ function lookupUrls(book, max) {
   return {
     googleIsbn: book.isbn13 ? gUrl('isbn:' + book.isbn13) : '',
     googleTitle: gUrl('intitle:"' + book.title.replace(/"/g, '') + '" inauthor:"' + last.replace(/"/g, '') + '"'),
-    ol:'https://openlibrary.org/search.json?title=' + encodeURIComponent(book.title) + '&author=' + encodeURIComponent(first)
+    ol: 'https://openlibrary.org/search.json?title=' + encodeURIComponent(book.title) + '&author=' + encodeURIComponent(first)
       + '&limit=' + max + '&fields=' + OL_FIELDS
   };
 }
