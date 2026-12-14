@@ -742,12 +742,19 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const ss = obj(s.startingStreak);
     const streak = Number.isInteger(ss.count) && ss.count > 0 && isRealDate(ss.asOf)
       ? { count: ss.count, asOf: ss.asOf } : null;
+    // Per-series facts keyed by Core.seriesKey; only a whole total 1..999 is kept.
+    const seriesInfo = {}, si = obj(s.seriesInfo);
+    Object.keys(si).forEach(function (k) {
+      const t = obj(si[k]).total;
+      if (k && Number.isInteger(t) && t >= 1 && t <= 999) seriesInfo[k] = { total: t };
+    });
     return {
       theme: oneOf(s.theme, THEMES), dayEndsHour: intIn(s.dayEndsHour, 0, 5, 0), weekStart: intIn(s.weekStart, 0, 6, 0),
       dailyGoalMin: goalMin(s.dailyGoalMin), yearlyGoals: goals,
       timerAskHours: pos(s.timerAskHours, 6), timerAutoStopHours: pos(s.timerAutoStopHours, 8),
       showLocations: bFalse(s.showLocations), startingStreak: streak,
-      geminiKey: str(s.geminiKey), backupNudge: bTrue(s.backupNudge), lastBackupDownload: num(s.lastBackupDownload)
+      geminiKey: str(s.geminiKey), backupNudge: bTrue(s.backupNudge), lastBackupDownload: num(s.lastBackupDownload),
+      seriesInfo: seriesInfo
     };
   };
 
@@ -1508,6 +1515,123 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       if (!same) out[book.id] = next;
     });
     return out;
+  };
+  // ---- Series helpers. A series is the plain `series` string on each book; names compare by
+  // seriesKey and the first spelling seen wins (like tags). Pure; never mutate inputs. ----
+  Core.seriesKey = function (name) { return str(name).trim().toLowerCase(); };
+  function seriesNum(b) { const n = obj(b).seriesNumber; return typeof n === 'number' && isFinite(n) ? n : null; }
+  function cmpText(a, b) { return tagSortKey(str(a), str(b)); }
+  function cmpId(a, b) { const x = str(obj(a).id), y = str(obj(b).id); return x < y ? -1 : x > y ? 1 : 0; }
+  Core.seriesBooks = function (books, name) {
+    const key = Core.seriesKey(name);
+    if (!key) return [];
+    return arr(books).filter(function (b) { return Core.seriesKey(obj(b).series) === key; }).sort(function (a, b) {
+      const x = seriesNum(a), y = seriesNum(b);
+      if (x !== null && y !== null && x !== y) return x - y;
+      if (x !== null && y === null) return -1;
+      if (x === null && y !== null) return 1;
+      return cmpText(obj(a).title, obj(b).title) || cmpId(a, b);
+    });
+  };
+  Core.seriesSummary = function (books, name, seriesInfo) {
+    const key = Core.seriesKey(name), list = Core.seriesBooks(books, name);
+    const first = arr(books).find(function (b) { return key && Core.seriesKey(obj(b).series) === key; });
+    const info = obj(seriesInfo), total = hasOwn(info, key) && Number.isInteger(obj(info[key]).total) ? info[key].total : null;
+    const read = list.filter(function (b) { return obj(b).status === 'read'; });
+    const readNums = {};
+    let hi = 0;
+    read.forEach(function (b) {
+      const n = seriesNum(b);
+      if (n !== null) { readNums[n] = true; if (Number.isInteger(n) && n > hi) hi = n; }
+    });
+    let next = null;
+    if (list.some(function (b) { return seriesNum(b) !== null; })) {
+      let n = hi + 1;
+      while (readNums[n]) n++;
+      if (total === null || n <= total) {
+        next = { number: n, book: list.find(function (b) { return seriesNum(b) === n; }) || null };
+      }
+    }
+    return { name: first ? str(first.series).trim() : str(name).trim(), key: key, books: list,
+      owned: list.length, read: read.length, total: total, next: next };
+  };
+  Core.seriesList = function (books, seriesInfo) {
+    const seen = {}, out = [];
+    arr(books).forEach(function (b) {
+      const s = str(obj(b).series).trim(), k = s.toLowerCase();
+      if (k && !hasOwn(seen, k)) { seen[k] = true; out.push(Core.seriesSummary(books, s, seriesInfo)); }
+    });
+    return out.sort(function (a, b) { return cmpText(a.name, b.name); });
+  };
+  // Type-to-search for the single-value Series box: names containing the typed text, starts-with first,
+  // minus an exact (any case) match. Empty text = none.
+  Core.seriesSuggestions = function (names, value, max) {
+    const part = str(value).trim().toLowerCase();
+    if (!part) return [];
+    const starts = [], inside = [], seen = {};
+    arr(names).forEach(function (t) {
+      const s = str(t).trim(), k = s.toLowerCase();
+      if (!k || k === part || hasOwn(seen, k)) return;
+      const at = k.indexOf(part);
+      if (at < 0) return;
+      seen[k] = true;
+      (at === 0 ? starts : inside).push(s);
+    });
+    return starts.concat(inside).slice(0, max > 0 ? max : 6);
+  };
+  // changes: { lowercase old name: new name }. Returns { bookId: new series } for books whose series
+  // changes. A new name matching (any case) a series that isn't being renamed takes that series' spelling.
+  Core.seriesRenamePlan = function (books, changes) {
+    const ch = obj(changes), existing = {}, out = {};
+    arr(books).forEach(function (b) {
+      const s = str(obj(b).series).trim(), k = s.toLowerCase();
+      if (k && !hasOwn(ch, k) && !hasOwn(existing, k)) existing[k] = s;
+    });
+    arr(books).forEach(function (b) {
+      const book = obj(b), k = Core.seriesKey(book.series);
+      if (!k || !hasOwn(ch, k)) return;
+      const typed = str(ch[k]).trim(), tk = typed.toLowerCase();
+      if (!tk) return;
+      const name = hasOwn(existing, tk) ? existing[tk] : typed;
+      if (name !== book.series) out[book.id] = name;
+    });
+    return out;
+  };
+  // "Title (Series, #2)", "(Series Book 2)", "(Series, Vol. 2)", "(Series Volume 2)" or "(Book 2)" at the end.
+  const SERIES_TAIL = /^(.*\S)\s*\(([^()]*)\)\s*$/;
+  const SERIES_IN = /^(.*?)(?:\s*,\s*|\s+)(?:#\s*|book\s+|vol\.\s*|volume\s+)(\d+(?:\.\d+)?)$/i;
+  const SERIES_BARE = /^book\s+(\d+(?:\.\d+)?)$/i;
+  Core.seriesFromTitle = function (title) {
+    const m = SERIES_TAIL.exec(str(title).trim());
+    if (!m) return null;
+    const inner = m[2].trim(), t = m[1].trim();
+    const bare = SERIES_BARE.exec(inner);
+    if (bare) return { title: t, series: '', number: Number(bare[1]) };
+    const s = SERIES_IN.exec(inner);
+    if (!s || !s[1].trim()) return null;
+    return { title: t, series: s[1].trim(), number: Number(s[2]) };
+  };
+  Core.seriesTitlePlan = function (books) {
+    const out = [];
+    arr(books).forEach(function (b) {
+      const book = obj(b);
+      if (str(book.series).trim()) return;
+      const hit = Core.seriesFromTitle(book.title);
+      if (hit && hit.series) out.push({ id: book.id, from: str(book.title), title: hit.title, series: hit.series, number: hit.number });
+    });
+    return out.sort(function (a, b) { return cmpText(a.series, b.series) || a.number - b.number || cmpText(a.title, b.title); });
+  };
+  // Blank-series books (not bookId itself) sharing an author with bookId, by title.
+  Core.seriesCandidates = function (books, bookId) {
+    const me = arr(books).find(function (b) { return obj(b).id === bookId; });
+    if (!me) return [];
+    const mine = {};
+    arr(obj(me).authors).forEach(function (a) { const k = str(a).trim().toLowerCase(); if (k) mine[k] = true; });
+    return arr(books).filter(function (b) {
+      const book = obj(b);
+      return book.id !== bookId && !str(book.series).trim()
+        && arr(book.authors).some(function (a) { return hasOwn(mine, str(a).trim().toLowerCase()); });
+    }).sort(function (a, b) { return cmpText(obj(a).title, obj(b).title) || cmpId(a, b); });
   };
   Core.newNote = function (f, now) {
     const d = obj(f);
