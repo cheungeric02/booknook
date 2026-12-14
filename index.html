@@ -3711,12 +3711,17 @@ function libModeHtml() {
     return '<button type="button" data-act="lib-mode" data-v="' + m[0] + '" data-focus-key="lib-mode-' + m[0] + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '">' + m[1] + '</button>';
   }).join('') + '</div>';
 }
+// "N of T read": T is the series total when set, else the books she has; N never goes past T.
+function seriesReadText(sr) {
+  const t = sr.total !== null ? sr.total : sr.owned;
+  return Math.min(sr.read, t) + ' of ' + t + ' read';
+}
 // Library → Series: one row per series with how many she has read (of the total if set, else of the books she has).
 function libSeriesHtml() {
   const list = Core.seriesList(S.books, S.settings.seriesInfo);
   if (!list.length) return '<div class="empty"><p>No series yet. Add one from a book\'s Edit page.</p></div>';
   return '<div class="lib-list">' + list.map(function (sr) {
-    const t = sr.total !== null ? sr.total : sr.owned, pct = t > 0 ? Math.min(100, sr.read / t * 100) : 0, count = sr.read + ' of ' + t + ' read';
+    const t = sr.total !== null ? sr.total : sr.owned, pct = t > 0 ? Math.min(100, sr.read / t * 100) : 0, count = seriesReadText(sr);
     return '<button type="button" class="lib-row" data-act="series-open" data-v="' + esc(sr.name) + '" aria-label="' + esc(sr.name + ', ' + count) + '">' + coverEl(sr.books[0], 's')
       + '<span class="meta"><span class="t">' + esc(sr.name) + '</span><span class="sub">' + esc(count) + '</span>'
       + '<span class="bar thin" aria-hidden="true"><span style="width:' + pct.toFixed(1) + '%"></span></span></span></button>';
@@ -7483,7 +7488,8 @@ function seriesListHtml(sum) {
   const books = sum.books, have = {};
   books.forEach(function (b) { if (b.seriesNumber !== null) have[b.seriesNumber] = true; });
   const missing = [];
-  if (sum.total !== null && sum.owned < sum.total) {
+  const slots = books.filter(function (b) { return b.seriesNumber === null || Number.isInteger(b.seriesNumber); }).length;   // 2.5 doesn't fill a slot
+  if (sum.total !== null && slots < sum.total) {
     for (let n = 1; n <= Math.min(sum.total, SERIES_MISSING_CAP); n++) if (!have[n]) missing.push(n);
   }
   let html = '', m = 0;
@@ -7516,7 +7522,7 @@ SCREENS.series = function () {
   if (!sum.books.length) return backHeader(TITLES.series) + '<p class="status">' + (S.user ? 'This series has no books now.' : 'Loading…') + '</p>';
   const t = sum.total !== null ? sum.total : sum.owned;
   const pct = t > 0 ? Math.min(100, sum.read / t * 100) : 0;
-  const count = sum.total !== null ? sum.read + ' of ' + sum.total + ' read' : sum.read + ' of ' + sum.owned + ' read · you have ' + sum.owned;
+  const count = seriesReadText(sum) + (sum.total !== null ? '' : ' · you have ' + sum.owned);
   const totalVal = SERIES_UI.total !== null ? SERIES_UI.total : (sum.total !== null ? String(sum.total) : '');
   const totalRow = setRow('Books in series', 'Leave blank to count only the books you have.',
     '<input class="input set-num" id="sr-total" type="number" inputmode="numeric" min="1" max="999" step="1" value="' + esc(totalVal) + '"'

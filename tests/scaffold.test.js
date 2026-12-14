@@ -187,3 +187,30 @@ test('bulk writers: writeBooksPlan writes nothing without a backup and plans fro
     'update:books:a:{"series":"Moon Saga"}:every500', 'update:books:c:{"series":"Moon Saga"}:every500']);
   assert.equal(ok.every, 0, 'renderEvery reset');
 });
+// Final fixes 5 and 6: placeholders count only books that fill a whole slot; "read" never passes the total.
+test('series page: a 2.5 novella does not hide a missing whole-number placeholder', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const ctx = {
+    SERIES_MISSING_CAP: 50,
+    seriesMissingRow: function (n) { return '[miss ' + n + ']'; },
+    seriesBookRow: function (b) { return '[book ' + b.seriesNumber + ']'; }
+  };
+  require('vm').runInNewContext(uiFn(html, 'seriesListHtml') + 'this.seriesListHtml = seriesListHtml;', ctx);
+  const bk = (n) => ({ seriesNumber: n });
+  const sum = (nums, total) => ({ books: nums.map(bk), owned: nums.length, total: total });
+  assert.equal(ctx.seriesListHtml(sum([1, 2, 2.5], 3)), '<div class="lib-list">[book 1][book 2][book 2.5][miss 3]</div>');
+  assert.equal(ctx.seriesListHtml(sum([1, 2, 3], 3)), '<div class="lib-list">[book 1][book 2][book 3]</div>');
+  assert.equal(ctx.seriesListHtml(sum([1, null], 3)), '<div class="lib-list">[book 1][miss 2][miss 3][book null]</div>');
+  assert.equal(ctx.seriesListHtml(sum([1, 2, null], 3)), '<div class="lib-list">[book 1][book 2][book null]</div>');
+  assert.equal(ctx.seriesListHtml(sum([1, 2.5], null)), '<div class="lib-list">[book 1][book 2.5]</div>');
+});
+test('series counts: read is capped at the total, shared by the Series page and Library rows', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const ctx = {};
+  require('vm').runInNewContext(uiFn(html, 'seriesReadText') + 'this.seriesReadText = seriesReadText;', ctx);
+  assert.equal(ctx.seriesReadText({ read: 4, owned: 5, total: 3 }), '3 of 3 read');
+  assert.equal(ctx.seriesReadText({ read: 2, owned: 5, total: 3 }), '2 of 3 read');
+  assert.equal(ctx.seriesReadText({ read: 2, owned: 5, total: null }), '2 of 5 read');
+  assert.match(uiFn(html, 'libSeriesHtml'), /count = seriesReadText\(sr\);/);
+  assert.match(html, /const count = seriesReadText\(sum\) \+ \(sum\.total !== null \? '' : ' · you have ' \+ sum\.owned\);/);
+});
