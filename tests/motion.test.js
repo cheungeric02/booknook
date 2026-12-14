@@ -99,6 +99,7 @@ test('sheet slides up and down; the close timer covers the slide; scrim in sync'
 test('toast rises in, keeping its centring', () => {
   const t = cssRule('.toast');
   assert.ok(t.includes('transform:translateX(-50%) translateY(12px)'));
+  assert.equal(t.split('transform:').length - 1, 1, 'one transform in .toast');
   assert.ok(t.includes('transition:opacity var(--dur-2) var(--ease-emph),transform var(--dur-2) var(--ease-emph)'));
   assert.match(html, /\.toast\.show\{opacity:1;transform:translateX\(-50%\)\}/);
 });
@@ -125,7 +126,7 @@ test('Back flight: a cover under the bottom nav bar is not on screen; the rail c
   assert.ok(f.includes('viewBottom()'));
   const vb = html.match(/function viewBottom\(\) \{([\s\S]*?)\n\}/)[1];
   assert.ok(vb.includes("$('#nav')") && vb.includes('nav.hidden') && vb.includes('getBoundingClientRect()'));
-  assert.ok(vb.includes('r.top > 0') && vb.includes('r.right >= window.innerWidth - 1'), 'only a full-width bottom bar counts');
+  assert.ok(vb.includes('r.top > 0') && vb.includes('r.right >= document.documentElement.clientWidth - 1'), 'only a full-width bottom bar counts (scrollbar-proof)');
   assert.ok(vb.includes('return window.innerHeight'));
 });
 test('nav bar fades when it appears or goes away with the screen (timer)', () => {
@@ -134,4 +135,16 @@ test('nav bar fades when it appears or goes away with the screen (timer)', () =>
   assert.ok(html.includes('::view-transition-new(nav):only-child{animation:vt-in var(--dur-1) var(--ease) both}'));
   // the normal pair still does not move
   assert.ok(html.includes('::view-transition-group(nav),::view-transition-group(toast),::view-transition-group(sheet){animation:none}'));
+});
+
+test('nav state changes inside the update, so the old snapshot still has the old nav', () => {
+  const sr = html.match(/function showRoute\(r, kind\) \{([\s\S]*?)\n\}/)[1];
+  const paintAt = sr.indexOf('function paint() {');
+  assert.ok(paintAt > 0);
+  assert.equal(sr.slice(0, paintAt).indexOf('updateNav()'), -1, 'no updateNav() before paint is defined');
+  assert.match(sr, /function paint\(\) \{\n\s*updateNav\(\);[^\n]*\n\s*render\(\);/);
+  assert.equal(sr.split('updateNav()').length - 1, 1, 'once per navigation, on every path');
+  // VT path: paint() runs only inside the update callback handed to startViewTransition
+  const vt = sr.indexOf('startViewTransition(update)');
+  assert.ok(vt > 0 && sr.indexOf('paint();') < vt && sr.indexOf('const update = function') < sr.indexOf('paint();'));
 });
