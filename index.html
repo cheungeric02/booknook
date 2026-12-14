@@ -192,6 +192,8 @@ select.input{appearance:none;-webkit-appearance:none;min-height:44px;padding:8px
 .kv dd{min-width:0;overflow-wrap:anywhere}
 details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .desc{white-space:pre-line;color:var(--muted);font-size:14px}
+.desc.clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.about .btn{align-self:flex-start}
 .chip.tag{cursor:default}
 .rows{list-style:none;display:flex;flex-direction:column}
 .row{display:flex;flex-direction:column;gap:4px;padding:10px 0;border-top:1px solid var(--line)}
@@ -518,8 +520,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 const PATCH_NOTES = [
+  {v:12, ver:'1.3', date:'2026-12-14', title:'Tidier tags', notes:['Settings → Tags lists every tag with how many books have it. Rename, merge or remove tags in a few taps.','Fix spacing turns joined-up tags like ReverseHarem into Reverse Harem. You see the list first, and a backup is saved before anything changes.','Typing in a book\'s tags now suggests the tags you already use. The full list is still there under All tags.','A book\'s page shows what it\'s about, with More to read the rest.','Want to read books have a Move to Up next button on their page.']},
   {v:11, ver:'1.2', date:'2026-12-11', title:'Fill in missing covers', notes:['Settings → Bookmory → Missing covers looks for a cover for every book that doesn\'t have one.','Edit a book → Choose a cover to pick a different one.','Imported Kindle books set to Kindle Unlimited by mistake? Settings → Bookmory → Set back to Bought switches them back. Both buttons now ask first.','No cover found? Edit a book → Use a photo to take a picture or pick one from your phone.']},
   {v:8, ver:'1.1', date:'2026-12-10', title:'Bring your Bookmory library', notes:['Settings → Bookmory → Import reads your Bookmory export: books, reading days, ratings, reviews, tags and notes.','You see everything first, and can type the page you\'re on in each book you\'re reading.','Covers are filled in where Book Nook finds a clear match.','A backup is saved before anything is added, and Remove imported books takes it all back out.','Imported Kindle books came in as Bought. Settings → Bookmory → Kindle Unlimited switches them all in one tap.']},
   {v:6, ver:'1.0', date:'2026-12-10', title:'Welcome to Book Nook', notes:[
@@ -3391,7 +3394,13 @@ SCREENS.book = function () {
       const on = b.status === s;
       return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-act="book-status" data-id="' + id + '" data-v="' + s + '" aria-pressed="' + on + '"'
         + ' data-focus-key="book-status-' + s + '"' + busyAttr('book-status:' + b.id) + '>' + esc(STATUS_LABELS[s]) + '</button>';
-    }).join('') + '</div></section>';
+    }).join('') + '</div>'
+    + (b.status === 'want' ? '<div class="bk-actions"><button type="button" class="btn tonal" data-act="book-pin" data-id="' + id + '" data-focus-key="book-pin"'
+      + busyAttr('book-pin:' + b.id) + '>' + (b.pinned ? 'Take off Up next' : 'Move to Up next') + '</button></div>' : '')
+    + '</section>';
+  const about = b.description ? '<section class="card about"><h3>About this book</h3><p class="desc clamp" id="bk-desc">' + esc(b.description) + '</p>'
+    + (b.description.length > 240 ? '<button type="button" class="btn ghost small" data-act="desc-more" aria-controls="bk-desc" aria-expanded="false">More</button>' : '')
+    + '</section>' : '';
   const urls = Core.lookupUrls(b);
   const details = '<section class="card"><h3>Details</h3>'
     + (b.tags.length ? '<div class="chips wrap">' + b.tags.map(function (t) { return '<span class="chip tag">' + esc(t) + '</span>'; }).join('') + '</div>' : '<p class="sub">No tags yet.</p>')
@@ -3399,7 +3408,6 @@ SCREENS.book = function () {
     + '<dt>Pages</dt><dd>' + (b.pageCount > 0 ? fmtNum(b.pageCount) : '–') + '</dd>'
     + (b.isbn13 || b.isbn10 ? '<dt>ISBN</dt><dd>' + esc(b.isbn13 || b.isbn10) + '</dd>' : '')
     + (b.publisher || b.publishedDate ? '<dt>Published</dt><dd>' + esc([b.publisher, b.publishedDate].filter(Boolean).join(', ')) + '</dd>' : '') + '</dl>'
-    + (b.description ? '<details><summary>About this book</summary><p class="desc">' + esc(b.description) + '</p></details>' : '')
     + '<div class="bk-actions"><a class="btn tonal" href="' + esc(urls.goodreads) + '" target="_blank" rel="noopener">Look up on Goodreads</a>'
     + '<a class="btn tonal" href="' + esc(urls.amazon) + '" target="_blank" rel="noopener">Look up on Amazon</a></div></section>';
   const n = Core.timesRead(b), reads = b.reads.slice().reverse();
@@ -3411,7 +3419,7 @@ SCREENS.book = function () {
     + (sess.length ? '<ul class="rows">' + sess.map(sessionRow).join('') + '</ul>' : '<p class="sub">No reading sessions yet.</p>') + '</section>';
   const notesCard = bookNotesCard(b);
   return backHeader(b.title || 'Untitled', '<button type="button" class="iconbtn" data-act="book-edit" data-id="' + id + '" aria-label="Edit book" title="Edit book">' + icon('edit', 20) + '</button>')
-    + head + progress + status + details + readsCard + sessCard + notesCard
+    + head + about + progress + status + details + readsCard + sessCard + notesCard
     + '<button type="button" class="btn ghost bk-del" data-act="book-delete" data-id="' + id + '">Delete book</button>';
 };
 
@@ -4385,6 +4393,20 @@ Object.assign(ACTIONS, {
       .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
   },
   'book-pos': function (el) { const b = bookFromEl(el); if (b) openPosSheet(b); },
+  'book-pin': function (el) {
+    const b = bookFromEl(el); if (!b || b.status !== 'want') return;
+    const pin = !b.pinned;
+    if (pin && pinnedWantCount() >= MAX_PINS) { toast('Up next holds ' + MAX_PINS + ' books. Take one off first.'); return; }
+    haptic();
+    return Store.update('books', b.id, { pinned: pin }).then(function () { toast(pin ? 'Moved to Up next' : 'Taken off Up next'); })
+      .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+  },
+  'desc-more': function (el) {
+    const p = document.getElementById('bk-desc'); if (!p) return;
+    const open = p.classList.toggle('clamp') === false;
+    el.textContent = open ? 'Less' : 'More';
+    el.setAttribute('aria-expanded', String(open));
+  },
   'book-status': function (el) {
     const b = bookFromEl(el), v = el.getAttribute('data-v');
     if (!b || v === b.status) return;

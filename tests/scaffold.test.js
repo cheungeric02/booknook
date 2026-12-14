@@ -20,3 +20,17 @@ test('update banner: reload without a waiting worker, timeout fallback, hidden o
   assert.match(html, /class="timer-screen"/);
   assert.match(html, /const CLOUD_KEEP = Core\.cloudBackupKeep\(TEST_MODE\)/);
 });
+// 1.3 / build 12: book page Up next button and visible description.
+test('1.3: version, top patch note, Up next button and About card wiring', () => {
+  const html = fs.readFileSync('index.html','utf8');
+  assert.match(html, /const APP_VERSION = 12;/);
+  assert.match(html, /const PATCH_NOTES = \[\n  \{v:12, ver:'1\.3', date:'2026-12-14', title:'Tidier tags'/);
+  assert.match(html, /data-act="book-pin" data-id="' \+ id \+ '"[^\n]*\n\s*\+ busyAttr\('book-pin:' \+ b\.id\)/);
+  assert.match(html, /'book-pin': function \(el\) \{[\s\S]*?pinnedWantCount\(\) >= MAX_PINS\) \{ toast\('Up next holds ' \+ MAX_PINS \+ ' books\. Take one off first\.'\); return; \}/);
+  assert.match(html, /Store\.update\('books', b\.id, \{ pinned: pin \}\)/);
+  assert.match(html, /<section class="card about"><h3>About this book<\/h3><p class="desc clamp" id="bk-desc">/);
+  assert.match(html, /description\.length > 240 \? '<button type="button" class="btn ghost small" data-act="desc-more"/);
+  assert.match(html, /\.desc\.clamp\{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden\}/);
+  assert.doesNotMatch(html, /<details><summary>About this book/);
+  assert.match(html, /head \+ about \+ progress \+ status \+ details/);
+});
