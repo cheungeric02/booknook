@@ -151,6 +151,33 @@ test('seriesCandidates: blank-series books sharing an author, excluding itself, 
   assert.deepEqual(ids(C.seriesCandidates(books, 'missing')), []);
 });
 
+// ---- seriesAddPlan ----
+test('seriesAddPlan: ticked blank-series books get the series and a parsed number', () => {
+  const books = [bk('me', 'Moon 1', 'Moon Court', 1), bk('a', 'A', ''), bk('b', 'B', '  '), bk('c', 'C', ''), bk('d', 'D', '')];
+  const picks = [{ id: 'a', number: '2' }, { id: 'b', number: ' 2.5 ' }, { id: 'c', number: '' }, { id: 'd', number: 'abc' }];
+  assert.deepEqual(plain(C.seriesAddPlan(books, ' Moon Court ', picks)), {
+    a: { series: 'Moon Court', seriesNumber: 2 },
+    b: { series: 'Moon Court', seriesNumber: 2.5 },
+    c: { series: 'Moon Court', seriesNumber: null },
+    d: { series: 'Moon Court', seriesNumber: null }
+  });
+});
+test('seriesAddPlan: negative or non-finite numbers -> null; 0 is kept', () => {
+  const books = [bk('a', 'A', ''), bk('b', 'B', ''), bk('c', 'C', ''), bk('d', 'D', '')];
+  assert.deepEqual(plain(C.seriesAddPlan(books, 'Moon Court', [{ id: 'a', number: '-1' }, { id: 'b', number: 'Infinity' }, { id: 'c', number: '0' }, { id: 'd' }])), {
+    a: { series: 'Moon Court', seriesNumber: null }, b: { series: 'Moon Court', seriesNumber: null },
+    c: { series: 'Moon Court', seriesNumber: 0 }, d: { series: 'Moon Court', seriesNumber: null }
+  });
+});
+test('seriesAddPlan: skips books that now have a series, unknown ids, and repeats; blank name -> {}', () => {
+  const books = [bk('a', 'A', ''), bk('x', 'X', 'Glass Tide', 1)];
+  const picks = [{ id: 'x', number: '2' }, { id: 'gone', number: '1' }, { id: 'a', number: '3' }, { id: 'a', number: '4' }];
+  assert.deepEqual(plain(C.seriesAddPlan(books, 'Moon Court', picks)), { a: { series: 'Moon Court', seriesNumber: 3 } });
+  assert.deepEqual(plain(C.seriesAddPlan(books, '   ', [{ id: 'a', number: '1' }])), {});
+  assert.deepEqual(plain(C.seriesAddPlan(books, 'Moon Court', undefined)), {});
+  assert.deepEqual(plain(C.seriesAddPlan(undefined, 'Moon Court', [{ id: 'a', number: '1' }])), {});
+});
+
 // ---- copyTagsPlan ----
 const tg = (id, series, tags) => ({ id, title: id, series, seriesNumber: null, status: 'want', authors: ['A. Writer'], tags });
 test('copyTagsPlan: appends new tags to other series books; source, unchanged and outside books absent', () => {
@@ -186,6 +213,9 @@ test('series helpers do not mutate inputs', () => {
   C.seriesBooks(books, 'Moon Court'); C.seriesSummary(books, 'Moon Court', info); C.seriesList(books, info);
   C.seriesSuggestions(names, 'moon'); C.seriesRenamePlan(books, changes); C.seriesTitlePlan(books);
   C.seriesCandidates(books, 'b'); C.normalizeSettings({ seriesInfo: info });
+  const picks = [{ id: 'a', number: '2' }], snapP = JSON.stringify(picks);
+  C.seriesAddPlan(books, 'Moon Court', picks);
+  assert.equal(JSON.stringify(picks), snapP);
   const tagged = [tg('s', 'Moon Court', ['Fae']), tg('t', 'moon court', ['Romance'])], tags = ['Fae'];
   const snap2 = JSON.stringify([tagged, tags]);
   C.copyTagsPlan(tagged, 'Moon Court', 's', tags);

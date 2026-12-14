@@ -562,6 +562,10 @@ body:has(.upd) .imp-bar{bottom:calc(144px + env(safe-area-inset-bottom))}
 .sr-gap{flex:none;width:56px;aspect-ratio:2/3;border-radius:4px 8px 8px 4px;border:1px dashed var(--line)}
 .sr-radio .tick{border-radius:50%}
 .tag-sugg:empty{display:none}
+.sr-add-row{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line)}
+.rows li.sr-add-row:first-child{border-top:0}
+.sr-add-row>.tick-row{flex:1;min-width:0;border-top:0}
+.sr-add-row .input{flex:none;width:84px;min-height:44px;padding:8px 12px}
 
 /* "New version ready" banner (service worker update); toast and Add button move up while it shows */
 .upd{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:35;width:max-content;max-width:calc(100% - 24px);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 18px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.35);font-weight:500}
@@ -1658,6 +1662,21 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       return book.id !== bookId && !str(book.series).trim()
         && arr(book.authors).some(function (a) { return hasOwn(mine, str(a).trim().toLowerCase()); });
     }).sort(function (a, b) { return cmpText(obj(a).title, obj(b).title) || cmpId(a, b); });
+  };
+  // "Add the rest": picks = [{ id, number: typed text }]. Returns { bookId: { series, seriesNumber } } for picked
+  // books that still have no series (first pick of an id wins). A number is a finite number >= 0, else null.
+  Core.seriesAddPlan = function (books, seriesName, picks) {
+    const name = str(seriesName).trim(), out = {};
+    if (!name) return out;
+    const byId = Object.create(null);
+    arr(books).forEach(function (b) { const book = obj(b); if (book.id && !hasOwn(byId, book.id)) byId[book.id] = book; });
+    arr(picks).forEach(function (p) {
+      const pick = obj(p), id = str(pick.id);
+      if (!id || hasOwn(out, id) || !hasOwn(byId, id) || str(byId[id].series).trim()) return;
+      const t = (pick.number == null ? '' : String(pick.number)).trim(), n = Number(t);
+      out[id] = { series: name, seriesNumber: t !== '' && isFinite(n) && n >= 0 ? n : null };
+    });
+    return out;
   };
   Core.newNote = function (f, now) {
     const d = obj(f);
@@ -4643,9 +4662,24 @@ document.addEventListener('toggle', function (e) {
 // A suggestion tap must not take focus from the tags field (that would close the phone keyboard).
 ['pointerdown', 'mousedown'].forEach(function (type) {
   document.addEventListener(type, function (e) {
-    if (e.target.closest && e.target.closest('.tag-sugg [data-act="tag-suggest"]')) e.preventDefault();
+    if (e.target.closest && e.target.closest('.tag-sugg [data-act="tag-suggest"], .tag-sugg [data-act="series-suggest"]')) e.preventDefault();
   });
 });
+// -- Series field on Edit book and manual Add: up to 6 of her series names while typing. form = 'edit' | 'manual' --
+function seriesSuggChips(value) {
+  const names = Core.seriesList(S.books, S.settings.seriesInfo).map(function (s) { return s.name; });
+  return Core.seriesSuggestions(names, value, 6).map(function (t) {
+    return '<button type="button" class="chip" data-act="series-suggest" data-v="' + esc(t) + '">' + esc(t) + '</button>';
+  }).join('');
+}
+function seriesSuggBox(form, value) {
+  return '<div class="chips tag-sugg" id="' + form + '-series-sugg" data-seriesform="' + form + '" aria-live="polite">' + seriesSuggChips(value) + '</div>';
+}
+// Typing repaints only the suggestion row, so the field keeps focus and the cursor.
+function paintSeriesHints(form, value) {
+  const box = document.getElementById(form + '-series-sugg');
+  if (box) box.innerHTML = seriesSuggChips(value);
+}
 SCREENS.edit = function () {
   const b = S.booksById[route.id];
   if (!b) return backHeader(TITLES.edit) + '<p class="status">' + (S.user ? 'This book is not in your library.' : 'Loading…') + '</p>';
@@ -4680,7 +4714,7 @@ SCREENS.edit = function () {
     + '<div class="toggle-row"><span id="e-own-l">I own this book</span><button type="button" class="switch" role="switch" aria-checked="' + EDIT.owned + '" aria-labelledby="e-own-l" data-act="edit-owned" data-focus-key="edit-owned"></button></div>'
     + '<div class="row2">' + f('isbn13', 'ISBN-13', ' inputmode="numeric" autocomplete="off"') + f('isbn10', 'ISBN-10', ' autocomplete="off"') + '</div>'
     + '<div class="row2">' + f('publisher', 'Publisher', ' autocomplete="off"') + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + '</div>'
-    + '<div class="row2">' + f('series', 'Series', ' autocomplete="off"') + f('seriesNumber', 'Number in series', ' type="number" inputmode="decimal" min="0" step="any"') + '</div>'
+    + '<div class="row2">' + f('series', 'Series', ' autocomplete="off"') + f('seriesNumber', 'Number in series', ' type="number" inputmode="decimal" min="0" step="any"') + '</div>' + seriesSuggBox('edit', m.series)
     + f('language', 'Language', ' autocomplete="off" placeholder="en"')
     + '<label class="field"><span>Description</span><textarea class="input" id="e-description" data-draft="edit.description" rows="4">' + esc(m.description) + '</textarea></label>'
     + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="edit-cancel">Cancel</button>'
@@ -4924,6 +4958,15 @@ Object.assign(ACTIONS, {
     paintTagHints(form, v);
     haptic();
   },
+  'series-suggest': function (el) {   // fills the Series box with her existing spelling; the field keeps focus
+    const box = el.closest('[data-seriesform]'), form = box ? box.getAttribute('data-seriesform') : 'edit';
+    if (form === 'edit' && !EDIT) return;
+    const v = el.getAttribute('data-v') || '', input = document.getElementById(form === 'manual' ? 'm-series' : 'e-series');
+    setDraft(form + '.series', v);
+    if (input) { input.value = v; input.focus({ preventScroll: true }); input.setSelectionRange(v.length, v.length); }
+    const sugg = document.getElementById(form + '-series-sugg'); if (sugg) sugg.innerHTML = '';
+    haptic();
+  },
   'cover-choose': function () { if (!EDIT) return; haptic(); return openCoverChooser(); },
   'cover-pick': function (el) {
     const c = COVER_PICK && COVER_PICK.choices[Number(el.getAttribute('data-i'))];
@@ -4950,7 +4993,15 @@ Object.assign(ACTIONS, {
     const id = EDIT.id;
     EDIT = null;
     toast('Saved');
-    afterHistory(function () { if (route.name === 'edit' && route.id === id) history.back(); });
+    const offer = seriesAddOffer(b, patch);   // from the saved book
+    afterHistory(function () {
+      if (route.name !== 'edit' || route.id !== id) return;
+      if (offer) {   // "Add more to …?" opens once Back has landed on the book page
+        const once = function () { window.removeEventListener('popstate', once); setTimeout(function () { openSeriesAdd(offer); }, 0); };
+        window.addEventListener('popstate', once);
+      }
+      history.back();
+    });
   }
 });
 
@@ -5244,7 +5295,7 @@ function manualHtml() {
     + '<div class="row2">' + f('pageCount', 'Page count', num)
     + (S.settings.showLocations ? f('kindleLocations', 'Kindle locations', num) : '') + '</div>'
     + tagBlock('manual', f('tags', 'Genres / tags (separate with commas)', ' autocomplete="off"'), m.tags)
-    + '<div class="row2">' + f('series', 'Series', ' autocomplete="off"') + f('seriesNumber', 'Number in series', ' type="number" inputmode="decimal" min="0" step="any"') + '</div>'
+    + '<div class="row2">' + f('series', 'Series', ' autocomplete="off"') + f('seriesNumber', 'Number in series', ' type="number" inputmode="decimal" min="0" step="any"') + '</div>' + seriesSuggBox('manual', m.series)
     + f('language', 'Language', ' autocomplete="off" placeholder="en"')
     + '<label class="field"><span>Description</span><textarea class="input" id="m-description" data-draft="manual.description" rows="4">' + esc(m.description) + '</textarea></label>'
     + '<button type="button" class="btn" data-act="manual-next">Continue</button></div>';
@@ -6074,11 +6125,13 @@ document.addEventListener('input', function (e) {
   if (t.id === 'tags-name') { TAGS_UI.name = t.value; paintTagSugg(); return; }
   if (t.id === 'sr-total') { SERIES_UI.total = t.value; return; }
   if (t.hasAttribute('data-imp-pos')) { if (IMP) IMP.pages[t.getAttribute('data-imp-pos')] = t.value; return; }
+  if (t.hasAttribute('data-sr-add-num')) { if (SR_ADD) SR_ADD.nums[t.getAttribute('data-sr-add-num')] = t.value; return; }
   const d = t.getAttribute('data-draft');
   if (!d) return;
   setDraft(d, t.value);
   if (d === 'q') queueSearch();
   if (d === 'edit.tags' || d === 'manual.tags') paintTagHints(d.slice(0, -5), t.value);
+  if (d === 'edit.series' || d === 'manual.series') paintSeriesHints(d.slice(0, -7), t.value);
 });
 document.addEventListener('change', function (e) {
   const t = e.target;
@@ -7477,6 +7530,80 @@ Object.assign(ACTIONS, {
     if (btn) { btn.textContent = copyGoLabel(n); btn.disabled = !n; }
   },
   'sr-copy-go': function () { return copySeriesTags(); }
+});
+// -- "Add more to <series>?": after Edit book saves a new series or number, offer the same author's books with no series --
+let SR_ADD = null;          // open sheet's draft {series, ids, ticks: ticked ids, nums: {id: typed number}}
+let srAddWriting = false;
+// What to offer after a save: null unless the saved book has a series, the series or number changed, and there are candidates.
+function seriesAddOffer(before, patch) {
+  const name = patch.series;
+  if (!name || (name === before.series && patch.seriesNumber === before.seriesNumber)) return null;
+  const saved = Object.assign({}, before, patch);
+  const books = S.books.map(function (x) { return x.id === saved.id ? saved : x; });
+  const ids = Core.seriesCandidates(books, saved.id).map(function (x) { return x.id; });
+  return ids.length ? { series: name, ids: ids } : null;
+}
+function srAddPicks() {
+  const a = SR_ADD;
+  return a ? a.ticks.map(function (id) { return { id: id, number: hasProp(a.nums, id) ? a.nums[id] : '' }; }) : [];
+}
+function srAddCount() { return SR_ADD ? Object.keys(Core.seriesAddPlan(S.books, SR_ADD.series, srAddPicks())).length : 0; }
+function srAddLabel(n) { return 'Add ' + nounCount(n, 'book', 'books'); }
+function openSeriesAdd(offer) {
+  if (srAddWriting || !offer) return;
+  const books = offer.ids.map(function (id) { return S.booksById[id]; }).filter(function (x) { return x && !String(x.series || '').trim(); });
+  if (!books.length) return;
+  SR_ADD = { series: offer.series, ids: books.map(function (x) { return x.id; }), ticks: [], nums: {} };
+  sheet('<h3>' + esc('Add more to ' + offer.series + '?') + '</h3><p class="set-intro">Books by the same author with no series yet. Tick the ones that belong.</p><ul class="rows">'
+    + books.map(function (x) {
+      const t = x.title || 'Untitled';
+      return '<li class="sr-add-row">' + tickRow('sr-add-tick', x.id, false, esc(t))
+        + '<input class="input" type="number" inputmode="decimal" min="0" step="any" placeholder="#" data-sr-add-num="' + esc(x.id) + '" aria-label="' + esc('Number in series for ' + t) + '"></li>';
+    }).join('') + '</ul>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Not now</button>'
+    + '<button type="button" class="btn" id="sr-add-go" data-act="sr-add-go" disabled>' + esc(srAddLabel(0)) + '</button></div>');
+}
+// Backup first, then set the series and number on the ticked books only, worked out again from the live library.
+async function addSeriesRest() {
+  const a = SR_ADD;
+  if (srAddWriting || !a) return;
+  const picks = srAddPicks(), n = srAddCount();
+  if (!n) return;
+  if (!(await confirmSheet('Add ' + nounCount(n, 'book', 'books') + ' to ' + a.series + '?', 'Add'))) return;
+  if (SR_ADD !== a || srAddWriting) return;
+  SR_ADD = null;
+  srAddWriting = true;
+  let outcome = 'error', done = 0, failed = 0, todo = 0;
+  try {
+    await holdLibrary(async function () {
+      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
+      const plan = Core.seriesAddPlan(liveState().books, a.series, picks), ids = Object.keys(plan);
+      todo = ids.length;
+      renderEvery = 500;
+      await runPool(ids, 8, function (id) {
+        return Store.update('books', id, plan[id]).then(function () { done++; }, function (err) { console.error(err); failed++; });
+      });
+      outcome = 'done';
+    });
+  } catch (err) { console.error('Series add failed', err); }
+  finally { renderEvery = 0; srAddWriting = false; }
+  if (outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
+  else if (outcome !== 'done') toast('Couldn\'t save. Try again.');
+  else toast(!todo ? 'Nothing needed changing.' : failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Try again.'
+    : 'Added ' + nounCount(done, 'book', 'books') + ' to ' + a.series + '. A backup was saved first.');
+  render();
+}
+Object.assign(ACTIONS, {
+  'sr-add-tick': function (el) {   // changed in place, so the typed numbers and the scroll stay
+    const a = SR_ADD; if (!a || srAddWriting) return;
+    const id = el.getAttribute('data-v'), i = a.ticks.indexOf(id);
+    haptic();
+    if (i >= 0) a.ticks.splice(i, 1); else a.ticks.push(id);
+    el.setAttribute('aria-pressed', String(i < 0));
+    const n = srAddCount(), btn = document.getElementById('sr-add-go');
+    if (btn) { btn.textContent = srAddLabel(n); btn.disabled = !n; }
+  },
+  'sr-add-go': function () { return addSeriesRest(); }
 });
 
 // All five data sets have loaded once (books, sessions, open timers, notes, settings): daily backup, What's New.
