@@ -222,3 +222,32 @@ test('series helpers do not mutate inputs', () => {
   assert.equal(JSON.stringify([tagged, tags]), snap2);
   assert.equal(JSON.stringify([books, info, names, changes]), snap);
 });
+
+// ---- seriesSpelling (final fix 3) ----
+test('seriesSpelling: first existing spelling with the same key, else the trimmed name', () => {
+  const books = [bk('a', 'A', '  Moon Court '), bk('b', 'B', 'MOON COURT'), bk('c', 'C', 'Glass Tide')];
+  assert.equal(C.seriesSpelling(books, ' moon court  '), 'Moon Court');
+  assert.equal(C.seriesSpelling(books, 'Star Road '), 'Star Road');
+  assert.equal(C.seriesSpelling(books, '   '), '');
+  assert.equal(C.seriesSpelling(undefined, ' Glass tide '), 'Glass tide');
+});
+test('seriesSpelling: exceptId skips that book (the one being edited)', () => {
+  const books = [bk('me', 'Me', 'moon court'), bk('b', 'B', 'Moon Court')];
+  assert.equal(C.seriesSpelling(books, 'MOON COURT'), 'moon court');
+  assert.equal(C.seriesSpelling(books, 'MOON COURT', 'me'), 'Moon Court');
+  assert.equal(C.seriesSpelling([bk('me', 'Me', 'moon court')], 'Moon Court', 'me'), 'Moon Court');   // a lone book can change its case
+});
+test('seriesAddPlan: uses the existing spelling of the series', () => {
+  const books = [bk('me', 'Moon 1', 'Moon Court', 1), bk('a', 'A', '')];
+  assert.deepEqual(plain(C.seriesAddPlan(books, 'moon COURT', [{ id: 'a', number: '2' }])), { a: { series: 'Moon Court', seriesNumber: 2 } });
+});
+test('seriesTitlePlan: rows sharing a key share one spelling (existing, else first spotted)', () => {
+  const books = [
+    bk('x', 'Kept', 'The Sky Saga', 1),
+    bk('a', 'Iron Wings (the sky saga, #2)', ''), bk('b', 'Copper Wings (THE SKY SAGA #3)', ''),
+    bk('c', 'Deep Water (glass tide Book 1)', ''), bk('d', 'Shallows (Glass Tide Book 2)', '')
+  ];
+  assert.deepEqual(plain(C.seriesTitlePlan(books)).map((p) => [p.id, p.series]), [
+    ['c', 'glass tide'], ['d', 'glass tide'], ['a', 'The Sky Saga'], ['b', 'The Sky Saga']
+  ]);
+});

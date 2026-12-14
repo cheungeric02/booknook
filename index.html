@@ -1539,6 +1539,17 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   // ---- Series helpers. A series is the plain `series` string on each book; names compare by
   // seriesKey and the first spelling seen wins (like tags). Pure; never mutate inputs. ----
   Core.seriesKey = function (name) { return str(name).trim().toLowerCase(); };
+  // The spelling to store for a typed series name: the first existing book's spelling with the same key
+  // (skipping exceptId, e.g. the book being edited), else the typed name trimmed.
+  Core.seriesSpelling = function (books, name, exceptId) {
+    const typed = str(name).trim(), key = typed.toLowerCase();
+    if (!key) return typed;
+    const hit = arr(books).find(function (b) {
+      const book = obj(b);
+      return !(exceptId != null && book.id === exceptId) && Core.seriesKey(book.series) === key;
+    });
+    return hit ? str(obj(hit).series).trim() : typed;
+  };
   function seriesNum(b) { const n = obj(b).seriesNumber; return typeof n === 'number' && isFinite(n) ? n : null; }
   function cmpText(a, b) { return tagSortKey(str(a), str(b)); }
   function cmpId(a, b) { const x = str(obj(a).id), y = str(obj(b).id); return x < y ? -1 : x > y ? 1 : 0; }
@@ -1631,13 +1642,17 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     if (!s || !s[1].trim()) return null;
     return { title: t, series: s[1].trim(), number: Number(s[2]) };
   };
+  // Rows sharing a series key share one spelling: an existing series' spelling, else the first spotted.
   Core.seriesTitlePlan = function (books) {
-    const out = [];
+    const out = [], spelled = {};
     arr(books).forEach(function (b) {
       const book = obj(b);
       if (str(book.series).trim()) return;
       const hit = Core.seriesFromTitle(book.title);
-      if (hit && hit.series) out.push({ id: book.id, from: str(book.title), title: hit.title, series: hit.series, number: hit.number });
+      if (!hit || !hit.series) return;
+      const k = hit.series.toLowerCase();
+      if (!hasOwn(spelled, k)) spelled[k] = Core.seriesSpelling(books, hit.series);
+      out.push({ id: book.id, from: str(book.title), title: hit.title, series: spelled[k], number: hit.number });
     });
     return out.sort(function (a, b) { return cmpText(a.series, b.series) || a.number - b.number || cmpText(a.title, b.title); });
   };
@@ -1671,7 +1686,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   // "Add the rest": picks = [{ id, number: typed text }]. Returns { bookId: { series, seriesNumber } } for picked
   // books that still have no series (first pick of an id wins). A number is a finite number >= 0, else null.
   Core.seriesAddPlan = function (books, seriesName, picks) {
-    const name = str(seriesName).trim(), out = {};
+    const name = Core.seriesSpelling(books, seriesName), out = {};
     if (!name) return out;
     const byId = Object.create(null);
     arr(books).forEach(function (b) { const book = obj(b); if (book.id && !hasOwn(byId, book.id)) byId[book.id] = book; });
@@ -4788,7 +4803,7 @@ function editPatch(b) {
     title: m.title.trim(), subtitle: m.subtitle.trim(), authors: splitList(m.authors), isbn13: i13, isbn10: i10,
     publisher: m.publisher.trim(), publishedDate: m.publishedDate.trim(), pageCount: Math.round(posNum(m.pageCount)),
     kindleLocations: Math.round(posNum(m.kindleLocations)), tags: splitList(m.tags), language: m.language.trim(),
-    description: m.description.trim(), series: m.series.trim(), seriesNumber: sn !== '' && isFinite(snv) && snv >= 0 ? snv : null,
+    description: m.description.trim(), series: Core.seriesSpelling(S.books, m.series, b.id), seriesNumber: sn !== '' && isFinite(snv) && snv >= 0 ? snv : null,
     formats: FORMAT_ORDER.filter(function (x) { return EDIT.formats.indexOf(x) >= 0; }),
     unit: EDIT.unit, source: EDIT.source, owned: EDIT.owned
   };
@@ -5441,7 +5456,7 @@ function manualCandidate() {
     title: m.title.trim(), subtitle: m.subtitle.trim(), authors: splitList(m.authors), isbn13: i13, isbn10: i10,
     publisher: m.publisher.trim(), publishedDate: m.publishedDate.trim(), pageCount: Math.round(posNum(m.pageCount)),
     kindleLocations: Math.round(posNum(m.kindleLocations)), tags: splitList(m.tags), language: m.language.trim(),
-    description: m.description.trim(), series: m.series.trim(), seriesNumber: sn !== '' && isFinite(snv) && snv >= 0 ? snv : null,
+    description: m.description.trim(), series: Core.seriesSpelling(S.books, m.series), seriesNumber: sn !== '' && isFinite(snv) && snv >= 0 ? snv : null,
     cover: ''
   };
 }
@@ -7636,11 +7651,11 @@ let srAddWriting = false;
 // What to offer after a save: null unless the saved book has a series, the series or number changed, and there are candidates.
 function seriesAddOffer(before, patch) {
   const name = patch.series;
-  if (!name || (name === before.series && patch.seriesNumber === before.seriesNumber)) return null;
+  if (!name || (Core.seriesKey(name) === Core.seriesKey(before.series) && patch.seriesNumber === before.seriesNumber)) return null;
   const saved = Object.assign({}, before, patch);
   const books = S.books.map(function (x) { return x.id === saved.id ? saved : x; });
   const ids = Core.seriesCandidates(books, saved.id).map(function (x) { return x.id; });
-  return ids.length ? { series: name, ids: ids } : null;
+  return ids.length ? { series: Core.seriesSpelling(books, name), ids: ids } : null;
 }
 function srAddPicks() {
   const a = SR_ADD;
@@ -7667,8 +7682,9 @@ function openSeriesAdd(offer) {
   if (srAddWriting || !offer) return;
   const books = offer.ids.map(function (id) { return S.booksById[id]; }).filter(function (x) { return x && !String(x.series || '').trim(); });
   if (!books.length) return;
-  SR_ADD = { series: offer.series, ids: books.map(function (x) { return x.id; }), ticks: [], nums: {} };
-  sheet('<h3>' + esc('Add more to ' + offer.series + '?') + '</h3><p class="set-intro">Books by the same author with no series yet. Tick the ones that belong.</p><ul class="rows">'
+  const name = Core.seriesSpelling(S.books, offer.series);
+  SR_ADD = { series: name, ids: books.map(function (x) { return x.id; }), ticks: [], nums: {} };
+  sheet('<h3>' + esc('Add more to ' + name + '?') + '</h3><p class="set-intro">Books by the same author with no series yet. Tick the ones that belong.</p><ul class="rows">'
     + books.map(function (x) {
       const t = x.title || 'Untitled';
       return '<li class="sr-add-row">' + tickRow('sr-add-tick', x.id, false, esc(t))

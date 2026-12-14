@@ -124,3 +124,21 @@ test('add the rest: typing a number ticks the row in place and refreshes the but
   assert.deepEqual(ctx.SR_ADD.ticks, ['b1']); assert.equal(tick.attrs['aria-pressed'], 'false');
   assert.equal(ctx.sheetCalls, 0, 'no sheet re-render');
 });
+// Final fix 3: one spelling per series in Edit, Add a book, and the "Add more to …?" offer.
+test('series spelling: edit/add use Core.seriesSpelling; the offer compares by key', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.match(uiFn(html, 'editPatch'), /series: Core\.seriesSpelling\(S\.books, m\.series, b\.id\),/);
+  assert.match(uiFn(html, 'manualCandidate'), /series: Core\.seriesSpelling\(S\.books, m\.series\),/);
+  assert.match(uiFn(html, 'openSeriesAdd'), /const name = Core\.seriesSpelling\(S\.books, offer\.series\);[\s\S]*SR_ADD = \{ series: name,[\s\S]*esc\('Add more to ' \+ name \+ '\?'\)/);
+  const Core = loadCore();
+  const bk = (id, series, seriesNumber, authors) => ({ id, title: id, series, seriesNumber, authors: authors || ['A. Writer'], status: 'want' });
+  const ctx = { Core: Core, S: { books: [bk('me', ' Moon Court ', 1), bk('x', 'moon court', 2), bk('y', '', null)] } };
+  require('vm').runInNewContext(uiFn(html, 'seriesAddOffer') + 'this.seriesAddOffer = seriesAddOffer;', ctx);
+  const me = ctx.S.books[0];
+  assert.equal(ctx.seriesAddOffer(me, { series: 'Moon Court', seriesNumber: 1 }), null, 'padded stored name, same number: no offer');
+  assert.equal(ctx.seriesAddOffer(me, { series: '', seriesNumber: null }), null);
+  const offer = ctx.seriesAddOffer(me, { series: 'MOON COURT', seriesNumber: 3 });
+  assert.deepEqual(JSON.parse(JSON.stringify(offer)), { series: 'MOON COURT', ids: ['y'] });   // the saved book's own spelling comes first
+  ctx.S.books = [bk('a', 'Glass Tide', 1), bk('me', '', null), bk('y', '', null)];
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.seriesAddOffer(ctx.S.books[1], { series: 'glass tide', seriesNumber: 2 }))), { series: 'Glass Tide', ids: ['y'] });
+});
