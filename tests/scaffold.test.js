@@ -27,9 +27,15 @@ test('1.3: version, top patch note, Up next button and About card wiring', () =>
   assert.match(html, /const PATCH_NOTES = \[\n  \{v:12, ver:'1\.3', date:'2026-12-14', title:'Tidier tags'/);
   assert.match(html, /data-act="book-pin" data-id="' \+ id \+ '"[^\n]*\n\s*\+ busyAttr\('book-pin:' \+ b\.id\)/);
   assert.match(html, /'book-pin': function \(el\) \{[\s\S]*?pinnedWantCount\(\) >= MAX_PINS\) \{ toast\('Up next holds ' \+ MAX_PINS \+ ' books\. Take one off first\.'\); return; \}/);
-  assert.match(html, /Store\.update\('books', b\.id, \{ pinned: pin \}\)/);
-  assert.match(html, /<section class="card about"><h3>About this book<\/h3><p class="desc clamp" id="bk-desc">/);
-  assert.match(html, /description\.length > 240 \? '<button type="button" class="btn ghost small" data-act="desc-more"/);
+  assert.match(html, /const patch = pin \? \{ pinned: true, order: Core\.pinOrder\(S\.books, b\.id\) \} : \{ pinned: false \};\n\s*return Store\.update\('books', b\.id, patch\)/);
+  assert.match(html, /<section class="card about"><h3>About this book<\/h3><p class="desc' \+ \(descOpen \? '' : ' clamp'\) \+ '" id="bk-desc">/);
+  assert.doesNotMatch(html, /description\.length > 240/);
+  // More starts hidden; AFTER_RENDER.book shows it only when the clamped text overflows.
+  assert.match(html, /aria-expanded="' \+ descOpen \+ '"' \+ \(descOpen \? '' : ' hidden'\) \+ '>' \+ \(descOpen \? 'Less' : 'More'\)/);
+  assert.match(html, /AFTER_RENDER\.book = function \(\) \{[\s\S]*?btn\.hidden = !\(p\.scrollHeight > p\.clientHeight \+ 1\);/);
+  assert.match(html, /const descOpen = DESC_OPEN === b\.id;/);
+  assert.match(html, /DESC_OPEN = open \? route\.id : null;/);
+  assert.match(html, /\.btn\[hidden\]\{display:none\}/);
   assert.match(html, /\.desc\.clamp\{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden\}/);
   assert.doesNotMatch(html, /<details><summary>About this book/);
   assert.match(html, /head \+ about \+ progress \+ status \+ details/);

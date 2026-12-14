@@ -2356,6 +2356,15 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     a.forEach(function (b, i) { if (b.order !== i + 1) out[b.id] = i + 1; });
     return out;
   };
+  // The `order` for a want book pinned to Up next by its button: one past the highest order
+  // among the other pinned want books, or one past its own order when none is pinned.
+  Core.pinOrder = function (books, id) {
+    const list = (Array.isArray(books) ? books : []).map(Core.normalizeBook);
+    const others = list.filter(function (b) { return b.status === 'want' && b.pinned && b.id !== id; });
+    const own = list.find(function (b) { return b.id === id; });
+    const base = others.length ? Math.max.apply(null, others.map(function (b) { return b.order; })) : (own ? own.order : 0);
+    return base + 1;
+  };
 
   globalThis.Core = Core;
 })();
@@ -3364,6 +3373,12 @@ function sessionRow(s) {
     + (s.needsReview ? '<span class="flag">Needs review · the timer ran too long and was stopped. Not counted until you confirm it.</span>' : '')
     + sessionActs(s) + '</li>';
 }
+let DESC_OPEN = null;   // id of the book whose description is shown in full
+AFTER_RENDER.book = function () {
+  const p = document.getElementById('bk-desc'), btn = document.querySelector('#app [data-act="desc-more"]');
+  if (!p || !btn || !p.classList.contains('clamp')) return;
+  btn.hidden = !(p.scrollHeight > p.clientHeight + 1);
+};
 SCREENS.book = function () {
   const b = S.booksById[route.id];
   if (!b) return backHeader(TITLES.book) + '<p class="status">' + (S.user ? 'This book is not in your library.' : 'Loading…') + '</p>';
@@ -3398,8 +3413,10 @@ SCREENS.book = function () {
     + (b.status === 'want' ? '<div class="bk-actions"><button type="button" class="btn tonal" data-act="book-pin" data-id="' + id + '" data-focus-key="book-pin"'
       + busyAttr('book-pin:' + b.id) + '>' + (b.pinned ? 'Take off Up next' : 'Move to Up next') + '</button></div>' : '')
     + '</section>';
-  const about = b.description ? '<section class="card about"><h3>About this book</h3><p class="desc clamp" id="bk-desc">' + esc(b.description) + '</p>'
-    + (b.description.length > 240 ? '<button type="button" class="btn ghost small" data-act="desc-more" aria-controls="bk-desc" aria-expanded="false">More</button>' : '')
+  // More shows only when the clamped text overflows (AFTER_RENDER.book measures it); an open one stays open across redraws.
+  const descOpen = DESC_OPEN === b.id;
+  const about = b.description ? '<section class="card about"><h3>About this book</h3><p class="desc' + (descOpen ? '' : ' clamp') + '" id="bk-desc">' + esc(b.description) + '</p>'
+    + '<button type="button" class="btn ghost small" data-act="desc-more" data-focus-key="desc-more" aria-controls="bk-desc" aria-expanded="' + descOpen + '"' + (descOpen ? '' : ' hidden') + '>' + (descOpen ? 'Less' : 'More') + '</button>'
     + '</section>' : '';
   const urls = Core.lookupUrls(b);
   const details = '<section class="card"><h3>Details</h3>'
@@ -4398,12 +4415,14 @@ Object.assign(ACTIONS, {
     const pin = !b.pinned;
     if (pin && pinnedWantCount() >= MAX_PINS) { toast('Up next holds ' + MAX_PINS + ' books. Take one off first.'); return; }
     haptic();
-    return Store.update('books', b.id, { pinned: pin }).then(function () { toast(pin ? 'Moved to Up next' : 'Taken off Up next'); })
+    const patch = pin ? { pinned: true, order: Core.pinOrder(S.books, b.id) } : { pinned: false };
+    return Store.update('books', b.id, patch).then(function () { toast(pin ? 'Moved to Up next' : 'Taken off Up next'); })
       .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
   },
   'desc-more': function (el) {
     const p = document.getElementById('bk-desc'); if (!p) return;
     const open = p.classList.toggle('clamp') === false;
+    DESC_OPEN = open ? route.id : null;
     el.textContent = open ? 'Less' : 'More';
     el.setAttribute('aria-expanded', String(open));
   },

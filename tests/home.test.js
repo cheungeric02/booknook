@@ -77,3 +77,15 @@ test('reorder: applying the patch gives the dragged order in upNext', () => {
   const next = books.map((b) => (b.id in patch ? Object.assign({}, b, { order: patch[b.id] }) : b));
   assert.deepEqual(ids(C.upNext(next)), ['d', 'a', 'b', 'c']);
 });
+
+// 1.3: Move to Up next button puts the book after the ones already pinned.
+test('pinOrder: one past the highest pinned want order, else one past its own', () => {
+  const books = [bk('a', { pinned: true, order: 3 }), bk('b', { order: 7 }), bk('c', { pinned: true, order: 1 }),
+    bk('r', { status: 'reading', pinned: true, order: 50 })];
+  assert.equal(C.pinOrder(books, 'b'), 4);              // ignores the pinned reading book
+  assert.equal(C.pinOrder([bk('b', { order: 7 })], 'b'), 8);
+  assert.equal(C.pinOrder([bk('b')], 'b'), 1);          // never placed, nothing pinned
+  assert.equal(C.pinOrder([bk('a', { pinned: true }), bk('b', { order: 5 })], 'b'), 1);   // pinned but unplaced
+  assert.equal(C.pinOrder([bk('b', { pinned: true, order: 9 })], 'b'), 10);  // itself is not counted as "other"
+  assert.equal(C.pinOrder(null, 'x'), 1);
+});
