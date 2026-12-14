@@ -7037,6 +7037,27 @@ async function backupFirst() {
   try { const snap = await makeSnapshot(freshPreRestoreId); return snap.cloud || snap.device; }
   catch (err) { console.error('Backup failed', err); return false; }
 }
+// The one bulk book writer (tags, copy tags, add the rest, series rename/merge/spot): under the restore lock,
+// backup first (nothing changes without one), then makePlan(live books) -> { bookId: patch } is worked out again
+// from the live library (it may have changed while a sheet was open) and only those books are written.
+// Never rejects; the caller shows its own toasts. todo = books in the plan.
+async function writeBooksPlan(makePlan) {
+  let outcome = 'error', done = 0, failed = 0, todo = 0;
+  try {
+    await holdLibrary(async function () {
+      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
+      const plan = makePlan(liveState().books), ids = Object.keys(plan);
+      todo = ids.length;
+      renderEvery = 500;
+      await runPool(ids, 8, function (id) {
+        return Store.update('books', id, plan[id]).then(function () { done++; }, function (err) { console.error(err); failed++; });
+      });
+      outcome = 'done';
+    });
+  } catch (err) { console.error('Bulk change failed', err); }
+  finally { renderEvery = 0; }
+  return { outcome: outcome, done: done, failed: failed, todo: todo };
+}
 async function confirmImport() {
   const imp = IMP;
   if (!imp || imp.phase !== 'preview' || !imp.mapped) return;
@@ -7386,26 +7407,14 @@ async function writeTagChanges(changes) {
   if (TAGS_UI.writing) return;
   TAGS_UI.writing = true;
   if (route.name === 'tags') render();   // the bar's buttons show as busy
-  let outcome = 'error', done = 0, failed = 0, todo = 0;
-  try {
-    await holdLibrary(async function () {
-      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
-      const plan = Core.retagBooks(liveState().books, changes), ids = Object.keys(plan);
-      todo = ids.length;
-      renderEvery = 500;
-      await runPool(ids, 8, function (id) {
-        return Store.update('books', id, { tags: plan[id] }).then(function () { done++; }, function (err) { console.error(err); failed++; });
-      });
-      outcome = 'done';
-    });
-  } catch (err) { console.error('Tag change failed', err); }
-  finally { renderEvery = 0; TAGS_UI.writing = false; }
-  if (outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
-  else if (outcome !== 'done') toast('Couldn\'t save. Try again.');
+  const r = await writeBooksPlan(function (books) { return mapPlan(Core.retagBooks(books, changes), function (t) { return { tags: t }; }); });
+  TAGS_UI.writing = false;
+  if (r.outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
+  else if (r.outcome !== 'done') toast('Couldn\'t save. Try again.');
   else {
-    toast(!todo ? 'Nothing needed changing.' : failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Try again.'
-      : 'Updated ' + nounCount(done, 'book', 'books') + '. A backup was saved first.');
-    if (!failed) TAGS_UI.sel = [];   // on a partial failure keep the selection so "Try again" is one tap away
+    toast(!r.todo ? 'Nothing needed changing.' : r.failed ? 'Couldn\'t save ' + nounCount(r.failed, 'book', 'books') + '. Try again.'
+      : 'Updated ' + nounCount(r.done, 'book', 'books') + '. A backup was saved first.');
+    if (!r.failed) TAGS_UI.sel = [];   // on a partial failure keep the selection so "Try again" is one tap away
   }
   render();
 }
@@ -7577,24 +7586,14 @@ async function copySeriesTags() {
   SERIES_UI.copy = null;
   SERIES_UI.writing = true;
   if (route.name === 'series') render();   // Copy tags shows as busy
-  let outcome = 'error', done = 0, failed = 0, todo = 0;
-  try {
-    await holdLibrary(async function () {
-      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
-      const plan = Core.copyTagsPlan(liveState().books, key, fromId, tags), ids = Object.keys(plan);   // again, from the live library
-      todo = ids.length;
-      renderEvery = 500;
-      await runPool(ids, 8, function (id) {
-        return Store.update('books', id, { tags: plan[id] }).then(function () { done++; }, function (err) { console.error(err); failed++; });
-      });
-      outcome = 'done';
-    });
-  } catch (err) { console.error('Tag copy failed', err); }
-  finally { renderEvery = 0; SERIES_UI.writing = false; }
-  if (outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
-  else if (outcome !== 'done') toast('Couldn\'t save. Try again.');
-  else toast(!todo ? 'Nothing needed changing.' : failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Try again.'
-    : 'Added tags to ' + nounCount(done, 'book', 'books') + '. A backup was saved first.');
+  const r = await writeBooksPlan(function (books) {   // again, from the live library
+    return mapPlan(Core.copyTagsPlan(books, key, fromId, tags), function (t) { return { tags: t }; });
+  });
+  SERIES_UI.writing = false;
+  if (r.outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
+  else if (r.outcome !== 'done') toast('Couldn\'t save. Try again.');
+  else toast(!r.todo ? 'Nothing needed changing.' : r.failed ? 'Couldn\'t save ' + nounCount(r.failed, 'book', 'books') + '. Try again.'
+    : 'Added tags to ' + nounCount(r.done, 'book', 'books') + '. A backup was saved first.');
   render();
 }
 Object.assign(ACTIONS, {
@@ -7703,24 +7702,12 @@ async function addSeriesRest() {
   if (SR_ADD !== a || srAddWriting) return;
   SR_ADD = null;
   srAddWriting = true;
-  let outcome = 'error', done = 0, failed = 0, todo = 0;
-  try {
-    await holdLibrary(async function () {
-      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
-      const plan = Core.seriesAddPlan(liveState().books, a.series, picks), ids = Object.keys(plan);
-      todo = ids.length;
-      renderEvery = 500;
-      await runPool(ids, 8, function (id) {
-        return Store.update('books', id, plan[id]).then(function () { done++; }, function (err) { console.error(err); failed++; });
-      });
-      outcome = 'done';
-    });
-  } catch (err) { console.error('Series add failed', err); }
-  finally { renderEvery = 0; srAddWriting = false; }
-  if (outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
-  else if (outcome !== 'done') toast('Couldn\'t save. Try again.');
-  else toast(!todo ? 'Nothing needed changing.' : failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Try again.'
-    : 'Added ' + nounCount(done, 'book', 'books') + ' to ' + a.series + '. A backup was saved first.');
+  const r = await writeBooksPlan(function (books) { return Core.seriesAddPlan(books, a.series, picks); });
+  srAddWriting = false;
+  if (r.outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
+  else if (r.outcome !== 'done') toast('Couldn\'t save. Try again.');
+  else toast(!r.todo ? 'Nothing needed changing.' : r.failed ? 'Couldn\'t save ' + nounCount(r.failed, 'book', 'books') + '. Try again.'
+    : 'Added ' + nounCount(r.done, 'book', 'books') + ' to ' + a.series + '. A backup was saved first.');
   render();
 }
 Object.assign(ACTIONS, {
@@ -7880,26 +7867,14 @@ async function writeSeriesPlan(makePlan, afterAll) {
   if (SM_UI.writing) return;
   SM_UI.writing = true;
   if (route.name === 'seriesmgr') render();   // the buttons show as busy
-  let outcome = 'error', done = 0, failed = 0, todo = 0;
-  try {
-    await holdLibrary(async function () {
-      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
-      const plan = makePlan(liveState().books), ids = Object.keys(plan);
-      todo = ids.length;
-      renderEvery = 500;
-      await runPool(ids, 8, function (id) {
-        return Store.update('books', id, plan[id]).then(function () { done++; }, function (err) { console.error(err); failed++; });
-      });
-      outcome = 'done';
-    });
-  } catch (err) { console.error('Series change failed', err); }
-  finally { renderEvery = 0; SM_UI.writing = false; }
-  if (outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
-  else if (outcome !== 'done') toast('Couldn\'t save. Try again.');
+  const r = await writeBooksPlan(makePlan);
+  SM_UI.writing = false;
+  if (r.outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
+  else if (r.outcome !== 'done') toast('Couldn\'t save. Try again.');
   else {
-    toast(!todo ? 'Nothing needed changing.' : failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Try again.'
-      : 'Updated ' + nounCount(done, 'book', 'books') + '. A backup was saved first.');
-    if (!failed) afterAll();   // on a partial failure keep the selection so "Try again" is one tap away
+    toast(!r.todo ? 'Nothing needed changing.' : r.failed ? 'Couldn\'t save ' + nounCount(r.failed, 'book', 'books') + '. Try again.'
+      : 'Updated ' + nounCount(r.done, 'book', 'books') + '. A backup was saved first.');
+    if (!r.failed) afterAll();   // on a partial failure keep the selection so "Try again" is one tap away
   }
   render();
 }

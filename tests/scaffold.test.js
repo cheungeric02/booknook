@@ -142,3 +142,48 @@ test('series spelling: edit/add use Core.seriesSpelling; the offer compares by k
   ctx.S.books = [bk('a', 'Glass Tide', 1), bk('me', '', null), bk('y', '', null)];
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.seriesAddOffer(ctx.S.books[1], { series: 'glass tide', seriesNumber: 2 }))), { series: 'Glass Tide', ids: ['y'] });
 });
+// Final fix 4: every bulk book write goes through one backup-first writer.
+test('bulk writers: the four writers call writeBooksPlan; it backs up before runPool', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  ['writeTagChanges', 'copySeriesTags', 'addSeriesRest', 'writeSeriesPlan'].forEach(function (name) {
+    const src = uiFn(html.replace(/\nasync function /g, '\nfunction '), name);
+    assert.match(src, /= await writeBooksPlan\(/, name + ' calls writeBooksPlan');
+    assert.doesNotMatch(src, /runPool\(|backupFirst\(|Store\.update\(/, name + ' does not write on its own');
+  });
+  const helper = uiFn(html.replace(/\nasync function /g, '\nfunction '), 'writeBooksPlan');
+  assert.match(helper, /await holdLibrary\([\s\S]*if \(!\(await backupFirst\(\)\)\) \{ outcome = 'nobackup'; return; \}[\s\S]*makePlan\(liveState\(\)\.books\)[\s\S]*renderEvery = 500;[\s\S]*await runPool\(ids, 8,[\s\S]*finally \{ renderEvery = 0; \}/);
+  assert.match(uiFn(html.replace(/\nasync function /g, '\nfunction '), 'writeSeriesPlan'), /if \(!r\.failed\) afterAll\(\);/);
+});
+test('bulk writers: writeBooksPlan writes nothing without a backup and plans from the live books after it', async () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const i = html.indexOf('\nasync function writeBooksPlan(');
+  const src = html.slice(i + 1, html.indexOf('\n}\n', i) + 2);
+  const run = async function (backupOk, failIds) {
+    const log = [];
+    const ctx = {
+      renderEvery: 0, console: { error: function () {} },
+      holdLibrary: async function (fn) { log.push('hold'); return fn(); },
+      backupFirst: async function () { log.push('backup'); return backupOk; },
+      liveState: function () { log.push('live'); return { books: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }; },
+      runPool: async function (items, n, fn) { log.push('pool:' + n); for (const x of items) await fn(x); },
+      Store: { update: function (kind, id, patch) {
+        log.push('update:' + kind + ':' + id + ':' + JSON.stringify(patch) + ':every' + ctx.renderEvery);
+        return failIds.indexOf(id) >= 0 ? Promise.reject(new Error('no')) : Promise.resolve();
+      } }
+    };
+    require('vm').runInNewContext(src + 'this.writeBooksPlan = writeBooksPlan;', ctx);
+    const r = await ctx.writeBooksPlan(function (books) {
+      log.push('plan:' + books.map(function (b) { return b.id; }).join(''));
+      return { a: { series: 'Moon Saga' }, c: { series: 'Moon Saga' } };
+    });
+    return { r: JSON.parse(JSON.stringify(r)), log: log, every: ctx.renderEvery };
+  };
+  const no = await run(false, []);
+  assert.deepEqual(no.r, { outcome: 'nobackup', done: 0, failed: 0, todo: 0 });
+  assert.deepEqual(no.log, ['hold', 'backup']);
+  const ok = await run(true, ['c']);
+  assert.deepEqual(ok.r, { outcome: 'done', done: 1, failed: 1, todo: 2 });
+  assert.deepEqual(ok.log, ['hold', 'backup', 'live', 'plan:abc', 'pool:8',
+    'update:books:a:{"series":"Moon Saga"}:every500', 'update:books:c:{"series":"Moon Saga"}:every500']);
+  assert.equal(ok.every, 0, 'renderEvery reset');
+});
