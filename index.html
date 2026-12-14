@@ -54,9 +54,10 @@ h1{font-size:30px;line-height:1.1} h2{font-size:22px} h3{font-size:18px}
 #app{display:block;max-width:720px;margin:0 auto;padding:18px 18px calc(104px + env(safe-area-inset-bottom));transition:opacity var(--dur-1) var(--ease)}
 #app.fade{opacity:0}
 /* entrance stagger: showRoute's paint() adds #app.enter for ~600ms after a route change (never on a store re-render,
-   never under reduced motion). The first 8 siblings arrive 30ms apart; .no-enter marks where a cover flight lands. */
+   never under reduced motion). The first 8 siblings arrive 30ms apart; .no-enter marks where a cover flight lands.
+   Cards (a few per screen) always enter; library rows/tiles only the first 16 in their list (the rest just appear). */
 @keyframes enter-up{from{opacity:0;transform:translateY(10px)}}
-#app.enter :is(.card,.lib-row,.lib-item):not(.no-enter){animation:enter-up var(--dur-2) var(--ease-emph) calc(var(--i,0) * 30ms) backwards}
+#app.enter :is(.card,:is(.lib-row,.lib-item):nth-child(-n+16)):not(.no-enter){animation:enter-up var(--dur-2) var(--ease-emph) calc(var(--i,0) * 30ms) backwards}
 #app.enter :is(.card,.lib-row,.lib-item):nth-child(2){--i:1} #app.enter :is(.card,.lib-row,.lib-item):nth-child(3){--i:2} #app.enter :is(.card,.lib-row,.lib-item):nth-child(4){--i:3} #app.enter :is(.card,.lib-row,.lib-item):nth-child(5){--i:4} #app.enter :is(.card,.lib-row,.lib-item):nth-child(6){--i:5} #app.enter :is(.card,.lib-row,.lib-item):nth-child(7){--i:6} #app.enter :is(.card,.lib-row,.lib-item):nth-child(8){--i:7}
 
 /* screen transitions (View Transitions API): showRoute() sets html[data-nav=forward|back|tab] for as long as one runs.
@@ -148,6 +149,7 @@ html[data-nav=back]::view-transition-old(hero-cover):only-child{animation:vt-her
 /* sheets and toast */
 #sheet .scrim{position:fixed;inset:0;bottom:var(--kb,0px);z-index:40;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.45);opacity:0;transition:opacity var(--dur-2) var(--ease)}
 #sheet.open .scrim{opacity:1}
+#sheet:not(.open){pointer-events:none}   /* a closing sheet (sliding down for --dur-2) takes no more taps */
 #sheet.on-timer{color:var(--text);color-scheme:dark}
 .sheet{background:var(--surface);width:100%;max-width:560px;max-height:90vh;max-height:90%;overflow:auto;border-radius:28px 28px 0 0;padding:16px 18px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;transform:translateY(100%);transition:transform var(--dur-2) var(--ease-exit)}
 #sheet.open .sheet{transform:none;transition-timing-function:var(--ease-emph)}   /* slides up on open, back down on close (hideSheet waits --dur-2) */
@@ -3163,9 +3165,9 @@ function showRoute(r, kind) {
     enterStagger();
   }
   const app = $('#app');
-  clearTimeout(fadeTimer);
+  clearTimeout(fadeTimer); fadeTimer = null;   // nulled here: render() waits while fadeTimer is set
   if (canGlide(kind)) {
-    fadeTimer = null; app.classList.remove('fade');
+    app.classList.remove('fade');
     const seq = navSeq, heroId = live ? heroLeave(from, r, kind) : '';
     document.documentElement.setAttribute('data-nav', kind);
     navPending = true;

@@ -105,7 +105,10 @@ test('toast rises in, keeping its centring', () => {
 });
 test('entrance stagger: only from paint(), cleared by any plain render, off under reduced motion', () => {
   assert.match(html, /@keyframes enter-up\{from\{opacity:0;transform:translateY\(10px\)\}\}/);
-  assert.ok(html.includes('#app.enter :is(.card,.lib-row,.lib-item):not(.no-enter){animation:enter-up var(--dur-2) var(--ease-emph) calc(var(--i,0) * 30ms) backwards}'));
+  // capped: cards always, library rows/tiles only the first 16 in their list (an unvirtualised library never starts hundreds)
+  assert.ok(html.includes('#app.enter :is(.card,:is(.lib-row,.lib-item):nth-child(-n+16)):not(.no-enter){animation:enter-up var(--dur-2) var(--ease-emph) calc(var(--i,0) * 30ms) backwards}'));
+  assert.ok(!html.includes('#app.enter :is(.card,.lib-row,.lib-item):not(.no-enter){animation'), 'no uncapped entrance rule');
+  assert.equal(html.split('animation:enter-up').length - 1, 1, 'one entrance animation rule');
   for (let n = 2; n <= 8; n++) assert.ok(html.includes('#app.enter :is(.card,.lib-row,.lib-item):nth-child(' + n + '){--i:' + (n - 1) + '}'), 'nth ' + n);
   assert.ok(!html.includes(':nth-child(9){--i'));
   // paint() is the only caller
@@ -120,6 +123,19 @@ test('entrance stagger: only from paint(), cleared by any plain render, off unde
   assert.match(render, /if \(fadeTimer \|\| navPending\) return;[^\n]*\n\s*const app = \$\('#app'\);\n\s*if \(!app\) return;\n\s*endStagger\(\);/);
   // the element a cover lands in on Back stays still, so the flight lands where it was measured
   assert.match(html, /function heroLand\(id, kind\) \{[\s\S]*?closest\('\.card, \.lib-row, \.lib-item'\)[\s\S]*?classList\.add\('no-enter'\)/);
+});
+test('a closing sheet takes no taps; an open one does', () => {
+  assert.ok(html.includes('#sheet:not(.open){pointer-events:none}'));
+  assert.ok(!/#sheet\.open[^{]*\{[^}]*pointer-events:none/.test(html), 'an open sheet is never blocked');
+  // hideSheet drops .open before its --dur-2 wait; sheet() re-adds it synchronously after the reflow
+  assert.match(html, /function hideSheet\(\) \{[\s\S]*?host\.classList\.remove\('open'\);\n\s*clearTimeout\(host\._timer\);\n\s*host\._timer = setTimeout/);
+  assert.match(html, /if \(!wasOpen\) \{ host\.classList\.remove\('open'\); void host\.offsetWidth; \}[^\n]*\n\s*host\.classList\.add\('open'\);/);
+});
+test('fadeTimer is nulled wherever it is cleared, so render() never waits on a dead timer', () => {
+  const clears = html.split('clearTimeout(fadeTimer)').length - 1;
+  const nulled = html.split('clearTimeout(fadeTimer); fadeTimer = null;').length - 1;
+  assert.ok(clears >= 1);
+  assert.equal(nulled, clears);
 });
 test('Back flight: a cover under the bottom nav bar is not on screen; the rail changes nothing', () => {
   const f = html.match(/function onScreen\(el\) \{([\s\S]*?)\n\}/)[1];
