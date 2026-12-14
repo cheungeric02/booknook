@@ -1421,7 +1421,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.splitJoinedTag = function (tag) {
     return str(tag)
       .replace(/([a-z])([A-Z])/g, '$1 $2')
-      .replace(/([A-Z]{2,})([A-Z][a-z])/g, '$1 $2')
+      .replace(/([A-Z]{2,})([A-Z][a-z]{2,})/g, '$1 $2')   // {2,} keeps plural acronyms (ARCs, TBRs) whole
       .replace(/\s+/g, ' ').trim();
   };
   Core.tagSplitPlan = function (books) {
@@ -1436,6 +1436,8 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const ch = obj(changes), out = {};
     arr(books).forEach(function (b) {
       const book = obj(b), cur = arr(book.tags);
+      // Only books that carry a changed tag; never tidy an unrelated book's own messy tags.
+      if (!cur.some(function (t) { return hasOwn(ch, str(t).trim().toLowerCase()); })) return;
       const next = noteTags(cur.map(function (t) {
         const k = str(t).trim().toLowerCase();
         return hasOwn(ch, k) ? str(ch[k]) : t;
@@ -6839,7 +6841,7 @@ async function writeTagChanges(changes) {
   else {
     toast(!todo ? 'Nothing needed changing.' : failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Try again.'
       : 'Updated ' + nounCount(done, 'book', 'books') + '. A backup was saved first.');
-    TAGS_UI.sel = [];
+    if (!failed) TAGS_UI.sel = [];   // on a partial failure keep the selection so "Try again" is one tap away
   }
   render();
 }

@@ -40,6 +40,10 @@ test('splitJoinedTag: leaves all-caps, one-word and already-spaced tags alone', 
   });
 });
 
+test('splitJoinedTag: plural acronyms stay whole', () => {
+  ['ARCs', 'TBRs', 'OTPs'].forEach((t) => assert.equal(C.splitJoinedTag(t), t));
+});
+
 // ---- tagSplitPlan ----
 test('tagSplitPlan: lists only tags that would change, with book counts', () => {
   assert.deepEqual(plain(C.tagSplitPlan(BOOKS)), [{ from: 'ReverseHarem', to: 'Reverse Harem', count: 2 }]);
@@ -68,6 +72,11 @@ test('retagBooks: no changes gives {} and inputs are not mutated', () => {
   C.retagBooks(BOOKS, changes);
   assert.deepEqual(plain(BOOKS), copy);
   assert.deepEqual(changes, { reverseharem: 'Reverse Harem', ya: '' });
+});
+
+test('retagBooks: a book without a changed tag is left alone even if its own tags are messy', () => {
+  const books = [{ id: 'm', tags: ['Fantasy ', 'fantasy'] }, { id: 'n', tags: ['RomCom', 'Fantasy ', 'fantasy'] }];
+  assert.deepEqual(plain(C.retagBooks(books, { romcom: 'Romance' })), { n: ['Romance', 'Fantasy'] });
 });
 
 // ---- findTags (the Tags screen's "Find a tag" box) ----
