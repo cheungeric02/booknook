@@ -21,7 +21,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
 <style>
 :root{
-  --ease:cubic-bezier(.2,0,0,1); --dur-1:150ms; --dur-2:300ms;
+  --ease:cubic-bezier(.2,0,0,1); --dur-1:150ms; --dur-2:300ms; --dur-3:420ms;
+  --ease-emph:cubic-bezier(.05,.7,.1,1); --ease-exit:cubic-bezier(.3,0,.8,.15);
+  --ease-spring:linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 20.5%, 1.043 24.6%, 1.035 29.3%, 1.007 38.3%, .997 46.7%, 1);
   --serif:'Cormorant Garamond',Georgia,'Times New Roman',serif;
   --sans:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
   --r:20px;
@@ -38,7 +40,7 @@
   --brass:#83622a; --wood1:#8a5f3a; --wood2:#5e3e24; --paper:#fffaf0;
   --danger:#a1392b; --danger-ink:#fff6f0; --danger-text:#a1392b;
 }
-@media (prefers-reduced-motion:reduce){:root{--dur-1:0ms; --dur-2:0ms}}
+@media (prefers-reduced-motion:reduce){:root{--dur-1:0ms; --dur-2:0ms; --dur-3:0ms}}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
 body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.4;-webkit-tap-highlight-color:transparent}
@@ -51,6 +53,45 @@ h1{font-size:30px;line-height:1.1} h2{font-size:22px} h3{font-size:18px}
 /* shell: bottom nav at <= 700px, nav rail wider */
 #app{display:block;max-width:720px;margin:0 auto;padding:18px 18px calc(104px + env(safe-area-inset-bottom));transition:opacity var(--dur-1) var(--ease)}
 #app.fade{opacity:0}
+
+/* screen transitions (View Transitions API): showRoute() sets html[data-nav=forward|back|tab] for as long as one runs.
+   Only transform and opacity move. Where the API is missing, or under reduced motion, #app.fade above is used instead. */
+@keyframes vt-out{to{opacity:0}}
+@keyframes vt-out-left{to{opacity:0;transform:translateX(-6%)}}
+@keyframes vt-out-right{to{opacity:0;transform:translateX(8%)}}
+@keyframes vt-in-right{from{opacity:0;transform:translateX(8%)}}
+@keyframes vt-in-left{from{opacity:0;transform:translateX(-6%)}}
+@keyframes vt-in-up{from{opacity:0;transform:translateY(8px)}}
+html[data-nav]::view-transition-old(root),html[data-nav]::view-transition-new(root){mix-blend-mode:normal}   /* the default plus-lighter over-brightens unequal fades */
+html[data-nav=forward]::view-transition-old(root){animation:vt-out-left var(--dur-3) var(--ease-exit) both}
+html[data-nav=forward]::view-transition-new(root){animation:vt-in-right var(--dur-3) var(--ease-emph) both}
+html[data-nav=back]::view-transition-old(root){animation:vt-out-right var(--dur-3) var(--ease-exit) both}
+html[data-nav=back]::view-transition-new(root){animation:vt-in-left var(--dur-3) var(--ease-emph) both}
+html[data-nav=tab]::view-transition-old(root){animation:vt-out var(--dur-1) var(--ease) both}
+html[data-nav=tab]::view-transition-new(root){animation:vt-in-up var(--dur-2) var(--ease-emph) calc(var(--dur-1) * .5) both}
+/* still layers: the nav bar, the toast and an open sheet are their own snapshots, so they never slide with the screen.
+   Each is shown live in its place (new) with its frozen copy (old) hidden. All three are position:fixed already,
+   so the name adds no stacking context of its own. */
+#nav{view-transition-name:nav}
+#toast{view-transition-name:toast}
+#sheet .scrim{view-transition-name:sheet}
+::view-transition-group(nav),::view-transition-group(toast),::view-transition-group(sheet){animation:none}
+::view-transition-old(nav),::view-transition-old(toast),::view-transition-old(sheet){animation:none;display:none}
+::view-transition-new(nav),::view-transition-new(toast),::view-transition-new(sheet){animation:none;mix-blend-mode:normal}
+/* a sheet that closes with the screen change is only in the old snapshot: it fades out where it is */
+::view-transition-old(sheet):only-child{display:block;animation:vt-out var(--dur-1) var(--ease) both}
+/* cover flight: the one element named hero-cover morphs from the tapped cover to the book page cover (and back).
+   The old picture stays solid under the new one, then fades, so the page never shows through mid-flight. */
+@keyframes vt-hero-old{0%,40%{opacity:1} to{opacity:0}}
+@keyframes vt-hero-new{from{opacity:0} 40%,to{opacity:1}}
+@keyframes vt-hero-left{to{opacity:0;transform:translateX(-6vw)}}
+@keyframes vt-hero-right{to{opacity:0;transform:translateX(8vw)}}
+html[data-nav]::view-transition-group(hero-cover){animation-duration:var(--dur-3);animation-timing-function:var(--ease-emph)}
+html[data-nav]::view-transition-old(hero-cover){mix-blend-mode:normal;animation:vt-hero-old var(--dur-3) linear both}
+html[data-nav]::view-transition-new(hero-cover){mix-blend-mode:normal;animation:vt-hero-new var(--dur-3) linear both}
+/* no cover to land on (off screen, or a screen without one): the cover leaves with its screen (vw = the screen's own % shift) */
+html[data-nav=forward]::view-transition-old(hero-cover):only-child{animation:vt-hero-left var(--dur-3) var(--ease-exit) both}
+html[data-nav=back]::view-transition-old(hero-cover):only-child{animation:vt-hero-right var(--dur-3) var(--ease-exit) both}
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:space-around;background:var(--bg2);border-top:1px solid var(--line);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
 .nav[hidden]{display:none}
 .nav button{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:64px;font-size:12px;font-weight:500;color:var(--muted);padding:4px 8px;transition:color var(--dur-1) var(--ease)}
@@ -2370,6 +2411,17 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return base + 1;
   };
 
+  // ---- navigation ----
+  // How a move between two routes ({name, id?}) animates: the four tabs fade through each other,
+  // the same screen does not move, Back (isPop) slides back and anything else slides forward.
+  const NAV_TABS = ['home', 'library', 'calendar', 'stats'];
+  Core.navKind = function (from, to, isPop) {
+    const a = obj(from), b = obj(to);
+    if (NAV_TABS.indexOf(a.name) >= 0 && NAV_TABS.indexOf(b.name) >= 0) return 'tab';
+    if (a.name === b.name && (a.id || null) === (b.id || null)) return 'none';
+    return isPop ? 'back' : 'forward';
+  };
+
   globalThis.Core = Core;
 })();
 </script>
@@ -2957,24 +3009,157 @@ function cleanRoute(r) {
   return out;
 }
 let fadeTimer = null;
-function showRoute(r) {
+
+// ---- screen transitions (View Transitions API) ----
+// showRoute() wraps its one render in document.startViewTransition: screens slide (forward/back) or
+// fade through (tabs) and one cover flies between a list and the book page. At most one transition
+// runs; a newer navigation skips it. Without the API, or under reduced motion, the #app.fade path runs.
+let navVT = null;          // the running transition
+let navPending = false;    // its update has not run yet: the DOM still shows the screen being left
+let navSeq = 0;            // tells a skipped transition's late update from the current one
+let navSafety = null;
+let navTap = null;         // the cover inside the tapped [data-go="book"] element, during that click only
+let heroEls = [];          // what carries view-transition-name:hero-cover (never more than one element)
+const reduceMQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+function canGlide(kind) {
+  return kind !== 'none' && typeof document.startViewTransition === 'function'
+    && !(reduceMQ && reduceMQ.matches) && durMs('--dur-3') > 0;
+}
+function nameHero(el) { el.style.setProperty('view-transition-name', 'hero-cover'); heroEls.push(el); }
+function clearHero() {
+  heroEls.forEach(function (el) { el.style.removeProperty('view-transition-name'); });
+  heroEls = [];
+}
+// Some part of el can be seen: inside the window and inside every scrolling or clipping ancestor.
+function onScreen(el) {
+  if (!el || !el.isConnected) return false;
+  const r = el.getBoundingClientRect();
+  let l = Math.max(r.left, 0), t = Math.max(r.top, 0), rt = Math.min(r.right, window.innerWidth), b = Math.min(r.bottom, window.innerHeight);
+  for (let p = el.parentElement; p && p !== document.body && rt > l && b > t; p = p.parentElement) {
+    const cs = getComputedStyle(p);
+    if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+    const pr = p.getBoundingClientRect();
+    if (cs.overflowX !== 'visible') { l = Math.max(l, pr.left); rt = Math.min(rt, pr.right); }
+    if (cs.overflowY !== 'visible') { t = Math.max(t, pr.top); b = Math.min(b, pr.bottom); }
+  }
+  return rt > l && b > t;
+}
+function heroCovers(id) {
+  return Array.prototype.filter.call(document.querySelectorAll('#app [data-hero]'), function (el) {
+    return el.getAttribute('data-hero') === 'book-' + id;
+  });
+}
+function pageCover(id) { return heroCovers(id).find(function (el) { return el.classList.contains('l'); }) || null; }
+// The cover that takes off, named before the old screen is snapshotted: the tapped one on the way
+// into a book page, the page's own on Back. Returns the book id, or '' when nothing flies.
+function heroLeave(from, to, kind) {
+  let el = null, id = '';
+  if (kind === 'forward' && to.name === 'book' && to.id && navTap && navTap.getAttribute('data-hero') === 'book-' + to.id) { id = to.id; el = navTap; }
+  else if (kind === 'back' && from.name === 'book' && from.id) { id = from.id; el = pageCover(id); }
+  if (!el || !onScreen(el)) return '';
+  nameHero(el);
+  return id;
+}
+// Where it lands, named once the new screen is in place: the book page's cover, or on Back the
+// first cover of that book that can be seen. None: nothing is named and the cover leaves with its screen.
+function heroLand(id, kind) {
+  const el = kind === 'back' ? heroCovers(id).find(onScreen) : pageCover(id);
+  if (el) nameHero(el);
+}
+function endNav() {
+  navVT = null;
+  document.documentElement.removeAttribute('data-nav');
+  clearHero();
+}
+// Before a new navigation: its transition and any update still waiting belong to the past.
+function stopNav() {
+  const vt = navVT;
+  navSeq++; navPending = false;
+  clearTimeout(navSafety); navSafety = null;
+  if (!vt) return;
+  endNav();
+  try { vt.skipTransition(); } catch (e) {}
+}
+
+// Scroll position per screen, kept when it is left and put back by Back (in memory only).
+const scrollPos = new Map();
+const SCROLL_KEEP = 30;
+function routeKey(r) { return r.name + '|' + (r.id || ''); }
+function keepScroll(r) {
+  const k = routeKey(r);
+  scrollPos.delete(k);   // newest last
+  scrollPos.set(k, window.scrollY);
+  if (scrollPos.size > SCROLL_KEEP) scrollPos.delete(scrollPos.keys().next().value);
+}
+try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {}   // the browser's own restore would move the old screen under the snapshot
+
+// kind: 'tab' | 'forward' | 'back' | 'none' (Core.navKind); callers that do not say get a forward move.
+function showRoute(r, kind) {
+  const from = route, live = !fadeTimer && !navPending;   // live: the DOM shows `from`, not a screen still waiting to be replaced
+  if (!kind) kind = Core.navKind(from, r, false);
   stopTick();                                   // the 1 s timer tick never outlives its screen
   if (r.name === 'timer' && route.name !== 'timer') timerDetails = false;
   if (r.name === 'settings' && route.name !== 'settings') resetSettingsDrafts();
   if (route.name === 'import' && r.name !== 'import' && IMP && IMP.phase !== 'writing') dropImport();   // a pending import never outlives its screen
+  if (live) keepScroll(from);
+  stopNav();
   route = r;
   const sh = $('#sheet'); if (sh) sh.classList.toggle('on-timer', r.name === 'timer' && !isWide());   // sheets over the timer stay dark
   if (r.name !== 'add') { stopScan(); clearTimeout(searchTimer); }   // camera and pending search never outlive Add
   hideSheet();
   updateNav();
-  const app = $('#app'), ms = durMs('--dur-1');
+  const y = kind === 'back' ? scrollPos.get(routeKey(r)) || 0 : 0;   // Back returns to where the screen was left
+  // The one place a route change renders, on every path below. Anything that should happen once per
+  // navigation, right after the new screen is in the DOM (never on a store re-render), belongs here.
+  function paint() {
+    render();
+    window.scrollTo(0, y);
+  }
+  const app = $('#app');
   clearTimeout(fadeTimer);
-  if (!ms) { render(); window.scrollTo(0, 0); return; }
+  if (canGlide(kind)) {
+    fadeTimer = null; app.classList.remove('fade');
+    const seq = navSeq, heroId = live ? heroLeave(from, r, kind) : '';
+    document.documentElement.setAttribute('data-nav', kind);
+    navPending = true;
+    const update = function () {
+      if (seq !== navSeq || !navPending) return;   // skipped by a newer navigation, or already done
+      navPending = false;
+      clearHero();
+      // A sheet that was closing is emptied now, so it is in the old snapshot only: an element that
+      // is in the new snapshot and then goes away would abort the transition.
+      if (sh && !sheetOpen()) { clearTimeout(sh._timer); sh.innerHTML = ''; }
+      paint();
+      if (heroId) heroLand(heroId, kind);
+    };
+    let vt = null;
+    try { vt = document.startViewTransition(update); } catch (e) { console.error(e); }
+    if (!vt) { update(); endNav(); return; }
+    navVT = vt;
+    const over = function () {
+      if (navVT !== vt) return;
+      clearTimeout(navSafety); navSafety = null;
+      endNav();
+      if (renderDirty) requestRender();   // store changes that waited for the transition
+    };
+    // Safety net: whatever the browser does, the new screen is up and the transition state is gone by now.
+    navSafety = setTimeout(function () {
+      if (navVT !== vt) return;
+      update();
+      try { vt.skipTransition(); } catch (e) {}
+      over();
+    }, 1500);
+    vt.finished.then(over, over);
+    vt.ready.catch(function () {});   // rejects when skipped
+    vt.updateCallbackDone.catch(function (e) { console.error(e); });
+    return;
+  }
+  const ms = durMs('--dur-1');
+  if (!ms) { paint(); return; }
   app.classList.add('fade');
   fadeTimer = setTimeout(function () {
     fadeTimer = null;
-    render();
-    window.scrollTo(0, 0);
+    paint();
     app.classList.remove('fade');
   }, ms);
 }
@@ -2987,7 +3172,7 @@ function go(r) {
   if (sheetEntry) { sheetEntry = false; history.replaceState(state, ''); }   // reuse the open sheet's entry
   else if (TABS.indexOf(route.name) >= 0 && TABS.indexOf(next.name) >= 0) history.replaceState(state, '');   // tab hop: Back skips it
   else history.pushState(state, '');
-  showRoute(next);
+  showRoute(next, Core.navKind(route, next, false));
 }
 window.addEventListener('popstate', function (e) {
   if (ignorePop > 0) { ignorePop--; if (!ignorePop) flushHistory(); return; }
@@ -2995,7 +3180,7 @@ window.addEventListener('popstate', function (e) {
   hideSheet();
   const next = cleanRoute(e.state && e.state.route);
   if (sameRoute(next, route)) return;
-  showRoute(next);
+  showRoute(next, Core.navKind(route, next, true));
 });
 
 // ---- nav (built once, only its state changes) ----
@@ -3028,7 +3213,7 @@ const SCREENS = {
 // coalesced, and deferred while a text field in #app has focus so typing is never wiped.
 let renderDirty = false;
 function render() {
-  if (fadeTimer) return;   // the running fade renders when it finishes
+  if (fadeTimer || navPending) return;   // the running fade, or the transition about to start, renders when it is ready
   const app = $('#app');
   if (!app) return;
   renderDirty = false; editGroup = null;
@@ -3085,6 +3270,7 @@ function queueRender() {
   renderQueued = true;
   Promise.resolve().then(function () {
     renderQueued = false;
+    if (navVT) { renderDirty = true; return; }   // not under a running screen transition (it would cut it short); redrawn when it ends
     const f = editingField();
     if (f || pointerActive) {
       if (f && !editGroup) editGroup = fieldGroup(f);
@@ -3098,7 +3284,7 @@ const scheduleRender = requestRender;
 // Run a deferred render once nothing is being edited or pressed. After a press/click it renders
 // unless focus sits in a text field of the editing group (tapping a button ends the deferral).
 function flushDeferred() {
-  if (!renderDirty || pointerActive || !document.hasFocus()) return;
+  if (!renderDirty || navVT || pointerActive || !document.hasFocus()) return;   // a running screen transition redraws when it ends
   const a = editingField();
   if (a && !editGroup) editGroup = fieldGroup(a);
   if (a && fieldGroup(a) === editGroup) return;
@@ -3158,10 +3344,15 @@ const ACTIONS = {
   }
 };
 document.addEventListener('click', function (e) {
-  const navBtn = e.target.closest('[data-nav]');
+  const navBtn = e.target.closest('#nav [data-nav]');   // #nav only: <html> itself carries data-nav during a screen transition
   if (navBtn) { haptic(); go({ name: navBtn.getAttribute('data-nav') }); return; }
   const goEl = e.target.closest('[data-go]');
-  if (goEl) { go({ name: goEl.getAttribute('data-go'), id: goEl.getAttribute('data-id') || undefined }); return; }
+  if (goEl) {
+    const name = goEl.getAttribute('data-go');
+    navTap = name === 'book' ? goEl.querySelector('[data-hero]') : null;   // this cover flies into the book page
+    try { go({ name: name, id: goEl.getAttribute('data-id') || undefined }); } finally { navTap = null; }
+    return;
+  }
   const actEl = e.target.closest('[data-act]');
   if (actEl && !actEl.disabled) runAction(actEl.getAttribute('data-act'), actEl, e);
 });
