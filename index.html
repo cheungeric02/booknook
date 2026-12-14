@@ -550,6 +550,10 @@ body:has(.upd) .imp-bar{bottom:calc(144px + env(safe-area-inset-bottom))}
 .tick-row[aria-pressed=true] .tick:after{content:"\2713";font-size:14px;font-weight:700;line-height:1}
 .tags-bar .btn.tags-clear{background:transparent;color:var(--text);padding:8px 12px}
 #tags-name-err:empty,#tags-sugg:empty{display:none}
+/* Library → Series and Settings → Series (2.0) */
+.lib-mode{margin-bottom:12px}
+.bar.thin{display:block;height:4px;margin-top:4px}
+#sm-name-err:empty,#sm-sugg:empty{display:none}
 /* series page (2.0) */
 .sr-link{display:inline-flex;align-items:center;min-height:44px;text-align:left;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--brass)}
 .sr-count{font-weight:600}
@@ -596,8 +600,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 const PATCH_NOTES = [
+  {v:14, ver:'2.0', date:'2026-12-14', title:'Series', notes:['Books can belong to a series. Tap the series on a book to see every book in order, how many you\'ve read and which one is next.','Set how many books a series has, and the ones you don\'t have yet show up with a Find button.','Typing a series on a book suggests the ones you already have. Then add the author\'s other books to it in one go.','Copy tags from one book to the rest of its series.','Finish a book in a series and Book Nook offers the next one: move it to Up next, or find it if you don\'t have it.','Library → Series lists all your series and how far you are in each.','Settings → Series lets you rename or merge series, and finds series written in titles, like "(Moon Court, #2)". You see the list first, and a backup is saved before anything changes.']},
   {v:13, ver:'1.4', date:'2026-12-14', title:'Smoother moves', notes:['Tap a book and its cover glides into the book page, then back to its spot when you go back.','Screens slide in and out, and switching tabs fades softly.','Going back returns you to where you were in a long list.','Buttons, sheets and messages move with a little bounce. If your phone is set to reduce motion, all of this stays off.']},
   {v:12, ver:'1.3', date:'2026-12-14', title:'Tidier tags', notes:['Settings → Tags lists every tag with how many books have it. Rename, merge or remove tags in a few taps.','Fix spacing turns joined-up tags like ReverseHarem into Reverse Harem. You see the list first, and a backup is saved before anything changes.','Typing in a book\'s tags now suggests the tags you already use. The full list is still there under All tags.','A book\'s page shows what it\'s about, with More to read the rest.','Want to read books have a Move to Up next button on their page.']},
   {v:11, ver:'1.2', date:'2026-12-11', title:'Fill in missing covers', notes:['Settings → Bookmory → Missing covers looks for a cover for every book that doesn\'t have one.','Edit a book → Choose a cover to pick a different one.','Imported Kindle books set to Kindle Unlimited by mistake? Settings → Bookmory → Set back to Bought switches them back. Both buttons now ask first.','No cover found? Edit a book → Use a photo to take a picture or pick one from your phone.']},
@@ -3031,8 +3036,8 @@ const GATE = { mode: TEST_MODE ? null : 'loading' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'tags', 'series'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', tags: 'Tags', series: 'Series' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'tags', 'series', 'seriesmgr'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', tags: 'Tags', series: 'Series', seriesmgr: 'Series' };
 let IMP = null;   // the pending Bookmory import: in memory only (a reload drops it)
 const NAV = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['calendar', '▦', 'Calendar'], ['stats', '◔', 'Stats']];
 const ICON_GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>';
@@ -3649,7 +3654,8 @@ document.addEventListener('error', function (e) {
 }, true);
 
 // ---- Library (filters/sort/view live here, not in storage) ----
-const LIB = { q: '', status: '', format: '', tag: '', rating: 0, year: 0, sort: 'recent', view: 'grid' };
+// mode: 'books' (the shelves, with filters) or 'series' (one row per series).
+const LIB = { q: '', status: '', format: '', tag: '', rating: 0, year: 0, sort: 'recent', view: 'grid', mode: 'books' };
 const LIB_SORTS = [['recent', 'Recent'], ['title', 'Title'], ['author', 'Author'], ['rating', 'Rating'], ['added', 'Added']];
 function libFiltered() {
   return Core.filterBooks(S.books, { q: LIB.q, status: LIB.status, format: LIB.format, tag: LIB.tag, rating: LIB.rating, year: LIB.year }, LIB.sort);
@@ -3684,11 +3690,29 @@ function libFiltersHtml() {
     + libSelect('sort', 'Sort by', LIB_SORTS.map(function (s) { return [s[0], 'Sort: ' + s[1]]; })) + '</div>';
 }
 function bookLabel(b) { return b.title + (b.authors.length ? ' by ' + b.authors.join(', ') : ''); }
+function libModeHtml() {
+  return '<div class="seg lib-mode" role="group" aria-label="Show">' + [['books', 'Books'], ['series', 'Series']].map(function (m) {
+    const on = LIB.mode === m[0];
+    return '<button type="button" data-act="lib-mode" data-v="' + m[0] + '" data-focus-key="lib-mode-' + m[0] + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '">' + m[1] + '</button>';
+  }).join('') + '</div>';
+}
+// Library → Series: one row per series with how many she has read (of the total if set, else of the books she has).
+function libSeriesHtml() {
+  const list = Core.seriesList(S.books, S.settings.seriesInfo);
+  if (!list.length) return '<div class="empty"><p>No series yet. Add one from a book\'s Edit page.</p></div>';
+  return '<div class="lib-list">' + list.map(function (sr) {
+    const t = sr.total !== null ? sr.total : sr.owned, pct = t > 0 ? Math.min(100, sr.read / t * 100) : 0, count = sr.read + ' of ' + t + ' read';
+    return '<button type="button" class="lib-row" data-act="series-open" data-v="' + esc(sr.name) + '" aria-label="' + esc(sr.name + ', ' + count) + '">' + coverEl(sr.books[0], 's')
+      + '<span class="meta"><span class="t">' + esc(sr.name) + '</span><span class="sub">' + esc(count) + '</span>'
+      + '<span class="bar thin" aria-hidden="true"><span style="width:' + pct.toFixed(1) + '%"></span></span></span></button>';
+  }).join('') + '</div>';
+}
 function libListHtml() {
   if (!S.books.length) {
     return '<div class="empty"><h2>Your shelves are empty</h2><p>Search, scan a barcode or type a book in.</p>'
       + '<button type="button" class="btn" data-go="add">' + icon('plus', 20) + 'Add a book</button></div>';
   }
+  if (LIB.mode === 'series') return libSeriesHtml();
   const list = libFiltered();
   if (!list.length) {
     return '<div class="empty"><h2>No books match</h2><p>Try a different search or filter.</p>'
@@ -3712,10 +3736,10 @@ function paintLib() {
   if (el && route.name === 'library') el.innerHTML = libListHtml();
 }
 SCREENS.library = function () {
-  const other = LIB.view === 'list' ? 'grid' : 'list';
+  const other = LIB.view === 'list' ? 'grid' : 'list', books = LIB.mode !== 'series';
   return header(TITLES.library, '<button type="button" class="iconbtn" data-go="notes" aria-label="All notes" title="All notes">' + icon('note', 22) + '</button>'
-    + '<button type="button" class="iconbtn" id="lib-view" data-act="lib-view" aria-label="Show as ' + other + '" title="Show as ' + other + '">' + icon(other, 22) + '</button>')
-    + (S.books.length ? libFiltersHtml() : '')
+    + (books ? '<button type="button" class="iconbtn" id="lib-view" data-act="lib-view" aria-label="Show as ' + other + '" title="Show as ' + other + '">' + icon(other, 22) + '</button>' : ''))
+    + (S.books.length ? libModeHtml() + (books ? libFiltersHtml() : '') : '')
     + '<div id="lib-list">' + libListHtml() + '</div><div class="fab-space"></div>'
     + '<button type="button" class="fab" data-go="add" aria-label="Add a book" title="Add a book">' + icon('plus', 26) + '</button>';
 };
@@ -5425,6 +5449,13 @@ function manualCandidate() {
 Object.assign(ACTIONS, {
   back: function () { history.back(); },
   'lib-view': function () { LIB.view = LIB.view === 'list' ? 'grid' : 'list'; renderKeep(); },
+  'lib-mode': function (el) {
+    const v = el.getAttribute('data-v') === 'series' ? 'series' : 'books';
+    if (LIB.mode === v) return;
+    haptic();
+    LIB.mode = v;
+    renderKeep();
+  },
   'lib-status': function (el) { const v = el.getAttribute('data-v'); LIB.status = v === 'all' ? '' : v; renderKeep(); },
   'lib-clear': function () {
     LIB.q = ''; LIB.status = ''; LIB.format = ''; LIB.tag = ''; LIB.rating = 0; LIB.year = 0;
@@ -5870,6 +5901,7 @@ Object.assign(ACTIONS, {
   'home-play': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
   'home-see': function (el) {
     LIB.q = ''; LIB.status = el.getAttribute('data-v') || ''; LIB.format = ''; LIB.tag = ''; LIB.rating = 0; LIB.year = 0;
+    LIB.mode = 'books';   // the status filter shows only on the books view
     go({ name: 'library' });
   },
   'home-tick': function () {
@@ -6181,6 +6213,8 @@ document.addEventListener('input', function (e) {
   if (t.id === 'notes-q') { NOTES_UI.q = t.value; clearTimeout(NOTES_UI.timer); NOTES_UI.timer = setTimeout(paintNotes, 200); return; }
   if (t.id === 'tags-q') { TAGS_UI.q = t.value; clearTimeout(TAGS_UI.timer); TAGS_UI.timer = setTimeout(paintTags, 200); return; }
   if (t.id === 'tags-name') { TAGS_UI.name = t.value; paintTagSugg(); return; }
+  if (t.id === 'sm-q') { SM_UI.q = t.value; clearTimeout(SM_UI.timer); SM_UI.timer = setTimeout(paintSeriesMgr, 200); return; }
+  if (t.id === 'sm-name') { SM_UI.name = t.value; paintSmSugg(); return; }
   if (t.id === 'sr-total') { SERIES_UI.total = t.value; return; }
   if (t.hasAttribute('data-imp-pos')) { if (IMP) IMP.pages[t.getAttribute('data-imp-pos')] = t.value; return; }
   if (t.hasAttribute('data-sr-add-num')) { if (SR_ADD) SR_ADD.nums[t.getAttribute('data-sr-add-num')] = t.value; return; }
@@ -6269,6 +6303,9 @@ function settingsScreen() {
   const last = st.lastBackupDownload > 0 ? 'Last downloaded ' + dayLabel(localKey(st.lastBackupDownload), true) + '.' : 'Not downloaded yet.';
   const rm = Core.importedRemoval(liveState()), kuIds = Core.importedKindleBought(liveState()), kuBackIds = Core.importedKindleKu(liveState());
   const nTags = Core.tagCounts(S.books).length;
+  const seriesKeys = {};
+  S.books.forEach(function (b) { const k = Core.seriesKey(b.series); if (k) seriesKeys[k] = true; });
+  const nSeries = Object.keys(seriesKeys).length;
   const cards = [
     '<section class="card"><h3>Appearance</h3>'
       + setRow('Theme', '', '<div class="seg" role="group" aria-label="Theme">' + seg + '</div>') + '</section>',
@@ -6307,6 +6344,10 @@ function settingsScreen() {
     '<section class="card"><h3>Tags</h3>'
       + setRow('Tidy up your tags', nTags ? nounCount(nTags, 'tag', 'tags') + ' across your books' : 'No tags yet.',
         '<button type="button" class="btn small tonal" data-act="tags-open">Open</button>')
+      + '</section>',
+    '<section class="card"><h3>Series</h3>'
+      + setRow('Tidy up your series', nSeries ? nounCount(nSeries, 'series', 'series') + ' across your books' : 'No series yet.',
+        '<button type="button" class="btn small tonal" data-act="seriesmgr-open">Open</button>')
       + '</section>',
     '<section class="card"><h3>Backups &amp; export</h3>'
       + '<p class="set-intro">Book Nook saves a copy of your library each day you open it: the last 30 in the app, and the last 7 on this device.</p>'
@@ -7664,6 +7705,204 @@ Object.assign(ACTIONS, {
   'sr-add-go': function () { return addSeriesRest(); }
 });
 
+// ---- Settings → Series (2.0): rename and merge series, and spot series written in book titles ----
+// q = the Find a series text; sel = selected series keys, in tap order; name = the Rename/Merge sheet's text;
+// spot = the Spot in titles sheet's ticked book ids; writing = a change is being saved.
+const SM_UI = { q: '', sel: [], name: '', spot: [], writing: false, timer: null };
+function resetSeriesMgrUi() { clearTimeout(SM_UI.timer); SM_UI.q = ''; SM_UI.sel = []; SM_UI.name = ''; SM_UI.spot = []; }
+function smSeries() { return Core.seriesList(S.books, S.settings.seriesInfo); }
+// The selected series that still exist, as Core.seriesList items, in tap order.
+function smSelected(list) {
+  const byKey = {};
+  list.forEach(function (sr) { byKey[sr.key] = sr; });
+  return SM_UI.sel.filter(function (k) { return hasProp(byKey, k); }).map(function (k) { return byKey[k]; });
+}
+function smListHtml(list) {
+  if (!list.length) return '<div class="empty"><p>No series yet. Add one from a book\'s Edit page.</p></div>';
+  const q = lower(SM_UI.q), shown = q ? list.filter(function (sr) { return sr.name.toLowerCase().indexOf(q) >= 0; }) : list;
+  if (!shown.length) return '<p class="sub tags-none">No series match.</p>';
+  return '<section class="card"><ul class="rows">' + shown.map(function (sr) {
+    return '<li>' + tickRow('sm-sel', sr.key, SM_UI.sel.indexOf(sr.key) >= 0, esc(sr.name), nounCount(sr.owned, 'book', 'books')) + '</li>';
+  }).join('') + '</ul></section>';
+}
+// Find a series: only the list is redrawn, so the field keeps focus and the cursor.
+function paintSeriesMgr() {
+  const el = document.getElementById('sm-list');
+  if (el && route.name === 'seriesmgr') el.innerHTML = smListHtml(smSeries());
+}
+function smBtnAttr(key) { return SM_UI.writing ? ' disabled aria-busy="true"' : busyAttr(key); }
+SCREENS.seriesmgr = function () {
+  const head = backHeader(TITLES.seriesmgr);
+  if (!S.user) return head + '<p class="status">Loading…</p>';
+  const list = smSeries(), spot = Core.seriesTitlePlan(S.books), sel = smSelected(list);
+  let html = head;
+  if (spot.length) {
+    html += '<section class="card tags-fix"><h3>Series in titles</h3>'
+      + '<p class="set-intro">' + esc(nounCount(spot.length, 'book', 'books') + (spot.length === 1 ? ' has a series in its title.' : ' have a series in their title.')) + '</p>'
+      + '<button type="button" class="btn small tonal" data-act="sm-spot"' + smBtnAttr('sm-spot') + '>Review…</button></section>';
+  }
+  if (list.length) {
+    html += '<div class="search tags-search"><span class="sic">' + icon('search', 20) + '</span>'
+      + '<input id="sm-q" class="input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Find a series" aria-label="Find a series" value="' + esc(SM_UI.q) + '"></div>';
+  }
+  html += '<div id="sm-list">' + smListHtml(list) + '</div>';
+  if (sel.length) {
+    html += '<div class="imp-bar tags-bar"><span class="status">' + sel.length + ' selected</span>'
+      + '<button type="button" class="btn small tonal" data-act="sm-rename"' + smBtnAttr('sm-rename') + '>' + (sel.length === 1 ? 'Rename…' : 'Merge…') + '</button>'
+      + '<button type="button" class="btn small tags-clear" data-act="sm-clear"' + smBtnAttr('sm-clear') + '>Clear</button></div>';
+  }
+  return html;
+};
+// -- Rename / Merge sheet: a merge offers the chosen series' names first; then up to 6 of her series matching what's typed --
+function smSuggNames() {
+  const typed = lower(SM_UI.name), list = smSeries(), sel = smSelected(list), out = [], seen = {};
+  function add(n) { const k = n.toLowerCase(); if (k && k !== typed && !hasProp(seen, k)) { seen[k] = true; out.push(n); } }
+  if (sel.length > 1) sel.forEach(function (sr) { add(sr.name); });
+  Core.seriesSuggestions(list.map(function (sr) { return sr.name; }), SM_UI.name, 6).forEach(add);
+  return out.slice(0, Math.max(6, sel.length > 1 ? sel.length : 0));
+}
+function smSuggHtml() {
+  return smSuggNames().map(function (n) {
+    return '<button type="button" class="chip" data-act="sm-sugg" data-v="' + esc(n) + '">' + esc(n) + '</button>';
+  }).join('');
+}
+function paintSmSugg() {
+  const box = document.getElementById('sm-sugg'), err = document.getElementById('sm-name-err');
+  if (box) box.innerHTML = smSuggHtml();
+  if (err) err.textContent = '';
+}
+function openSmRename() {
+  const sel = smSelected(smSeries());
+  if (!sel.length || SM_UI.writing) return;
+  SM_UI.name = sel[0].name;
+  sheet('<h3>' + esc(sel.length === 1 ? 'Rename "' + sel[0].name + '"' : 'Merge ' + sel.length + ' series') + '</h3>'
+    + (sel.length > 1 ? '<p class="set-intro">Pick the name to keep, or type a new one.</p>' : '')
+    + '<input class="input" id="sm-name" type="text" autocomplete="off" enterkeyhint="done" aria-label="Series name" data-enter="sm-save" value="' + esc(SM_UI.name) + '">'
+    + '<p class="set-err" id="sm-name-err" role="alert"></p>'
+    + '<div class="chips wrap" id="sm-sugg" role="group" aria-label="Your series">' + smSuggHtml() + '</div>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
+    + '<button type="button" class="btn" data-act="sm-save">Save</button></div>');
+  const i = document.getElementById('sm-name'); if (i) i.focus({ preventScroll: true });
+}
+async function saveSmRename() {
+  if (SM_UI.writing) return;
+  const list = smSeries(), sel = smSelected(list), name = String(SM_UI.name || '').trim();
+  if (!sel.length) { closeSheet(); return; }
+  if (!name) { const err = document.getElementById('sm-name-err'); if (err) err.textContent = 'Type a name'; return; }
+  const changes = {}, oldKeys = sel.map(function (sr) { return sr.key; }), newKey = Core.seriesKey(name);
+  oldKeys.forEach(function (k) { changes[k] = name; });
+  const plan = Core.seriesRenamePlan(S.books, changes), ids = Object.keys(plan);
+  if (!ids.length) { closeSheet(); return; }   // nothing would change
+  const to = plan[ids[0]];   // the spelling they end up with: a name she already uses keeps its own spelling
+  const merge = sel.length > 1 || list.some(function (sr) { return sr.key === newKey && sr.key !== oldKeys[0]; });
+  const text = (merge ? 'Merge into "' : 'Rename to "') + to + '" on ' + nounCount(ids.length, 'book', 'books') + '?';
+  if (!(await confirmSheet(text, 'Change'))) return;
+  return writeSeriesPlan(function (books) { return mapPlan(Core.seriesRenamePlan(books, changes), function (v) { return { series: v }; }); },
+    function () { SM_UI.sel = []; moveSeriesTotals(oldKeys, newKey); });
+}
+function mapPlan(plan, fn) { const out = {}; Object.keys(plan).forEach(function (id) { out[id] = fn(plan[id]); }); return out; }
+// After a rename or merge saved every book: a "Books in series" total moves to the new name (the larger one wins).
+// Built from the settings as they are now, in one write.
+function moveSeriesTotals(oldKeys, newKey) {
+  const info = Object.assign({}, S.settings.seriesInfo);
+  let changed = false;
+  oldKeys.forEach(function (k) {
+    if (!newKey || k === newKey || !hasProp(info, k)) return;
+    const t = info[k].total, cur = hasProp(info, newKey) ? info[newKey].total : 0;
+    info[newKey] = { total: Math.max(t, cur) };
+    delete info[k];
+    changed = true;
+  });
+  if (!changed) return;
+  S.settings = Core.normalizeSettings(Object.assign({}, S.settings, { seriesInfo: info }));
+  Store.updateSettings({ seriesInfo: S.settings.seriesInfo }).catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+}
+// -- Spot in titles sheet: every book with a series in its title, ticked by default --
+function smSpotCount(plan) { return plan.filter(function (p) { return SM_UI.spot.indexOf(p.id) >= 0; }).length; }
+function smSpotLabel(n) { return 'Update ' + nounCount(n, 'book', 'books'); }
+function openSmSpot() {
+  const plan = Core.seriesTitlePlan(S.books);
+  if (!plan.length || SM_UI.writing) return;
+  SM_UI.spot = plan.map(function (p) { return p.id; });
+  sheet('<h3>Series in titles</h3><p class="set-intro">Ticked books get their series and number, and a shorter title.</p><ul class="rows">' + plan.map(function (p) {
+    return '<li>' + tickRow('sm-spot-tick', p.id, true, esc(p.from + ' → ' + p.title) + '<span class="sub"> · ' + esc(p.series + ' #' + p.number) + '</span>') + '</li>';
+  }).join('') + '</ul>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
+    + '<button type="button" class="btn" id="sm-spot-go" data-act="sm-spot-go">' + esc(smSpotLabel(plan.length)) + '</button></div>');
+}
+async function spotSeries() {
+  if (SM_UI.writing) return;
+  const ids = SM_UI.spot.slice(), n = smSpotCount(Core.seriesTitlePlan(S.books));
+  if (!n) { closeSheet(); return; }
+  if (!(await confirmSheet(smSpotLabel(n) + '?', 'Update'))) return;
+  return writeSeriesPlan(function (books) {
+    const out = {};
+    Core.seriesTitlePlan(books).forEach(function (p) {
+      if (ids.indexOf(p.id) >= 0) out[p.id] = { title: p.title, series: p.series, seriesNumber: p.number };
+    });
+    return out;
+  }, function () { SM_UI.spot = []; });
+}
+// The write step for both: backup first (nothing changes without one), then only the books in the plan,
+// worked out again from the live library (it may have changed while a sheet was open). afterAll runs only
+// when every book saved.
+async function writeSeriesPlan(makePlan, afterAll) {
+  if (SM_UI.writing) return;
+  SM_UI.writing = true;
+  if (route.name === 'seriesmgr') render();   // the buttons show as busy
+  let outcome = 'error', done = 0, failed = 0, todo = 0;
+  try {
+    await holdLibrary(async function () {
+      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
+      const plan = makePlan(liveState().books), ids = Object.keys(plan);
+      todo = ids.length;
+      renderEvery = 500;
+      await runPool(ids, 8, function (id) {
+        return Store.update('books', id, plan[id]).then(function () { done++; }, function (err) { console.error(err); failed++; });
+      });
+      outcome = 'done';
+    });
+  } catch (err) { console.error('Series change failed', err); }
+  finally { renderEvery = 0; SM_UI.writing = false; }
+  if (outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
+  else if (outcome !== 'done') toast('Couldn\'t save. Try again.');
+  else {
+    toast(!todo ? 'Nothing needed changing.' : failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Try again.'
+      : 'Updated ' + nounCount(done, 'book', 'books') + '. A backup was saved first.');
+    if (!failed) afterAll();   // on a partial failure keep the selection so "Try again" is one tap away
+  }
+  render();
+}
+Object.assign(ACTIONS, {
+  'seriesmgr-open': function () { resetSeriesMgrUi(); go({ name: 'seriesmgr' }); },
+  'sm-sel': function (el) {
+    if (SM_UI.writing) return;
+    const k = el.getAttribute('data-v'), i = SM_UI.sel.indexOf(k);
+    haptic();
+    if (i >= 0) SM_UI.sel.splice(i, 1); else SM_UI.sel.push(k);
+    renderKeep();
+  },
+  'sm-clear': function () { SM_UI.sel = []; renderKeep(); },
+  'sm-rename': function () { openSmRename(); },
+  'sm-sugg': function (el) {
+    const v = el.getAttribute('data-v'), i = document.getElementById('sm-name');
+    SM_UI.name = v;
+    if (i) { i.value = v; i.focus({ preventScroll: true }); }
+    paintSmSugg();
+  },
+  'sm-save': function () { return saveSmRename(); },
+  'sm-spot': function () { openSmSpot(); },
+  'sm-spot-tick': function (el) {   // changed in place, so a long list keeps its scroll
+    const id = el.getAttribute('data-v'), i = SM_UI.spot.indexOf(id);
+    haptic();
+    if (i >= 0) SM_UI.spot.splice(i, 1); else SM_UI.spot.push(id);
+    el.setAttribute('aria-pressed', String(i < 0));
+    const n = smSpotCount(Core.seriesTitlePlan(S.books)), btn = document.getElementById('sm-spot-go');
+    if (btn) { btn.textContent = smSpotLabel(n); btn.disabled = !n; }
+  },
+  'sm-spot-go': function () { return spotSeries(); }
+});
+
 // All five data sets have loaded once (books, sessions, open timers, notes, settings): daily backup, What's New.
 const allLoadedSet = new Set();
 let allLoaded = false;
@@ -7755,7 +7994,7 @@ function leaveLibrary(mode) {
   RESTORE = { cloud: [], device: [] };
   keptGoing.clear(); lastForgotCheck = 0; snapFailedDay = '';
   NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; dropImport();
-  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = ''; resetTagsUi();
+  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi();
   resetSettingsDrafts();
   route = { name: 'home' };
   afterHistory(function () { history.replaceState({ route: { name: 'home' } }, ''); });   // after a closing sheet's own Back
