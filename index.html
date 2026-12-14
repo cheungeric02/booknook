@@ -6217,7 +6217,7 @@ document.addEventListener('input', function (e) {
   if (t.id === 'sm-name') { SM_UI.name = t.value; paintSmSugg(); return; }
   if (t.id === 'sr-total') { SERIES_UI.total = t.value; return; }
   if (t.hasAttribute('data-imp-pos')) { if (IMP) IMP.pages[t.getAttribute('data-imp-pos')] = t.value; return; }
-  if (t.hasAttribute('data-sr-add-num')) { if (SR_ADD) SR_ADD.nums[t.getAttribute('data-sr-add-num')] = t.value; return; }
+  if (t.hasAttribute('data-sr-add-num')) { srAddNumTyped(t); return; }
   const d = t.getAttribute('data-draft');
   if (!d) return;
   setDraft(d, t.value);
@@ -7648,6 +7648,21 @@ function srAddPicks() {
 }
 function srAddCount() { return SR_ADD ? Object.keys(Core.seriesAddPlan(S.books, SR_ADD.series, srAddPicks())).length : 0; }
 function srAddLabel(n) { return 'Add ' + nounCount(n, 'book', 'books'); }
+function paintSrAddGo() {
+  const n = srAddCount(), btn = document.getElementById('sr-add-go');
+  if (btn) { btn.textContent = srAddLabel(n); btn.disabled = !n; }
+}
+// Typing a number ticks that row in place (no sheet re-render), so the keyboard stays up.
+function srAddNumTyped(t) {
+  const a = SR_ADD; if (!a) return;
+  const id = t.getAttribute('data-sr-add-num');
+  a.nums[id] = t.value;
+  if (srAddWriting || !String(t.value).trim() || a.ticks.indexOf(id) >= 0) return;
+  a.ticks.push(id);
+  const row = t.closest('.sr-add-row'), tick = row && row.querySelector('.tick-row');
+  if (tick) tick.setAttribute('aria-pressed', 'true');
+  paintSrAddGo();
+}
 function openSeriesAdd(offer) {
   if (srAddWriting || !offer) return;
   const books = offer.ids.map(function (id) { return S.booksById[id]; }).filter(function (x) { return x && !String(x.series || '').trim(); });
@@ -7699,8 +7714,7 @@ Object.assign(ACTIONS, {
     haptic();
     if (i >= 0) a.ticks.splice(i, 1); else a.ticks.push(id);
     el.setAttribute('aria-pressed', String(i < 0));
-    const n = srAddCount(), btn = document.getElementById('sr-add-go');
-    if (btn) { btn.textContent = srAddLabel(n); btn.disabled = !n; }
+    paintSrAddGo();
   },
   'sr-add-go': function () { return addSeriesRest(); }
 });

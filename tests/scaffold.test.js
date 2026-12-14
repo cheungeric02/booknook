@@ -84,3 +84,43 @@ test('ui script: no top-level function/let/const/var name is declared twice', ()
   assert.match(html, /function nextInSeriesHtml\(\) \{/);
   assert.equal((html.match(/function nextSheetHtml\(\) \{/g) || []).length, 1);
 });
+// Pulls one top-level function out of the ui script (from `function name(` to the first `}` at column 0).
+function uiFn(html, name) {
+  const i = html.indexOf('\nfunction ' + name + '(');
+  assert.ok(i >= 0, 'found function ' + name);
+  return html.slice(i + 1, html.indexOf('\n}\n', i) + 2);
+}
+// Final fix 2: typing a number in an Add-the-rest row ticks that row in place.
+test('add the rest: typing a number ticks the row in place and refreshes the button', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.match(html, /if \(t\.hasAttribute\('data-sr-add-num'\)\) \{ srAddNumTyped\(t\); return; \}/);
+  assert.match(html, /'sr-add-tick': function \(el\) \{[\s\S]*?el\.setAttribute\('aria-pressed', String\(i < 0\)\);\n\s*paintSrAddGo\(\);/);
+  const tick = { attrs: { 'aria-pressed': 'false' }, setAttribute: function (k, v) { this.attrs[k] = v; } };
+  const btn = { textContent: 'Add 0 books', disabled: true };
+  const ctx = {
+    SR_ADD: { series: 'Moon Saga', ids: ['b1', 'b2'], ticks: [], nums: {} }, srAddWriting: false, sheetCalls: 0,
+    srAddCount: function () { return ctx.SR_ADD.ticks.length; },
+    srAddLabel: function (n) { return 'Add ' + n + ' books'; },
+    document: { getElementById: function (id) { return id === 'sr-add-go' ? btn : null; } },
+    sheet: function () { ctx.sheetCalls++; }, render: function () { ctx.sheetCalls++; },
+  };
+  const vm = require('vm');
+  vm.runInNewContext(uiFn(html, 'paintSrAddGo') + uiFn(html, 'srAddNumTyped')
+    + 'this.paintSrAddGo = paintSrAddGo; this.srAddNumTyped = srAddNumTyped;', ctx);
+  const input = function (id, value) {
+    return { value: value, getAttribute: function () { return id; },
+      closest: function () { return { querySelector: function () { return tick; } }; } };
+  };
+  ctx.srAddNumTyped(input('b1', ''));                 // empty: stored, not ticked
+  assert.deepEqual(ctx.SR_ADD.ticks, []); assert.equal(tick.attrs['aria-pressed'], 'false');
+  ctx.srAddNumTyped(input('b1', '3'));
+  assert.deepEqual(ctx.SR_ADD.ticks, ['b1']); assert.equal(ctx.SR_ADD.nums.b1, '3');
+  assert.equal(tick.attrs['aria-pressed'], 'true');
+  assert.equal(btn.textContent, 'Add 1 books'); assert.equal(btn.disabled, false);
+  ctx.srAddNumTyped(input('b1', '4'));                // already ticked: not pushed twice
+  assert.deepEqual(ctx.SR_ADD.ticks, ['b1']); assert.equal(ctx.SR_ADD.nums.b1, '4');
+  ctx.srAddWriting = true; tick.attrs['aria-pressed'] = 'false';
+  ctx.srAddNumTyped(input('b2', '5'));                // skipped while writing
+  assert.deepEqual(ctx.SR_ADD.ticks, ['b1']); assert.equal(tick.attrs['aria-pressed'], 'false');
+  assert.equal(ctx.sheetCalls, 0, 'no sheet re-render');
+});
