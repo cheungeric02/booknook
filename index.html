@@ -487,6 +487,7 @@ body:has(.upd) .imp-bar{bottom:calc(144px + env(safe-area-inset-bottom))}
 .tick-row[aria-pressed=true] .tick:after{content:"\2713";font-size:14px;font-weight:700;line-height:1}
 .tags-bar .btn.tags-clear{background:transparent;color:var(--text);padding:8px 12px}
 #tags-name-err:empty,#tags-sugg:empty{display:none}
+.tag-sugg:empty{display:none}
 
 /* "New version ready" banner (service worker update); toast and Add button move up while it shows */
 .upd{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:35;width:max-content;max-width:calc(100% - 24px);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 18px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.35);font-weight:500}
@@ -1379,6 +1380,31 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.findTags = function (counts, q) {
     const k = str(q).trim().toLowerCase();
     return arr(counts).filter(function (c) { return !k || str(obj(c).tag).toLowerCase().indexOf(k) >= 0; });
+  };
+  // Type-to-search for a comma-separated tags field: tags containing the text after the last comma
+  // (case-insensitive), ones starting with it first, minus tags already typed before it. Empty part = none.
+  Core.tagSuggestions = function (tags, value, max) {
+    const v = str(value), cut = v.lastIndexOf(',');
+    const part = v.slice(cut + 1).trim().toLowerCase();
+    if (!part) return [];
+    const have = {};
+    v.slice(0, cut + 1).split(',').forEach(function (t) { const k = t.trim().toLowerCase(); if (k) have[k] = true; });
+    const starts = [], inside = [], seen = {};
+    arr(tags).forEach(function (t) {
+      const s = str(t).trim(), k = s.toLowerCase();
+      if (!k || hasOwn(have, k) || hasOwn(seen, k)) return;
+      const at = k.indexOf(part);
+      if (at < 0) return;
+      seen[k] = true;
+      (at === 0 ? starts : inside).push(s);
+    });
+    return starts.concat(inside).slice(0, max > 0 ? max : 8);
+  };
+  // The field after tapping a suggestion: the part after the last comma becomes the tag, then ", ".
+  Core.tagFillLast = function (value, tag) {
+    const v = str(value), cut = v.lastIndexOf(',');
+    const head = v.slice(0, cut + 1).replace(/\s+$/, '');
+    return (head ? head + ' ' : '') + str(tag).trim() + ', ';
   };
   // The name a Rename/Merge saves: trimmed; err 'empty' or 'comma' (one tag name only). Typed to match an existing tag
   // that isn't selected (any case), that tag's spelling is used, so the library never has two spellings.
@@ -4160,10 +4186,46 @@ function allTags() {
   S.books.forEach(function (b) { b.tags.forEach(function (t) { const k = t.toLowerCase(); if (!hasProp(seen, k)) { seen[k] = true; out.push(t); } }); });
   return out.sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
 }
+// -- Tags field on Edit book and manual Add: suggestions while typing + "All tags" folded away. form = 'edit' | 'manual' --
+const TAG_UI = { open: { edit: false, manual: false } };   // is "All tags" unfolded (kept across renderKeep)
+function tagDraftOf(form) { return form === 'manual' ? ADD.manual : EDIT && EDIT.f; }
+function tagFormOf(el) { const box = el.closest('[data-tagform]'); return box ? box.getAttribute('data-tagform') : 'edit'; }
+function tagSuggChips(value) {
+  return Core.tagSuggestions(allTags(), value, 8).map(function (t) {
+    return '<button type="button" class="chip" data-act="tag-suggest" data-v="' + esc(t) + '">' + esc(t) + '</button>';
+  }).join('');
+}
+function tagBlock(form, fieldHtml, value) {
+  const all = allTags(), mine = splitList(value).map(lower);
+  return fieldHtml
+    + '<div class="chips tag-sugg" id="' + form + '-tag-sugg" data-tagform="' + form + '" aria-live="polite">' + tagSuggChips(value) + '</div>'
+    + (all.length ? '<details class="all-tags" data-tagform="' + form + '"' + (TAG_UI.open[form] ? ' open' : '') + '><summary>All tags (' + all.length + ')</summary>'
+      + '<div class="chips wrap" role="group" aria-label="Your tags">' + all.map(function (t) { return chip('edit-tag', t, t, mine.indexOf(t.toLowerCase()) >= 0); }).join('') + '</div></details>' : '');
+}
+// Typing (or a tapped suggestion) repaints only the suggestion row and the All tags chips' on/off, so the keyboard stays up.
+function paintTagHints(form, value) {
+  const box = document.getElementById(form + '-tag-sugg');
+  if (box) box.innerHTML = tagSuggChips(value);
+  const mine = splitList(value).map(lower);
+  document.querySelectorAll('#app details.all-tags[data-tagform="' + form + '"] [data-act="edit-tag"]').forEach(function (c) {
+    const on = mine.indexOf(lower(c.getAttribute('data-v'))) >= 0;
+    c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on));
+  });
+}
+document.addEventListener('toggle', function (e) {
+  const d = e.target;
+  if (d && d.classList && d.classList.contains('all-tags')) TAG_UI.open[d.getAttribute('data-tagform')] = d.open;
+}, true);
+// A suggestion tap must not take focus from the tags field (that would close the phone keyboard).
+['pointerdown', 'mousedown'].forEach(function (type) {
+  document.addEventListener(type, function (e) {
+    if (e.target.closest && e.target.closest('.tag-sugg [data-act="tag-suggest"]')) e.preventDefault();
+  });
+});
 SCREENS.edit = function () {
   const b = S.booksById[route.id];
   if (!b) return backHeader(TITLES.edit) + '<p class="status">' + (S.user ? 'This book is not in your library.' : 'Loading…') + '</p>';
-  if (!EDIT || EDIT.id !== b.id) EDIT = initEdit(b);
+  if (!EDIT || EDIT.id !== b.id) { EDIT = initEdit(b); TAG_UI.open.edit = false; }
   const m = EDIT.f;
   function f(k, label, attrs) {
     return '<label class="field"><span>' + label + '</span><input class="input" id="e-' + k + '" data-draft="edit.' + k + '" value="' + esc(m[k]) + '"' + (attrs || '') + '></label>';
@@ -4174,8 +4236,7 @@ SCREENS.edit = function () {
     const on = EDIT.unit === u[0];
     return '<button type="button" data-act="edit-unit" data-v="' + u[0] + '" data-focus-key="edit-unit-' + u[0] + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '">' + u[1] + '</button>';
   }).join('');
-  const mine = splitList(m.tags).map(lower);
-  const pickTags = allTags(), shown = editCoverShown(b);
+  const shown = editCoverShown(b);
   return backHeader(TITLES.edit) + '<div class="form" data-form>'
     + '<div class="cover-pick">' + coverEl({ title: m.title || 'Untitled', authors: splitList(m.authors), cover: shown }, 'm')
     + '<div class="cover-pick-acts"><button type="button" class="btn small tonal" data-act="cover-choose" data-focus-key="cover-choose">Choose a cover</button>'
@@ -4189,8 +4250,7 @@ SCREENS.edit = function () {
     + '<p class="label" id="e-unit-l">Track progress in</p><div class="seg" role="group" aria-labelledby="e-unit-l">' + units + '</div>'
     + '<div class="row2">' + f('pageCount', 'Page count', num)
     + (showLoc ? f('kindleLocations', 'Kindle locations', num) : '') + '</div>'
-    + f('tags', 'Genres / tags (separate with commas)', ' autocomplete="off"')
-    + (pickTags.length ? '<div class="chips wrap" role="group" aria-label="Your tags">' + pickTags.map(function (t) { return chip('edit-tag', t, t, mine.indexOf(t.toLowerCase()) >= 0); }).join('') + '</div>' : '')
+    + tagBlock('edit', f('tags', 'Genres / tags (separate with commas)', ' autocomplete="off"'), m.tags)
     + '<label class="field"><span>Source</span><select class="input" id="e-source" data-draft="edit.source">'
     + Object.keys(SOURCE_LABELS).map(function (s) { return '<option value="' + s + '"' + (EDIT.source === s ? ' selected' : '') + '>' + esc(SOURCE_LABELS[s]) + '</option>'; }).join('') + '</select></label>'
     + '<div class="toggle-row"><span id="e-own-l">I own this book</span><button type="button" class="switch" role="switch" aria-checked="' + EDIT.owned + '" aria-labelledby="e-own-l" data-act="edit-owned" data-focus-key="edit-owned"></button></div>'
@@ -4406,12 +4466,23 @@ Object.assign(ACTIONS, {
   'edit-unit': function (el) { if (!EDIT) return; EDIT.unit = el.getAttribute('data-v'); haptic(); renderKeep(); },
   'edit-owned': function () { if (!EDIT) return; EDIT.owned = !EDIT.owned; haptic(); renderKeep(); },
   'edit-tag': function (el) {
-    if (!EDIT) return;
-    const t = el.getAttribute('data-v'), list = splitList(EDIT.f.tags);
+    const d = tagDraftOf(tagFormOf(el));
+    if (!d) return;
+    const t = el.getAttribute('data-v'), list = splitList(d.tags);
     const i = list.map(lower).indexOf(t.toLowerCase());
     if (i >= 0) list.splice(i, 1); else list.push(t);
-    EDIT.f.tags = list.join(', ');
+    d.tags = list.join(', ');
     haptic(); renderKeep();
+  },
+  'tag-suggest': function (el) {
+    const form = tagFormOf(el), d = tagDraftOf(form);
+    if (!d) return;
+    const input = document.getElementById(form === 'manual' ? 'm-tags' : 'e-tags');
+    const v = Core.tagFillLast(input ? input.value : d.tags, el.getAttribute('data-v'));
+    setDraft(form + '.tags', v);
+    if (input) { input.value = v; input.focus({ preventScroll: true }); input.setSelectionRange(v.length, v.length); }
+    paintTagHints(form, v);
+    haptic();
   },
   'cover-choose': function () { if (!EDIT) return; haptic(); return openCoverChooser(); },
   'cover-pick': function (el) {
@@ -4508,7 +4579,7 @@ function clearAddDrafts() {
   clearTimeout(searchTimer);
   if (searchCtl) { searchCtl.abort(); searchCtl = null; }
   ADD.q = ''; ADD.isbn = ''; ADD.results = []; ADD.state = 'idle'; ADD.seq++;
-  ADD.manual = blankManual();
+  ADD.manual = blankManual(); TAG_UI.open.manual = false;
   PICK = null;
 }
 
@@ -4732,7 +4803,7 @@ function manualHtml() {
     + '<div class="row2">' + f('publisher', 'Publisher', ' autocomplete="off"') + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + '</div>'
     + '<div class="row2">' + f('pageCount', 'Page count', num)
     + (S.settings.showLocations ? f('kindleLocations', 'Kindle locations', num) : '') + '</div>'
-    + f('tags', 'Genres / tags (separate with commas)', ' autocomplete="off"')
+    + tagBlock('manual', f('tags', 'Genres / tags (separate with commas)', ' autocomplete="off"'), m.tags)
     + '<div class="row2">' + f('series', 'Series', ' autocomplete="off"') + f('seriesNumber', 'Number in series', ' type="number" inputmode="decimal" min="0" step="any"') + '</div>'
     + f('language', 'Language', ' autocomplete="off" placeholder="en"')
     + '<label class="field"><span>Description</span><textarea class="input" id="m-description" data-draft="manual.description" rows="4">' + esc(m.description) + '</textarea></label>'
@@ -5566,6 +5637,7 @@ document.addEventListener('input', function (e) {
   if (!d) return;
   setDraft(d, t.value);
   if (d === 'q') queueSearch();
+  if (d === 'edit.tags' || d === 'manual.tags') paintTagHints(d.slice(0, -5), t.value);
 });
 document.addEventListener('change', function (e) {
   const t = e.target;

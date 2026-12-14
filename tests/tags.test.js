@@ -95,3 +95,32 @@ test('tagRenameName: an existing tag that is not selected keeps its spelling', (
   // A selected tag can change its own case.
   assert.deepEqual(plain(C.tagRenameName(COUNTS, ['romance'], 'ROMANCE')), { name: 'ROMANCE', err: '' });
 });
+
+// ---- tagSuggestions / tagFillLast (type-to-search on Edit book / manual Add) ----
+const TAGS = ['Dark Romance', 'Fantasy', 'Historical Romance', 'Romance', 'Romantasy', 'Sci-Fi', 'YA'];
+test('tagSuggestions: matches the part after the last comma, prefix matches first', () => {
+  assert.deepEqual(plain(C.tagSuggestions(TAGS, 'ro')), ['Romance', 'Romantasy', 'Dark Romance', 'Historical Romance']);
+  assert.deepEqual(plain(C.tagSuggestions(TAGS, 'Fantasy, RO')), ['Romance', 'Romantasy', 'Dark Romance', 'Historical Romance']);
+});
+test('tagSuggestions: empty or blank last part gives none', () => {
+  assert.deepEqual(plain(C.tagSuggestions(TAGS, '')), []);
+  assert.deepEqual(plain(C.tagSuggestions(TAGS, 'Fantasy, ')), []);
+  assert.deepEqual(plain(C.tagSuggestions(TAGS, undefined)), []);
+});
+test('tagSuggestions: leaves out tags already in the field (any case)', () => {
+  assert.deepEqual(plain(C.tagSuggestions(TAGS, 'romance, dark romance, ro')), ['Romantasy', 'Historical Romance']);
+});
+test('tagSuggestions: at most 8 by default, max can be set', () => {
+  const many = Array.from({ length: 12 }, (_, i) => 'Tag ' + i);
+  assert.equal(C.tagSuggestions(many, 'tag').length, 8);
+  assert.equal(C.tagSuggestions(many, 'tag', 3).length, 3);
+});
+test('tagSuggestions: same tag in two spellings is offered once, first spelling', () => {
+  assert.deepEqual(plain(C.tagSuggestions(['Cozy', 'cozy'], 'co')), ['Cozy']);
+});
+test('tagFillLast: replaces the partial last part and adds ", "', () => {
+  assert.equal(C.tagFillLast('ro', 'Romance'), 'Romance, ');
+  assert.equal(C.tagFillLast('Fantasy, ro', 'Romance'), 'Fantasy, Romance, ');
+  assert.equal(C.tagFillLast('Fantasy,ro', 'Romance'), 'Fantasy, Romance, ');
+  assert.equal(C.tagFillLast('', 'Romance'), 'Romance, ');
+});
