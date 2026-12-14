@@ -4612,6 +4612,10 @@ function openNextInSeries(id, patch, stopped) {
   sheet(nextInSeriesHtml());
   return true;
 }
+// Repaint the "Next in" prompt only while it is still the open sheet (not one opened since).
+function repaintNextInSeries() {
+  if (NEXT && sheetOpen() && document.querySelector('#sheet [data-act="next-done"]')) sheet(nextInSeriesHtml());
+}
 function nextInSeriesHtml() {
   const n = NEXT, b = n.bookId ? S.booksById[n.bookId] || null : null;
   let note = '', main = '';
@@ -5001,12 +5005,12 @@ Object.assign(ACTIONS, {
   'next-pin': function (el) {   // pins only, with the same limit, patch and toasts as 'book-pin'
     const b = bookFromEl(el);
     if (!NEXT || !b || b.status !== 'want' || b.pinned || NEXT.pinnedId === b.id) return;
-    if (pinnedWantCount() >= MAX_PINS) { toast('Up next holds ' + MAX_PINS + ' books. Take one off first.'); if (sheetOpen()) sheet(nextInSeriesHtml()); return; }
+    if (pinnedWantCount() >= MAX_PINS) { toast('Up next holds ' + MAX_PINS + ' books. Take one off first.'); repaintNextInSeries(); return; }
     haptic(); el.disabled = true;
     return Store.update('books', b.id, { pinned: true, order: Core.pinOrder(S.books, b.id) })
       .then(function () {
         toast('Moved to Up next');
-        if (NEXT && NEXT.bookId === b.id) { NEXT.pinnedId = b.id; if (sheetOpen()) sheet(nextInSeriesHtml()); }
+        if (NEXT && NEXT.bookId === b.id) { NEXT.pinnedId = b.id; repaintNextInSeries(); }
       })
       .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; });
   },
@@ -5099,7 +5103,10 @@ Object.assign(ACTIONS, {
     afterHistory(function () {
       if (route.name !== 'edit' || route.id !== id) return;
       if (offer) {   // "Add more to …?" opens once Back has landed on the book page
-        const once = function () { window.removeEventListener('popstate', once); setTimeout(function () { openSeriesAdd(offer); }, 0); };
+        const once = function () {
+          window.removeEventListener('popstate', once);
+          setTimeout(function () { if (route.name === 'book' && route.id === id) openSeriesAdd(offer); }, 0);   // only on that book's page
+        };
         window.addEventListener('popstate', once);
       }
       history.back();
@@ -8004,7 +8011,7 @@ function leaveLibrary(mode) {
   S.settings = Core.normalizeSettings({});
   RESTORE = { cloud: [], device: [] };
   keptGoing.clear(); lastForgotCheck = 0; snapFailedDay = '';
-  NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; dropImport();
+  NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; NEXT = null; SR_ADD = null; dropImport();
   NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi();
   resetSettingsDrafts();
   route = { name: 'home' };

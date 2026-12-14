@@ -214,3 +214,26 @@ test('series counts: read is capped at the total, shared by the Series page and 
   assert.match(uiFn(html, 'libSeriesHtml'), /count = seriesReadText\(sr\);/);
   assert.match(html, /const count = seriesReadText\(sum\) \+ \(sum\.total !== null \? '' : ' · you have ' \+ sum\.owned\);/);
 });
+// Final fixes 7 and 8: route and sheet guards, and sign-out clears the series drafts.
+test('edit save: the add-the-rest offer opens only on the saved book\'s page', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.match(html, /'edit-save': async function \(\) \{[\s\S]*?const once = function \(\) \{\n\s*window\.removeEventListener\('popstate', once\);\n\s*setTimeout\(function \(\) \{ if \(route\.name === 'book' && route\.id === id\) openSeriesAdd\(offer\); \}, 0\);/);
+});
+test('next-pin repaints the series prompt only while it is the open sheet; sign-out nulls NEXT and SR_ADD', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const pin = html.slice(html.indexOf("'next-pin': function (el) {"), html.indexOf("'next-find': function"));
+  assert.doesNotMatch(pin, /sheet\(nextInSeriesHtml\(\)\)/);
+  assert.equal((pin.match(/repaintNextInSeries\(\);/g) || []).length, 2);
+  let painted = 0, open = true, prompt = true;
+  const ctx = {
+    NEXT: { bookId: 'b1' }, sheetOpen: function () { return open; },
+    document: { querySelector: function (s) { return s === '#sheet [data-act="next-done"]' && prompt ? {} : null; } },
+    sheet: function () { painted++; }, nextInSeriesHtml: function () { return ''; }
+  };
+  require('vm').runInNewContext(uiFn(html, 'repaintNextInSeries') + 'this.repaintNextInSeries = repaintNextInSeries;', ctx);
+  ctx.repaintNextInSeries(); assert.equal(painted, 1);
+  prompt = false; ctx.repaintNextInSeries(); assert.equal(painted, 1, 'another sheet is open');
+  prompt = true; open = false; ctx.repaintNextInSeries(); assert.equal(painted, 1, 'no sheet open');
+  open = true; ctx.NEXT = null; ctx.repaintNextInSeries(); assert.equal(painted, 1, 'prompt dismissed');
+  assert.match(uiFn(html, 'leaveLibrary'), /NEXT = null; SR_ADD = null;/);
+});
