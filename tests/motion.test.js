@@ -63,3 +63,75 @@ test('html[data-nav] never reads as a nav button tap', () => {
   assert.ok(!html.includes("closest('[data-nav]')"));
   assert.ok(html.includes("closest('#nav [data-nav]')"));
 });
+
+// ---- Task 2: micro-motion ----
+function cssRule(sel) {
+  const i = html.indexOf(sel + '{');
+  assert.ok(i >= 0, 'rule ' + sel);
+  return html.slice(i + sel.length + 1, html.indexOf('}', i));
+}
+test('springy press: spring transition merged into existing transitions, scale on :active', () => {
+  const spring = 'transform var(--dur-2) var(--ease-spring)';
+  assert.ok(cssRule('.btn,.iconbtn,.lib-item').includes('transition:' + spring));
+  assert.ok(cssRule('.chip').includes('transition:background-color var(--dur-1) var(--ease),border-color var(--dur-1) var(--ease),' + spring));
+  assert.ok(cssRule('.lib-row').includes('transition:background-color var(--dur-1) var(--ease),' + spring));
+  assert.ok(cssRule('.nav button').includes('transition:color var(--dur-1) var(--ease),' + spring));
+  assert.ok(cssRule('.seg button').includes('transition:background-color var(--dur-1) var(--ease),color var(--dur-1) var(--ease),' + spring));
+  assert.ok(cssRule('.fab').includes('transition:' + spring));
+  assert.ok(cssRule('[data-go] .cover').includes('transition:' + spring));
+  // presses only when motion is allowed, never on a disabled control or anything being dragged
+  const m = html.match(/@media \(prefers-reduced-motion:no-preference\)\{\n([\s\S]*?)\n\}/);
+  assert.ok(m, 'press block');
+  const press = m[1];
+  assert.match(press, /\.btn:not\(:disabled\):active,\.iconbtn:not\(:disabled\):active,\.chip:not\(:disabled\):not\(\.tag\):active,\.seg button:not\(:disabled\):active,\.lib-row:active,\.lib-item:active,\.nav button:active\{transform:scale\(\.96\)\}/);
+  assert.match(press, /\.fab:active\{transform:scale\(\.92\)\}/);
+  assert.match(press, /\[data-go\]:not\(\.drag-on \*, \.dragging \*, \.drag-ghost \*\):active \.cover\{transform:scale\(\.97\)\}/);
+  assert.ok(!/\.fab:active\{transform:scale\(\.94\)\}/.test(html), 'old fab press gone');
+  // the drag ghost keeps its own cover transition (declared later, same specificity)
+  assert.ok(html.indexOf('.drag-ghost .cover{') > html.indexOf('[data-go] .cover{'));
+});
+test('sheet slides up and down; the close timer covers the slide; scrim in sync', () => {
+  assert.ok(cssRule('.sheet').includes('transform:translateY(100%);transition:transform var(--dur-2) var(--ease-exit)'));
+  assert.match(html, /#sheet\.open \.sheet\{transform:none;transition-timing-function:var\(--ease-emph\)\}/);
+  assert.match(html, /#sheet \.scrim\{position:fixed;[^}]*transition:opacity var\(--dur-2\) var\(--ease\)\}/);
+  assert.ok(html.includes("host._timer = setTimeout(function () { host.innerHTML = ''; }, durMs('--dur-2'));"));
+});
+test('toast rises in, keeping its centring', () => {
+  const t = cssRule('.toast');
+  assert.ok(t.includes('transform:translateX(-50%) translateY(12px)'));
+  assert.ok(t.includes('transition:opacity var(--dur-2) var(--ease-emph),transform var(--dur-2) var(--ease-emph)'));
+  assert.match(html, /\.toast\.show\{opacity:1;transform:translateX\(-50%\)\}/);
+});
+test('entrance stagger: only from paint(), cleared by any plain render, off under reduced motion', () => {
+  assert.match(html, /@keyframes enter-up\{from\{opacity:0;transform:translateY\(10px\)\}\}/);
+  assert.ok(html.includes('#app.enter :is(.card,.lib-row,.lib-item):not(.no-enter){animation:enter-up var(--dur-2) var(--ease-emph) calc(var(--i,0) * 30ms) backwards}'));
+  for (let n = 2; n <= 8; n++) assert.ok(html.includes('#app.enter :is(.card,.lib-row,.lib-item):nth-child(' + n + '){--i:' + (n - 1) + '}'), 'nth ' + n);
+  assert.ok(!html.includes(':nth-child(9){--i'));
+  // paint() is the only caller
+  const paint = html.match(/function paint\(\) \{\n([\s\S]*?)\n  \}/)[1];
+  assert.match(paint, /render\(\);\n\s*window\.scrollTo\(0, y\);\n\s*enterStagger\(\);/);
+  assert.equal(html.split('enterStagger();').length - 1, 1, 'one call site');
+  const fn = html.match(/function enterStagger\(\) \{([\s\S]*?)\n\}/)[1];
+  assert.ok(fn.includes("reduceMQ && reduceMQ.matches") && fn.includes("durMs('--dur-2')"));
+  assert.ok(fn.includes("classList.add('enter')") && fn.includes('600'));
+  // a store re-render drops the class first, so new elements never replay the entrance
+  const render = html.match(/function render\(\) \{\n([\s\S]*?)\n\}/)[1];
+  assert.match(render, /if \(fadeTimer \|\| navPending\) return;[^\n]*\n\s*const app = \$\('#app'\);\n\s*if \(!app\) return;\n\s*endStagger\(\);/);
+  // the element a cover lands in on Back stays still, so the flight lands where it was measured
+  assert.match(html, /function heroLand\(id, kind\) \{[\s\S]*?closest\('\.card, \.lib-row, \.lib-item'\)[\s\S]*?classList\.add\('no-enter'\)/);
+});
+test('Back flight: a cover under the bottom nav bar is not on screen; the rail changes nothing', () => {
+  const f = html.match(/function onScreen\(el\) \{([\s\S]*?)\n\}/)[1];
+  assert.ok(f.includes('viewBottom()'));
+  const vb = html.match(/function viewBottom\(\) \{([\s\S]*?)\n\}/)[1];
+  assert.ok(vb.includes("$('#nav')") && vb.includes('nav.hidden') && vb.includes('getBoundingClientRect()'));
+  assert.ok(vb.includes('r.top > 0') && vb.includes('r.right >= window.innerWidth - 1'), 'only a full-width bottom bar counts');
+  assert.ok(vb.includes('return window.innerHeight'));
+});
+test('nav bar fades when it appears or goes away with the screen (timer)', () => {
+  assert.match(html, /@keyframes vt-in\{from\{opacity:0\}\}/);
+  assert.ok(html.includes('::view-transition-old(nav):only-child{display:block;animation:vt-out var(--dur-1) var(--ease) both}'));
+  assert.ok(html.includes('::view-transition-new(nav):only-child{animation:vt-in var(--dur-1) var(--ease) both}'));
+  // the normal pair still does not move
+  assert.ok(html.includes('::view-transition-group(nav),::view-transition-group(toast),::view-transition-group(sheet){animation:none}'));
+});
