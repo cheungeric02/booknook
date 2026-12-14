@@ -1380,6 +1380,15 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const k = str(q).trim().toLowerCase();
     return arr(counts).filter(function (c) { return !k || str(obj(c).tag).toLowerCase().indexOf(k) >= 0; });
   };
+  // The name a Rename/Merge saves: trimmed; err 'empty' or 'comma' (one tag name only). Typed to match an existing tag
+  // that isn't selected (any case), that tag's spelling is used, so the library never has two spellings.
+  Core.tagRenameName = function (counts, selKeys, raw) {
+    const name = str(raw).trim(), k = name.toLowerCase(), sel = arr(selKeys);
+    if (!name) return { name: '', err: 'empty' };
+    if (name.indexOf(',') >= 0) return { name: '', err: 'comma' };
+    const hit = arr(counts).find(function (c) { const t = str(obj(c).tag); return t.toLowerCase() === k && sel.indexOf(k) < 0; });
+    return { name: hit ? hit.tag : name, err: '' };
+  };
   Core.splitJoinedTag = function (tag) {
     return str(tag)
       .replace(/([a-z])([A-Z])/g, '$1 $2')
@@ -6640,12 +6649,13 @@ function openTagRename() {
 }
 async function saveTagRename() {
   if (TAGS_UI.writing) return;
-  const name = String(TAGS_UI.name == null ? '' : TAGS_UI.name).trim();
-  if (!name) {
-    const err = document.getElementById('tags-name-err'); if (err) err.textContent = 'Type a name';
+  const counts = Core.tagCounts(S.books), sel = tagsSelected(counts), changes = {};
+  const r = Core.tagRenameName(counts, sel.map(function (c) { return c.tag.toLowerCase(); }), TAGS_UI.name), name = r.name;
+  if (r.err) {
+    const err = document.getElementById('tags-name-err');
+    if (err) err.textContent = r.err === 'comma' ? 'Use one tag name, without commas' : 'Type a name';
     return;
   }
-  const sel = tagsSelected(Core.tagCounts(S.books)), changes = {};
   sel.forEach(function (c) { changes[c.tag.toLowerCase()] = name; });
   const n = Object.keys(Core.retagBooks(S.books, changes)).length;
   if (!n) { closeSheet(); return; }   // nothing would change
@@ -6695,11 +6705,12 @@ async function writeTagChanges(changes) {
   if (TAGS_UI.writing) return;
   TAGS_UI.writing = true;
   if (route.name === 'tags') render();   // the bar's buttons show as busy
-  let outcome = 'error', done = 0, failed = 0;
+  let outcome = 'error', done = 0, failed = 0, todo = 0;
   try {
     await holdLibrary(async function () {
       if (!(await backupFirst())) { outcome = 'nobackup'; return; }
       const plan = Core.retagBooks(liveState().books, changes), ids = Object.keys(plan);
+      todo = ids.length;
       renderEvery = 500;
       await runPool(ids, 8, function (id) {
         return Store.update('books', id, { tags: plan[id] }).then(function () { done++; }, function (err) { console.error(err); failed++; });
@@ -6711,7 +6722,8 @@ async function writeTagChanges(changes) {
   if (outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
   else if (outcome !== 'done') toast('Couldn\'t save. Try again.');
   else {
-    toast(failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Try again.' : 'Updated ' + nounCount(done, 'book', 'books') + '. A backup was saved first.');
+    toast(!todo ? 'Nothing needed changing.' : failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Try again.'
+      : 'Updated ' + nounCount(done, 'book', 'books') + '. A backup was saved first.');
     TAGS_UI.sel = [];
   }
   render();

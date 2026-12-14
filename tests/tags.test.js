@@ -83,3 +83,15 @@ test('findTags: empty text gives every tag; no match gives []', () => {
   assert.deepEqual(plain(C.findTags(COUNTS, 'zzz')), []);
   assert.deepEqual(plain(C.findTags(undefined, 'a')), []);
 });
+
+// ---- tagRenameName (the Rename/Merge sheet's Save) ----
+test('tagRenameName: trims; empty or comma names are refused', () => {
+  assert.deepEqual(plain(C.tagRenameName(COUNTS, ['ya'], '  Young Adult ')), { name: 'Young Adult', err: '' });
+  assert.deepEqual(plain(C.tagRenameName(COUNTS, ['ya'], '   ')), { name: '', err: 'empty' });
+  assert.deepEqual(plain(C.tagRenameName(COUNTS, ['ya'], 'Cozy, Fun')), { name: '', err: 'comma' });
+});
+test('tagRenameName: an existing tag that is not selected keeps its spelling', () => {
+  assert.deepEqual(plain(C.tagRenameName(COUNTS, ['ya'], 'romance')), { name: 'Romance', err: '' });
+  // A selected tag can change its own case.
+  assert.deepEqual(plain(C.tagRenameName(COUNTS, ['romance'], 'ROMANCE')), { name: 'ROMANCE', err: '' });
+});
