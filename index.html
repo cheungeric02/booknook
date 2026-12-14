@@ -4552,6 +4552,38 @@ function finSheetHtml() {
     + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
     + '<button type="button" class="btn" data-act="fin-save">Save</button></div>';
 }
+// "Next one?" after a finish: {name, number, bookId ('' = not owned), stopped, pinnedId}; null when not showing.
+let NEXT = null;
+// After a finish in a series with a next book, swap the Finished sheet for the prompt.
+// false = nothing to offer (no series or no next): the caller toasts and closes as before.
+function openNextInSeries(id, patch, stopped) {
+  NEXT = null;
+  const cur = S.booksById[id];
+  if (!cur || !String(cur.series || '').trim()) return false;
+  const saved = Object.assign({}, cur, patch);   // counts as read even if the store hasn't echoed yet
+  const books = S.books.map(function (x) { return x.id === id ? saved : x; });
+  const sum = Core.seriesSummary(books, cur.series, S.settings.seriesInfo);
+  if (!sum.next) return false;
+  NEXT = { name: sum.name, number: sum.next.number, bookId: sum.next.book ? sum.next.book.id : '', stopped: !!stopped, pinnedId: '' };
+  sheet(nextSheetHtml());
+  return true;
+}
+function nextSheetHtml() {
+  const n = NEXT, b = n.bookId ? S.booksById[n.bookId] || null : null;
+  let note = '', main = '';
+  if (!b) main = '<button type="button" class="btn" data-act="next-find">Find Book ' + n.number + '</button>';
+  else if (b.status === 'want' && (b.pinned || b.id === n.pinnedId)) note = 'Already in Up next';
+  else if (b.status === 'want' && pinnedWantCount() >= MAX_PINS) note = 'Up next is full';
+  else if (b.status === 'want') main = '<button type="button" class="btn" data-act="next-pin" data-id="' + esc(b.id) + '">Move to Up next</button>';
+  else if (b.status === 'reading' || b.status === 'paused') note = 'Reading now';
+  else note = STATUS_LABELS[b.status] || '';
+  return '<h3>Finished! Nicely done.</h3>' + (n.stopped ? '<p class="sub">Timer stopped and saved.</p>' : '')
+    + '<p>Next in ' + esc(n.name) + ': Book ' + n.number + (b ? ' — ' + esc(b.title || 'Untitled') : '') + '</p>'
+    + (note ? '<p class="sub">' + esc(note) + '</p>' : '')
+    + '<div class="sheet-actions stack">' + main
+    + '<button type="button" class="btn' + (main ? ' tonal' : '') + '" data-act="next-series">Open series</button>'
+    + '<button type="button" class="btn ghost" data-act="next-done">Done</button></div>';
+}
 function openFinished(b) {
   const last = b.reads[b.reads.length - 1];   // an undone finish keeps its rating/review: offer them again
   const keep = last && last.status !== 'read' && b.status !== 'read' ? last : null;
@@ -4912,13 +4944,39 @@ Object.assign(ACTIONS, {
     const b = S.booksById[FIN.bookId]; if (!b) { FIN = null; closeSheet(); return; }
     const f = FIN, now = Date.now();
     el.disabled = true;
-    let stopped = false;
+    let stopped = false, patch = null;
     try {
       stopped = await stopOpenForStatus(b, Core.total(b));   // R2: a running timer is saved at the end of the book first
-      await Store.update('books', b.id, Core.finishRead(b, { rating: f.rating, review: f.review.trim(), finish: keyToTs(f.finish) || now }, now));
+      patch = Core.finishRead(b, { rating: f.rating, review: f.review.trim(), finish: keyToTs(f.finish) || now }, now);
+      await Store.update('books', b.id, patch);
     } catch (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; return; }
-    FIN = null; closeSheet(); toast(stopped ? 'Timer stopped and saved. Finished! Nicely done.' : 'Finished! Nicely done.');
+    FIN = null;
+    if (openNextInSeries(b.id, patch, stopped)) return;
+    closeSheet(); toast(stopped ? 'Timer stopped and saved. Finished! Nicely done.' : 'Finished! Nicely done.');
   },
+  'next-pin': function (el) {   // pins only, with the same limit, patch and toasts as 'book-pin'
+    const b = bookFromEl(el);
+    if (!NEXT || !b || b.status !== 'want' || b.pinned || NEXT.pinnedId === b.id) return;
+    if (pinnedWantCount() >= MAX_PINS) { toast('Up next holds ' + MAX_PINS + ' books. Take one off first.'); if (sheetOpen()) sheet(nextSheetHtml()); return; }
+    haptic(); el.disabled = true;
+    return Store.update('books', b.id, { pinned: true, order: Core.pinOrder(S.books, b.id) })
+      .then(function () {
+        toast('Moved to Up next');
+        if (NEXT && NEXT.bookId === b.id) { NEXT.pinnedId = b.id; if (sheetOpen()) sheet(nextSheetHtml()); }
+      })
+      .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; });
+  },
+  'next-find': function () {
+    if (!NEXT || !NEXT.number) return;
+    const n = NEXT; NEXT = null;
+    openAddForSeries(n.name, n.number);
+  },
+  'next-series': function () {
+    if (!NEXT) return;
+    const key = Core.seriesKey(NEXT.name); NEXT = null;
+    if (key) go({ name: 'series', id: key }); else closeSheet();
+  },
+  'next-done': function () { NEXT = null; closeSheet(); },
   'dnf-save': async function (el) {
     if (!DNF) return;
     const b = S.booksById[DNF.bookId]; if (!b) { DNF = null; closeSheet(); return; }
