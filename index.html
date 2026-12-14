@@ -1345,6 +1345,49 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     });
     return out;
   }
+  // ---- Book tag helpers (Settings → Tags). Pure; never mutate inputs. ----
+  function tagSortKey(a, b) {
+    const x = a.toLowerCase(), y = b.toLowerCase();
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  Core.tagCounts = function (books) {
+    const byKey = {}, list = [];
+    arr(books).forEach(function (b) {
+      noteTags(obj(b).tags).forEach(function (t) {
+        const k = t.toLowerCase();
+        if (!hasOwn(byKey, k)) { byKey[k] = { tag: t, count: 0 }; list.push(byKey[k]); }
+        byKey[k].count++;
+      });
+    });
+    return list.sort(function (a, b) { return tagSortKey(a.tag, b.tag); });
+  };
+  Core.splitJoinedTag = function (tag) {
+    return str(tag)
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/([A-Z]{2,})([A-Z][a-z])/g, '$1 $2')
+      .replace(/\s+/g, ' ').trim();
+  };
+  Core.tagSplitPlan = function (books) {
+    const out = [];
+    Core.tagCounts(books).forEach(function (c) {
+      const to = Core.splitJoinedTag(c.tag);
+      if (to !== c.tag) out.push({ from: c.tag, to: to, count: c.count });
+    });
+    return out;
+  };
+  Core.retagBooks = function (books, changes) {
+    const ch = obj(changes), out = {};
+    arr(books).forEach(function (b) {
+      const book = obj(b), cur = arr(book.tags);
+      const next = noteTags(cur.map(function (t) {
+        const k = str(t).trim().toLowerCase();
+        return hasOwn(ch, k) ? str(ch[k]) : t;
+      }));
+      const same = next.length === cur.length && next.every(function (t, i) { return t === cur[i]; });
+      if (!same) out[book.id] = next;
+    });
+    return out;
+  };
   Core.newNote = function (f, now) {
     const d = obj(f);
     return Core.normalizeNote({
