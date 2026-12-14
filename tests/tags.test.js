@@ -69,3 +69,17 @@ test('retagBooks: no changes gives {} and inputs are not mutated', () => {
   assert.deepEqual(plain(BOOKS), copy);
   assert.deepEqual(changes, { reverseharem: 'Reverse Harem', ya: '' });
 });
+
+// ---- findTags (the Tags screen's "Find a tag" box) ----
+const COUNTS = [{ tag: 'Cozy', count: 2 }, { tag: 'ReverseHarem', count: 2 }, { tag: 'Romance', count: 3 }, { tag: 'YA', count: 1 }];
+test('findTags: case-insensitive contains, order kept', () => {
+  assert.deepEqual(plain(C.findTags(COUNTS, 'RO')), [{ tag: 'Romance', count: 3 }]);
+  assert.deepEqual(plain(C.findTags(COUNTS, ' re ')).map((c) => c.tag), ['ReverseHarem']);
+  assert.deepEqual(plain(C.findTags(COUNTS, 'a')).map((c) => c.tag), ['ReverseHarem', 'Romance', 'YA']);
+});
+test('findTags: empty text gives every tag; no match gives []', () => {
+  assert.deepEqual(plain(C.findTags(COUNTS, '')).length, 4);
+  assert.deepEqual(plain(C.findTags(COUNTS, undefined)).length, 4);
+  assert.deepEqual(plain(C.findTags(COUNTS, 'zzz')), []);
+  assert.deepEqual(plain(C.findTags(undefined, 'a')), []);
+});

@@ -473,6 +473,20 @@ body:has(.upd) .imp-bar{bottom:calc(144px + env(safe-area-inset-bottom))}
   body:has(.imp-bar) .toast{bottom:90px}
   body:has(.upd) .imp-bar{bottom:84px}
 }
+/* Settings → Tags (1.3): checkbox-look toggle rows, Find a tag; the selection bar is an .imp-bar */
+.tags-fix .btn{align-self:flex-start}
+.tags-search{margin-bottom:14px}
+.tags-none{padding:8px 4px}
+.tick-row{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:6px 2px;text-align:left;border-top:1px solid var(--line)}
+.rows li:first-child>.tick-row{border-top:0}
+.tick-l{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:500}
+.tick-l .sub{font-weight:400}
+.tick-row>.sub{flex:none}
+.tick{flex:none;width:22px;height:22px;border-radius:6px;border:2px solid var(--muted);display:grid;place-items:center;transition:background-color var(--dur-1) var(--ease),border-color var(--dur-1) var(--ease)}
+.tick-row[aria-pressed=true] .tick{background:var(--green);border-color:var(--green);color:var(--green-ink)}
+.tick-row[aria-pressed=true] .tick:after{content:"\2713";font-size:14px;font-weight:700;line-height:1}
+.tags-bar .btn.tags-clear{background:transparent;color:var(--text);padding:8px 12px}
+#tags-name-err:empty,#tags-sugg:empty{display:none}
 
 /* "New version ready" banner (service worker update); toast and Add button move up while it shows */
 .upd{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:35;width:max-content;max-width:calc(100% - 24px);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 18px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.35);font-weight:500}
@@ -1360,6 +1374,11 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       });
     });
     return list.sort(function (a, b) { return tagSortKey(a.tag, b.tag); });
+  };
+  // tagCounts rows whose tag contains q (case-insensitive, trimmed). Empty q = all.
+  Core.findTags = function (counts, q) {
+    const k = str(q).trim().toLowerCase();
+    return arr(counts).filter(function (c) { return !k || str(obj(c).tag).toLowerCase().indexOf(k) >= 0; });
   };
   Core.splitJoinedTag = function (tag) {
     return str(tag)
@@ -2719,8 +2738,8 @@ const GATE = { mode: TEST_MODE ? null : 'loading' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'tags'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', tags: 'Tags' };
 let IMP = null;   // the pending Bookmory import: in memory only (a reload drops it)
 const NAV = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['calendar', '▦', 'Calendar'], ['stats', '◔', 'Stats']];
 const ICON_GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>';
@@ -5531,6 +5550,8 @@ document.addEventListener('input', function (e) {
   if (!t || !t.getAttribute) return;
   if (t.getAttribute('data-lib') === 'q') { LIB.q = t.value; paintLib(); return; }
   if (t.id === 'notes-q') { NOTES_UI.q = t.value; clearTimeout(NOTES_UI.timer); NOTES_UI.timer = setTimeout(paintNotes, 200); return; }
+  if (t.id === 'tags-q') { TAGS_UI.q = t.value; clearTimeout(TAGS_UI.timer); TAGS_UI.timer = setTimeout(paintTags, 200); return; }
+  if (t.id === 'tags-name') { TAGS_UI.name = t.value; paintTagSugg(); return; }
   if (t.hasAttribute('data-imp-pos')) { if (IMP) IMP.pages[t.getAttribute('data-imp-pos')] = t.value; return; }
   const d = t.getAttribute('data-draft');
   if (!d) return;
@@ -5613,6 +5634,7 @@ function settingsScreen() {
   const ss = st.startingStreak, yGoal = st.yearlyGoals[String(year)] || 0;
   const last = st.lastBackupDownload > 0 ? 'Last downloaded ' + dayLabel(localKey(st.lastBackupDownload), true) + '.' : 'Not downloaded yet.';
   const rm = Core.importedRemoval(liveState()), kuIds = Core.importedKindleBought(liveState()), kuBackIds = Core.importedKindleKu(liveState());
+  const nTags = Core.tagCounts(S.books).length;
   const cards = [
     '<section class="card"><h3>Appearance</h3>'
       + setRow('Theme', '', '<div class="seg" role="group" aria-label="Theme">' + seg + '</div>') + '</section>',
@@ -5647,6 +5669,10 @@ function settingsScreen() {
       + (rm.books.length || rm.sessions.length || rm.notes.length
         ? setRow('Remove imported books', 'Takes out only what the import added. Books you\'ve read or written notes in since stay.',
           '<button type="button" class="btn small ghost" data-act="bm-remove"' + busyAttr('bm-remove') + '>Remove…</button>') : '')
+      + '</section>',
+    '<section class="card"><h3>Tags</h3>'
+      + setRow('Tidy up your tags', nTags ? nounCount(nTags, 'tag', 'tags') + ' across your books' : 'No tags yet.',
+        '<button type="button" class="btn small tonal" data-act="tags-open">Open</button>')
       + '</section>',
     '<section class="card"><h3>Backups &amp; export</h3>'
       + '<p class="set-intro">Book Nook saves a copy of your library each day you open it: the last 30 in the app, and the last 7 on this device.</p>'
@@ -6533,6 +6559,194 @@ Object.assign(ACTIONS, {
   'covers-stop': function () { if (COVERS) COVERS.ctl.abort(); }
 });
 
+// ---- Settings → Tags (1.3): rename, merge, delete and fix the spacing of book tags ----
+// q = the Find a tag text; sel = selected tags as lowercase keys, in tap order; name = the Rename/Merge sheet's text;
+// fix = the Fix spacing sheet's ticked tags (lowercase keys); writing = a change is being saved.
+const TAGS_UI = { q: '', sel: [], name: '', fix: [], writing: false, timer: null };
+function resetTagsUi() { clearTimeout(TAGS_UI.timer); TAGS_UI.q = ''; TAGS_UI.sel = []; TAGS_UI.name = ''; TAGS_UI.fix = []; }
+// The selected tags that still exist, as Core.tagCounts rows, in tap order.
+function tagsSelected(counts) {
+  const byKey = {};
+  counts.forEach(function (c) { byKey[c.tag.toLowerCase()] = c; });
+  return TAGS_UI.sel.filter(function (k) { return hasProp(byKey, k); }).map(function (k) { return byKey[k]; });
+}
+// A full-width toggle row with a checkbox look. labelHtml is already escaped.
+function tickRow(act, key, on, labelHtml, side) {
+  return '<button type="button" class="tick-row" data-act="' + act + '" data-v="' + esc(key) + '" aria-pressed="' + on + '" data-focus-key="' + esc(act + '-' + key) + '">'
+    + '<span class="tick" aria-hidden="true"></span><span class="tick-l">' + labelHtml + '</span>'
+    + (side ? '<span class="sub">' + esc(side) + '</span>' : '') + '</button>';
+}
+function tagsListHtml(counts) {
+  if (!counts.length) return '<div class="empty"><p>No tags yet. Tags you add to books show up here.</p></div>';
+  const list = Core.findTags(counts, TAGS_UI.q);
+  if (!list.length) return '<p class="sub tags-none">No tags match.</p>';
+  return '<section class="card"><ul class="rows">' + list.map(function (c) {
+    const k = c.tag.toLowerCase();
+    return '<li>' + tickRow('tag-sel', k, TAGS_UI.sel.indexOf(k) >= 0, esc(c.tag), nounCount(c.count, 'book', 'books')) + '</li>';
+  }).join('') + '</ul></section>';
+}
+// Find a tag: only the list is redrawn, so the field keeps focus and the cursor.
+function paintTags() {
+  const el = document.getElementById('tags-list');
+  if (el && route.name === 'tags') el.innerHTML = tagsListHtml(Core.tagCounts(S.books));
+}
+function tagsBtnAttr(key) { return TAGS_UI.writing ? ' disabled aria-busy="true"' : busyAttr(key); }
+SCREENS.tags = function () {
+  const head = backHeader(TITLES.tags);
+  if (!S.user) return head + '<p class="status">Loading…</p>';
+  const counts = Core.tagCounts(S.books), plan = Core.tagSplitPlan(S.books), sel = tagsSelected(counts);
+  let html = head;
+  if (plan.length) {
+    html += '<section class="card tags-fix"><h3>Joined-up words</h3>'
+      + '<p class="set-intro">' + esc(nounCount(plan.length, 'tag', 'tags') + (plan.length === 1 ? ' looks' : ' look') + ' like joined-up words, like ' + plan[0].from + '.') + '</p>'
+      + '<button type="button" class="btn small tonal" data-act="tags-split"' + tagsBtnAttr('tags-split') + '>Fix spacing…</button></section>';
+  }
+  if (counts.length) {
+    html += '<div class="search tags-search"><span class="sic">' + icon('search', 20) + '</span>'
+      + '<input id="tags-q" class="input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Find a tag" aria-label="Find a tag" value="' + esc(TAGS_UI.q) + '"></div>';
+  }
+  html += '<div id="tags-list">' + tagsListHtml(counts) + '</div>';
+  if (sel.length) {
+    html += '<div class="imp-bar tags-bar"><span class="status">' + sel.length + ' selected</span>'
+      + '<button type="button" class="btn small tonal" data-act="tags-rename"' + tagsBtnAttr('tags-rename') + '>' + (sel.length === 1 ? 'Rename…' : 'Merge…') + '</button>'
+      + '<button type="button" class="btn small ghost" data-act="tags-delete"' + tagsBtnAttr('tags-delete') + '>Delete</button>'
+      + '<button type="button" class="btn small tags-clear" data-act="tags-clear"' + tagsBtnAttr('tags-clear') + '>Clear</button></div>';
+  }
+  return html;
+};
+// -- Rename / Merge sheet: up to 6 of your tags that match what's typed fill the field when tapped --
+function tagSuggHtml() {
+  const k = lower(TAGS_UI.name);
+  return Core.findTags(Core.tagCounts(S.books), TAGS_UI.name).filter(function (c) { return c.tag.toLowerCase() !== k; }).slice(0, 6).map(function (c) {
+    return '<button type="button" class="chip" data-act="tags-sugg" data-v="' + esc(c.tag) + '">' + esc(c.tag) + '</button>';
+  }).join('');
+}
+function paintTagSugg() {
+  const box = document.getElementById('tags-sugg'), err = document.getElementById('tags-name-err');
+  if (box) box.innerHTML = tagSuggHtml();
+  if (err) err.textContent = '';
+}
+function openTagRename() {
+  const sel = tagsSelected(Core.tagCounts(S.books));
+  if (!sel.length || TAGS_UI.writing) return;
+  TAGS_UI.name = sel[0].tag;
+  sheet('<h3>' + esc(sel.length === 1 ? 'Rename "' + sel[0].tag + '"' : 'Merge ' + sel.length + ' tags') + '</h3>'
+    + '<input class="input" id="tags-name" type="text" autocomplete="off" enterkeyhint="done" aria-label="Tag name" data-enter="tags-save" value="' + esc(TAGS_UI.name) + '">'
+    + '<p class="set-err" id="tags-name-err" role="alert"></p>'
+    + '<div class="chips wrap" id="tags-sugg" role="group" aria-label="Your tags">' + tagSuggHtml() + '</div>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
+    + '<button type="button" class="btn" data-act="tags-save">Save</button></div>');
+  const i = document.getElementById('tags-name'); if (i) i.focus({ preventScroll: true });
+}
+async function saveTagRename() {
+  if (TAGS_UI.writing) return;
+  const name = String(TAGS_UI.name == null ? '' : TAGS_UI.name).trim();
+  if (!name) {
+    const err = document.getElementById('tags-name-err'); if (err) err.textContent = 'Type a name';
+    return;
+  }
+  const sel = tagsSelected(Core.tagCounts(S.books)), changes = {};
+  sel.forEach(function (c) { changes[c.tag.toLowerCase()] = name; });
+  const n = Object.keys(Core.retagBooks(S.books, changes)).length;
+  if (!n) { closeSheet(); return; }   // nothing would change
+  const text = sel.length === 1 ? 'Change this on ' + nounCount(n, 'book', 'books') + '?' : 'Merge into "' + name + '" on ' + nounCount(n, 'book', 'books') + '?';
+  if (!(await confirmSheet(text, 'Change'))) return;
+  return writeTagChanges(changes);
+}
+async function deleteTags() {
+  if (TAGS_UI.writing) return;
+  const sel = tagsSelected(Core.tagCounts(S.books)), changes = {};
+  sel.forEach(function (c) { changes[c.tag.toLowerCase()] = ''; });
+  const n = Object.keys(Core.retagBooks(S.books, changes)).length;
+  if (!n) return;
+  const text = sel.length === 1 ? 'Remove "' + sel[0].tag + '" from ' + nounCount(n, 'book', 'books') + '?'
+    : 'Remove ' + nounCount(sel.length, 'tag', 'tags') + ' from ' + nounCount(n, 'book', 'books') + '?';
+  if (!(await confirmSheet(text, 'Remove'))) return;
+  return writeTagChanges(changes);
+}
+// -- Fix spacing sheet: every joined-up tag, ticked by default --
+function tagFixCount(plan) { return plan.filter(function (p) { return TAGS_UI.fix.indexOf(p.from.toLowerCase()) >= 0; }).length; }
+function tagFixBtnLabel(n) { return 'Fix ' + nounCount(n, 'tag', 'tags'); }
+function openTagFix() {
+  const plan = Core.tagSplitPlan(S.books);
+  if (!plan.length || TAGS_UI.writing) return;
+  TAGS_UI.fix = plan.map(function (p) { return p.from.toLowerCase(); });
+  const n = tagFixCount(plan);
+  sheet('<h3>Fix spacing</h3><ul class="rows">' + plan.map(function (p) {
+    const k = p.from.toLowerCase();
+    return '<li>' + tickRow('tags-fix-tick', k, true, esc(p.from + ' → ' + p.to) + '<span class="sub"> · ' + esc(nounCount(p.count, 'book', 'books')) + '</span>') + '</li>';
+  }).join('') + '</ul>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
+    + '<button type="button" class="btn" id="tags-fix-go" data-act="tags-fix-go"' + (n ? '' : ' disabled') + '>' + esc(tagFixBtnLabel(n)) + '</button></div>');
+}
+async function fixTagSpacing() {
+  if (TAGS_UI.writing) return;
+  const plan = Core.tagSplitPlan(S.books).filter(function (p) { return TAGS_UI.fix.indexOf(p.from.toLowerCase()) >= 0; });
+  if (!plan.length) { closeSheet(); return; }
+  const changes = {};
+  plan.forEach(function (p) { changes[p.from.toLowerCase()] = p.to; });
+  const m = Object.keys(Core.retagBooks(S.books, changes)).length;
+  if (!(await confirmSheet('Fix spacing on ' + nounCount(plan.length, 'tag', 'tags') + ' (' + nounCount(m, 'book', 'books') + ')?', 'Fix'))) return;
+  return writeTagChanges(changes);
+}
+// The write step for all three: backup first (nothing changes without one), then only the books whose tags change,
+// worked out again from the live library (it may have changed while a sheet was open).
+async function writeTagChanges(changes) {
+  if (TAGS_UI.writing) return;
+  TAGS_UI.writing = true;
+  if (route.name === 'tags') render();   // the bar's buttons show as busy
+  let outcome = 'error', done = 0, failed = 0;
+  try {
+    await holdLibrary(async function () {
+      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
+      const plan = Core.retagBooks(liveState().books, changes), ids = Object.keys(plan);
+      renderEvery = 500;
+      await runPool(ids, 8, function (id) {
+        return Store.update('books', id, { tags: plan[id] }).then(function () { done++; }, function (err) { console.error(err); failed++; });
+      });
+      outcome = 'done';
+    });
+  } catch (err) { console.error('Tag change failed', err); }
+  finally { renderEvery = 0; TAGS_UI.writing = false; }
+  if (outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
+  else if (outcome !== 'done') toast('Couldn\'t save. Try again.');
+  else {
+    toast(failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Try again.' : 'Updated ' + nounCount(done, 'book', 'books') + '. A backup was saved first.');
+    TAGS_UI.sel = [];
+  }
+  render();
+}
+Object.assign(ACTIONS, {
+  'tags-open': function () { resetTagsUi(); go({ name: 'tags' }); },
+  'tag-sel': function (el) {
+    if (TAGS_UI.writing) return;
+    const k = el.getAttribute('data-v'), i = TAGS_UI.sel.indexOf(k);
+    haptic();
+    if (i >= 0) TAGS_UI.sel.splice(i, 1); else TAGS_UI.sel.push(k);
+    renderKeep();
+  },
+  'tags-clear': function () { TAGS_UI.sel = []; renderKeep(); },
+  'tags-rename': function () { openTagRename(); },
+  'tags-sugg': function (el) {
+    const v = el.getAttribute('data-v'), i = document.getElementById('tags-name');
+    TAGS_UI.name = v;
+    if (i) { i.value = v; i.focus({ preventScroll: true }); }
+    paintTagSugg();
+  },
+  'tags-save': function () { return saveTagRename(); },
+  'tags-delete': function () { return deleteTags(); },
+  'tags-split': function () { openTagFix(); },
+  'tags-fix-tick': function (el) {   // changed in place, so a long list keeps its scroll
+    const k = el.getAttribute('data-v'), i = TAGS_UI.fix.indexOf(k);
+    haptic();
+    if (i >= 0) TAGS_UI.fix.splice(i, 1); else TAGS_UI.fix.push(k);
+    el.setAttribute('aria-pressed', String(i < 0));
+    const n = tagFixCount(Core.tagSplitPlan(S.books)), btn = document.getElementById('tags-fix-go');
+    if (btn) { btn.textContent = tagFixBtnLabel(n); btn.disabled = !n; }
+  },
+  'tags-fix-go': function () { return fixTagSpacing(); }
+});
+
 // All five data sets have loaded once (books, sessions, open timers, notes, settings): daily backup, What's New.
 const allLoadedSet = new Set();
 let allLoaded = false;
@@ -6624,7 +6838,7 @@ function leaveLibrary(mode) {
   RESTORE = { cloud: [], device: [] };
   keptGoing.clear(); lastForgotCheck = 0; snapFailedDay = '';
   NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; dropImport();
-  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = '';
+  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = ''; resetTagsUi();
   resetSettingsDrafts();
   route = { name: 'home' };
   afterHistory(function () { history.replaceState({ route: { name: 'home' } }, ''); });   // after a closing sheet's own Back
