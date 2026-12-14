@@ -2361,6 +2361,8 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.pinOrder = function (books, id) {
     const list = (Array.isArray(books) ? books : []).map(Core.normalizeBook);
     const others = list.filter(function (b) { return b.status === 'want' && b.pinned && b.id !== id; });
+    // An unplaced (order 0) pinned book sorts after placed ones, so stay unplaced too and follow it.
+    if (others.some(function (b) { return !(b.order > 0); })) return 0;
     const own = list.find(function (b) { return b.id === id; });
     const base = others.length ? Math.max.apply(null, others.map(function (b) { return b.order; })) : (own ? own.order : 0);
     return base + 1;

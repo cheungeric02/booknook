@@ -85,7 +85,17 @@ test('pinOrder: one past the highest pinned want order, else one past its own', 
   assert.equal(C.pinOrder(books, 'b'), 4);              // ignores the pinned reading book
   assert.equal(C.pinOrder([bk('b', { order: 7 })], 'b'), 8);
   assert.equal(C.pinOrder([bk('b')], 'b'), 1);          // never placed, nothing pinned
-  assert.equal(C.pinOrder([bk('a', { pinned: true }), bk('b', { order: 5 })], 'b'), 1);   // pinned but unplaced
+  assert.equal(C.pinOrder([bk('a', { pinned: true }), bk('b', { order: 5 })], 'b'), 0);   // pinned but unplaced: stay unplaced
   assert.equal(C.pinOrder([bk('b', { pinned: true, order: 9 })], 'b'), 10);  // itself is not counted as "other"
   assert.equal(C.pinOrder(null, 'x'), 1);
+});
+
+// Fix round 2: a book pinned before 1.3 (order 0) stays ahead of the one the button pins.
+test('pinOrder: with an unplaced pinned book, the new one stays unplaced and sorts after it', () => {
+  const old = bk('old', { pinned: true, createdAt: 1 }), placed = bk('p', { pinned: true, order: 4 });
+  const nb = bk('new', { order: 2, createdAt: 5 });
+  assert.equal(C.pinOrder([old, nb], 'new'), 0);
+  assert.equal(C.pinOrder([old, placed, nb], 'new'), 0);
+  const shelf = C.upNext([old, Object.assign({}, nb, { pinned: true, order: C.pinOrder([old, nb], 'new') })]);
+  assert.deepEqual(shelf.map((b) => b.id), ['old', 'new']);
 });
