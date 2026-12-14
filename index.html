@@ -4589,10 +4589,10 @@ function openNextInSeries(id, patch, stopped) {
   const sum = Core.seriesSummary(books, cur.series, S.settings.seriesInfo);
   if (!sum.next) return false;
   NEXT = { name: sum.name, number: sum.next.number, bookId: sum.next.book ? sum.next.book.id : '', stopped: !!stopped, pinnedId: '' };
-  sheet(nextSheetHtml());
+  sheet(nextInSeriesHtml());
   return true;
 }
-function nextSheetHtml() {
+function nextInSeriesHtml() {
   const n = NEXT, b = n.bookId ? S.booksById[n.bookId] || null : null;
   let note = '', main = '';
   if (!b) main = '<button type="button" class="btn" data-act="next-find">Find Book ' + n.number + '</button>';
@@ -4981,12 +4981,12 @@ Object.assign(ACTIONS, {
   'next-pin': function (el) {   // pins only, with the same limit, patch and toasts as 'book-pin'
     const b = bookFromEl(el);
     if (!NEXT || !b || b.status !== 'want' || b.pinned || NEXT.pinnedId === b.id) return;
-    if (pinnedWantCount() >= MAX_PINS) { toast('Up next holds ' + MAX_PINS + ' books. Take one off first.'); if (sheetOpen()) sheet(nextSheetHtml()); return; }
+    if (pinnedWantCount() >= MAX_PINS) { toast('Up next holds ' + MAX_PINS + ' books. Take one off first.'); if (sheetOpen()) sheet(nextInSeriesHtml()); return; }
     haptic(); el.disabled = true;
     return Store.update('books', b.id, { pinned: true, order: Core.pinOrder(S.books, b.id) })
       .then(function () {
         toast('Moved to Up next');
-        if (NEXT && NEXT.bookId === b.id) { NEXT.pinnedId = b.id; if (sheetOpen()) sheet(nextSheetHtml()); }
+        if (NEXT && NEXT.bookId === b.id) { NEXT.pinnedId = b.id; if (sheetOpen()) sheet(nextInSeriesHtml()); }
       })
       .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; });
   },

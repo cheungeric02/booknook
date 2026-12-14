@@ -44,3 +44,43 @@ test('1.3: version, top patch note, Up next button and About card wiring', () =>
   assert.doesNotMatch(html, /<details><summary>About this book/);
   assert.match(html, /head \+ about \+ progress \+ status \+ details/);
 });
+// Final fix 1: classic scripts share one global scope, so a second top-level `function x` silently
+// replaces the first (the series "Next in" sheet was lost that way). No name may be declared twice.
+function uiTopLevelNames(html) {
+  const ui = html.match(/<script id="ui">([\s\S]*?)<\/script>/)[1];
+  const names = [];
+  ui.split('\n').forEach(function (line) {
+    let m = line.match(/^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/);
+    if (m) { names.push(m[1]); return; }
+    m = line.match(/^(?:let|const|var)\s+(.*)$/);
+    if (!m) return;
+    // Split the declarators on commas at bracket depth 0, outside strings; stop at the first `;`.
+    const rest = m[1]; let depth = 0, q = '', seg = '';
+    const segs = [];
+    for (let i = 0; i < rest.length; i++) {
+      const c = rest[i];
+      if (q) { if (c === '\\') { seg += c + (rest[++i] || ''); continue; } if (c === q) q = ''; seg += c; continue; }
+      if (c === '/' && rest[i + 1] === '/') break;
+      if (c === '\'' || c === '"' || c === '`') { q = c; seg += c; continue; }
+      if ('([{'.indexOf(c) >= 0) depth++;
+      else if (')]}'.indexOf(c) >= 0) depth--;
+      else if (depth === 0 && c === ',') { segs.push(seg); seg = ''; continue; }
+      else if (depth === 0 && c === ';') break;
+      seg += c;
+    }
+    segs.push(seg);
+    segs.forEach(function (s) { const n = s.match(/^\s*([A-Za-z_$][\w$]*)/); if (n) names.push(n[1]); });
+  });
+  return { ui: ui, names: names };
+}
+test('ui script: no top-level function/let/const/var name is declared twice', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const r = uiTopLevelNames(html);
+  assert.ok(r.names.length > 300, 'found the top-level names');
+  const seen = {}, dup = [];
+  r.names.forEach(function (n) { if (seen[n]) dup.push(n); seen[n] = true; });
+  assert.deepEqual(dup, []);
+  assert.doesNotThrow(function () { new (require('vm').Script)(r.ui, { filename: 'index.html#ui' }); });
+  assert.match(html, /function nextInSeriesHtml\(\) \{/);
+  assert.equal((html.match(/function nextSheetHtml\(\) \{/g) || []).length, 1);
+});
