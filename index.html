@@ -550,6 +550,17 @@ body:has(.upd) .imp-bar{bottom:calc(144px + env(safe-area-inset-bottom))}
 .tick-row[aria-pressed=true] .tick:after{content:"\2713";font-size:14px;font-weight:700;line-height:1}
 .tags-bar .btn.tags-clear{background:transparent;color:var(--text);padding:8px 12px}
 #tags-name-err:empty,#tags-sugg:empty{display:none}
+/* series page (2.0) */
+.sr-link{display:inline-flex;align-items:center;min-height:44px;text-align:left;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--brass)}
+.sr-count{font-weight:600}
+.sr-next{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
+.sr-next p{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.sr-copy{margin-bottom:14px}
+.sr-num{flex:none;min-width:2.2em;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.sr-check{flex:none;color:var(--green);font-weight:700;font-size:18px}
+.lib-row.sr-miss:hover{background:none}
+.sr-gap{flex:none;width:56px;aspect-ratio:2/3;border-radius:4px 8px 8px 4px;border:1px dashed var(--line)}
+.sr-radio .tick{border-radius:50%}
 .tag-sugg:empty{display:none}
 
 /* "New version ready" banner (service worker update); toast and Add button move up while it shows */
@@ -1620,6 +1631,21 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       if (hit && hit.series) out.push({ id: book.id, from: str(book.title), title: hit.title, series: hit.series, number: hit.number });
     });
     return out.sort(function (a, b) { return cmpText(a.series, b.series) || a.number - b.number || cmpText(a.title, b.title); });
+  };
+  // Copy tags across a series: { bookId: new tags } for every other book in the series that gains a tag.
+  // Existing tags keep their spelling and order; missing ones (compared any case) are appended.
+  Core.copyTagsPlan = function (books, seriesName, fromId, tags) {
+    const key = Core.seriesKey(seriesName), add = noteTags(tags), out = {};
+    if (!key || !add.length) return out;
+    arr(books).forEach(function (b) {
+      const book = obj(b);
+      if (book.id === fromId || Core.seriesKey(book.series) !== key) return;
+      const cur = arr(book.tags), have = {};
+      cur.forEach(function (t) { have[str(t).trim().toLowerCase()] = true; });
+      const extra = add.filter(function (t) { return !hasOwn(have, t.toLowerCase()); });
+      if (extra.length) out[book.id] = cur.concat(extra);
+    });
+    return out;
   };
   // Blank-series books (not bookId itself) sharing an author with bookId, by title.
   Core.seriesCandidates = function (books, bookId) {
@@ -2986,8 +3012,8 @@ const GATE = { mode: TEST_MODE ? null : 'loading' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'tags'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', tags: 'Tags' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'tags', 'series'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', tags: 'Tags', series: 'Series' };
 let IMP = null;   // the pending Bookmory import: in memory only (a reload drops it)
 const NAV = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['calendar', '▦', 'Calendar'], ['stats', '◔', 'Stats']];
 const ICON_GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>';
@@ -3272,6 +3298,7 @@ function showRoute(r, kind) {
   stopTick();                                   // the 1 s timer tick never outlives its screen
   if (r.name === 'timer' && route.name !== 'timer') timerDetails = false;
   if (r.name === 'settings' && route.name !== 'settings') resetSettingsDrafts();
+  if (r.name === 'series' && (route.name !== 'series' || route.id !== r.id)) { SERIES_UI.total = null; SERIES_UI.err = ''; SERIES_UI.copy = null; }   // a half-typed total never outlives its page
   if (route.name === 'import' && r.name !== 'import' && IMP && IMP.phase !== 'writing') dropImport();   // a pending import never outlives its screen
   if (live) keepScroll(from);
   stopNav();
@@ -3754,13 +3781,16 @@ SCREENS.book = function () {
   const id = esc(b.id), f = Core.fraction(b, b.currentPos), done = b.status === 'read';
   const pred = b.status === 'read' || b.status === 'dnf' ? null : Core.predict(b, S.sessions, S.booksById, S.settings, Date.now());
   const meta = [];
-  if (b.pageCount > 0) meta.push(fmtNum(b.pageCount) + ' pages'); else meta.push('– pages');
-  if (b.series) meta.push(b.series + (b.seriesNumber !== null ? ' #' + b.seriesNumber : ''));
+  if (b.pageCount > 0) meta.push(esc(fmtNum(b.pageCount) + ' pages')); else meta.push(esc('– pages'));
+  if (b.series) {
+    meta.push('<button type="button" class="sr-link" data-act="series-open" data-v="' + esc(b.series) + '">'
+      + esc(b.series + (b.seriesNumber !== null ? ' #' + b.seriesNumber : '')) + '</button>');
+  }
   const head = '<div class="bk-head">' + coverEl(b, 'l') + '<div class="bk-meta"><h2>' + esc(b.title || 'Untitled') + '</h2>'
     + (b.subtitle ? '<p class="sub">' + esc(b.subtitle) + '</p>' : '')
     + (b.authors.length ? '<p>' + esc(b.authors.join(', ')) + '</p>' : '')
     + '<p class="line sub">' + formatIcons(b) + '<span>' + esc(STATUS_LABELS[b.status]) + '</span></p>'
-    + '<p class="sub">' + esc(meta.join(' · ')) + '</p></div></div>';
+    + '<p class="sub">' + meta.join(' · ') + '</p></div></div>';
   let main = '';
   if (done) main = '<button type="button" class="btn" data-act="book-again" data-id="' + id + '"' + busyAttr('book-again:' + b.id) + '>Read again</button>';
   else if (b.status !== 'dnf') {
@@ -6042,6 +6072,7 @@ document.addEventListener('input', function (e) {
   if (t.id === 'notes-q') { NOTES_UI.q = t.value; clearTimeout(NOTES_UI.timer); NOTES_UI.timer = setTimeout(paintNotes, 200); return; }
   if (t.id === 'tags-q') { TAGS_UI.q = t.value; clearTimeout(TAGS_UI.timer); TAGS_UI.timer = setTimeout(paintTags, 200); return; }
   if (t.id === 'tags-name') { TAGS_UI.name = t.value; paintTagSugg(); return; }
+  if (t.id === 'sr-total') { SERIES_UI.total = t.value; return; }
   if (t.hasAttribute('data-imp-pos')) { if (IMP) IMP.pages[t.getAttribute('data-imp-pos')] = t.value; return; }
   const d = t.getAttribute('data-draft');
   if (!d) return;
@@ -6056,6 +6087,7 @@ document.addEventListener('change', function (e) {
   if (t.id === 'set-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) restoreFromFile(f); return; }
   if (t.id === 'cover-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) useCoverPhoto(f); return; }
   if (t.id === 'bm-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) importFromFile(f); return; }
+  if (t.id === 'sr-total') { saveSeriesTotal(t.validity && t.validity.badInput ? '?' : t.value); return; }   // badInput: a number field reads '' for text it can't parse
   if (t.id && t.id.indexOf('set-') === 0) { saveSetting(t.id.slice(4), t.value); return; }
   if (t.id === 'st-from' || t.id === 'st-to') {
     if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { STATS_UI[t.id === 'st-from' ? 'from' : 'to'] = t.value; renderKeep(); }
@@ -7239,6 +7271,212 @@ Object.assign(ACTIONS, {
     if (btn) { btn.textContent = tagFixBtnLabel(n); btn.disabled = !n; }
   },
   'tags-fix-go': function () { return fixTagSpacing(); }
+});
+
+// ---- Series page (2.0): route { name: 'series', id: <series key> } ----
+// key = the series on show; total = the typed "Books in series" text (null = not edited); err = its inline hint;
+// copy = the Copy tags sheet's draft {step, fromId, ticks: lowercase tags}; writing = a tag copy is being saved.
+const SERIES_UI = { key: '', total: null, err: '', copy: null, writing: false };
+const SERIES_MISSING_CAP = 50;
+function seriesNow() { return Core.seriesSummary(S.books, route.id || '', S.settings.seriesInfo); }
+function seriesNumText(b) { return b.seriesNumber !== null ? '#' + b.seriesNumber : '—'; }
+// Reset the Add book manual form, fill in the series and number, and open it.
+function openAddForSeries(name, number) {
+  stopScan();
+  ADD.manual = blankManual(); TAG_UI.open.manual = false;
+  ADD.tab = 'manual';
+  ADD.manual.series = String(name || '');
+  ADD.manual.seriesNumber = number === null || number === undefined ? '' : String(number);
+  go({ name: 'add' });
+}
+function seriesBookRow(b) {
+  const read = b.status === 'read';
+  return '<button type="button" class="lib-row" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(seriesNumText(b) + ' ' + bookLabel(b) + ', ' + STATUS_LABELS[b.status]) + '">'
+    + coverEl(b, 's') + '<span class="sr-num">' + esc(seriesNumText(b)) + '</span>'
+    + '<span class="meta"><span class="t">' + esc(b.title || 'Untitled') + '</span>'
+    + '<span class="line sub"><span>' + esc(STATUS_LABELS[b.status]) + '</span></span></span>'
+    + (read ? '<span class="sr-check" aria-hidden="true">✓</span>' : '') + '</button>';
+}
+function seriesMissingRow(n) {
+  return '<div class="lib-row sr-miss"><div class="sr-gap" aria-hidden="true"></div><span class="sr-num">#' + n + '</span>'
+    + '<span class="meta"><span class="sub">Book ' + n + ' — not in your library</span></span>'
+    + '<button type="button" class="btn small tonal" data-act="series-find" data-v="' + n + '" aria-label="Find Book ' + n + '">Find</button></div>';
+}
+// Every book in series order; when she owns fewer than the total, a placeholder for each missing whole number (up to 50).
+function seriesListHtml(sum) {
+  const books = sum.books, have = {};
+  books.forEach(function (b) { if (b.seriesNumber !== null) have[b.seriesNumber] = true; });
+  const missing = [];
+  if (sum.total !== null && sum.owned < sum.total) {
+    for (let n = 1; n <= Math.min(sum.total, SERIES_MISSING_CAP); n++) if (!have[n]) missing.push(n);
+  }
+  let html = '', m = 0;
+  books.forEach(function (b) {
+    if (b.seriesNumber !== null) while (m < missing.length && missing[m] < b.seriesNumber) html += seriesMissingRow(missing[m++]);
+    else while (m < missing.length) html += seriesMissingRow(missing[m++]);   // unnumbered books come last
+    html += seriesBookRow(b);
+  });
+  while (m < missing.length) html += seriesMissingRow(missing[m++]);
+  return '<div class="lib-list">' + html + '</div>';
+}
+function seriesNextHtml(sum) {
+  const nx = sum.next;
+  if (!nx) return '';
+  const b = nx.book;
+  let act = '';
+  if (!b) act = '<button type="button" class="btn small tonal" data-act="series-find" data-v="' + nx.number + '">Find Book ' + nx.number + '</button>';
+  else if (b.status === 'want' && !b.pinned) {
+    act = '<button type="button" class="btn small tonal" data-act="series-pin" data-id="' + esc(b.id) + '" data-focus-key="series-pin"' + busyAttr('series-pin:' + b.id) + '>Move to Up next</button>';
+  } else if (b.status === 'want') act = '<span class="sub">In Up next</span>';
+  else if (b.status === 'reading' || b.status === 'paused') act = '<span class="sub">Reading now</span>';
+  else act = '<span class="sub">' + esc(STATUS_LABELS[b.status]) + '</span>';
+  return '<div class="sr-next"><p>Next up: Book ' + nx.number + (b ? ' — ' + esc(b.title || 'Untitled') : '') + '</p>' + act + '</div>';
+}
+function seriesCanCopy(sum) { return sum.books.length >= 2 && sum.books.some(function (b) { return b.tags.length > 0; }); }
+SCREENS.series = function () {
+  const key = route.id || '';
+  if (SERIES_UI.key !== key) { SERIES_UI.key = key; SERIES_UI.total = null; SERIES_UI.err = ''; }
+  const sum = seriesNow();
+  if (!sum.books.length) return backHeader(TITLES.series) + '<p class="status">' + (S.user ? 'This series has no books now.' : 'Loading…') + '</p>';
+  const t = sum.total !== null ? sum.total : sum.owned;
+  const pct = t > 0 ? Math.min(100, sum.read / t * 100) : 0;
+  const count = sum.total !== null ? sum.read + ' of ' + sum.total + ' read' : sum.read + ' of ' + sum.owned + ' read · you have ' + sum.owned;
+  const totalVal = SERIES_UI.total !== null ? SERIES_UI.total : (sum.total !== null ? String(sum.total) : '');
+  const totalRow = setRow('Books in series', 'Leave blank to count only the books you have.',
+    '<input class="input set-num" id="sr-total" type="number" inputmode="numeric" min="1" max="999" step="1" value="' + esc(totalVal) + '"'
+    + (SERIES_UI.err ? ' aria-invalid="true" aria-describedby="sr-total-err"' : '') + '>', { for: 'sr-total' });
+  const copyBtn = seriesCanCopy(sum) ? '<div class="bk-actions sr-copy"><button type="button" class="btn tonal" data-act="series-copy" data-focus-key="series-copy"'
+    + (SERIES_UI.writing ? ' disabled aria-busy="true"' : '') + '>Copy tags…</button></div>' : '';
+  return backHeader(sum.name)
+    + '<section class="card"><p class="sr-count">' + esc(count) + '</p>'
+    + '<div class="bar" role="progressbar" aria-label="Books read in this series" aria-valuemin="0" aria-valuemax="' + t + '" aria-valuenow="' + Math.min(sum.read, t) + '"><span style="width:' + pct.toFixed(1) + '%"></span></div>'
+    + seriesNextHtml(sum) + totalRow
+    + (SERIES_UI.err ? '<p class="set-err" id="sr-total-err" role="alert">' + esc(SERIES_UI.err) + '</p>' : '') + '</section>'
+    + copyBtn + seriesListHtml(sum);
+};
+// "Books in series": blank removes the total; a whole number 1..999 sets it; anything else shows a hint and saves nothing.
+function saveSeriesTotal(raw) {
+  if (route.name !== 'series' || !route.id) return;
+  const key = Core.seriesKey(route.id), v = String(raw == null ? '' : raw).trim();
+  SERIES_UI.total = v;
+  const info = Object.assign({}, S.settings.seriesInfo);
+  if (v === '') delete info[key];
+  else if (/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 999) info[key] = { total: Number(v) };
+  else { SERIES_UI.err = 'Type a whole number from 1 to 999, or leave it blank.'; settingsRedraw(); return; }
+  SERIES_UI.total = null; SERIES_UI.err = '';
+  const cur = hasProp(S.settings.seriesInfo, key) ? S.settings.seriesInfo[key].total : null, next = hasProp(info, key) ? info[key].total : null;
+  if (cur === next) { settingsRedraw(); return; }   // nothing changed
+  S.settings = Core.normalizeSettings(Object.assign({}, S.settings, { seriesInfo: info }));   // shown at once; the store confirms
+  settingsRedraw();
+  Store.updateSettings({ seriesInfo: S.settings.seriesInfo }).catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+}
+// -- Copy tags sheet: step 1 picks the book to copy from, step 2 ticks which of its tags --
+function copySourceBooks(sum) { return sum.books.filter(function (b) { return b.tags.length > 0; }); }
+function copyTagsPicked() {
+  const c = SERIES_UI.copy, b = c && S.booksById[c.fromId];
+  if (!b) return [];
+  return b.tags.filter(function (t) { return c.ticks.indexOf(t.toLowerCase()) >= 0; });
+}
+function copyPlanCount() {
+  const c = SERIES_UI.copy;
+  return c ? Object.keys(Core.copyTagsPlan(S.books, SERIES_UI.key, c.fromId, copyTagsPicked())).length : 0;
+}
+function copyGoLabel(n) { return 'Add to ' + nounCount(n, 'book', 'books'); }
+function paintCopySheet() {
+  const c = SERIES_UI.copy, sum = seriesNow();
+  if (!c) return;
+  if (c.step === 1) {
+    sheet('<h3>Copy tags</h3><p class="set-intro">Pick the book to copy tags from.</p><ul class="rows sr-radio">' + copySourceBooks(sum).map(function (b) {
+      return '<li>' + tickRow('sr-copy-from', b.id, c.fromId === b.id, esc(seriesNumText(b) + ' ' + (b.title || 'Untitled')), nounCount(b.tags.length, 'tag', 'tags')) + '</li>';
+    }).join('') + '</ul>'
+      + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
+      + '<button type="button" class="btn" id="sr-copy-next" data-act="sr-copy-next"' + (S.booksById[c.fromId] ? '' : ' disabled') + '>Next</button></div>');
+    return;
+  }
+  const b = S.booksById[c.fromId];
+  if (!b) { c.step = 1; c.fromId = ''; paintCopySheet(); return; }
+  const n = copyPlanCount();
+  sheet('<h3>' + esc('Copy tags from ' + (b.title || 'Untitled')) + '</h3><p class="set-intro">Ticked tags are added to the other books in this series.</p><ul class="rows">'
+    + b.tags.map(function (t) { const k = t.toLowerCase(); return '<li>' + tickRow('sr-copy-tick', k, c.ticks.indexOf(k) >= 0, esc(t)) + '</li>'; }).join('') + '</ul>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sr-copy-back">Back</button>'
+    + '<button type="button" class="btn" id="sr-copy-go" data-act="sr-copy-go"' + (n ? '' : ' disabled') + '>' + esc(copyGoLabel(n)) + '</button></div>');
+}
+async function copySeriesTags() {
+  if (SERIES_UI.writing || !SERIES_UI.copy) return;
+  const fromId = SERIES_UI.copy.fromId, tags = copyTagsPicked(), key = SERIES_UI.key, n = copyPlanCount();
+  if (!n || !tags.length) return;
+  const what = tags.length === 1 ? '"' + tags[0] + '"' : nounCount(tags.length, 'tag', 'tags');
+  if (!(await confirmSheet('Add ' + what + ' to ' + nounCount(n, 'book', 'books') + '?', 'Add'))) return;
+  SERIES_UI.copy = null;
+  SERIES_UI.writing = true;
+  if (route.name === 'series') render();   // Copy tags shows as busy
+  let outcome = 'error', done = 0, failed = 0, todo = 0;
+  try {
+    await holdLibrary(async function () {
+      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
+      const plan = Core.copyTagsPlan(liveState().books, key, fromId, tags), ids = Object.keys(plan);   // again, from the live library
+      todo = ids.length;
+      renderEvery = 500;
+      await runPool(ids, 8, function (id) {
+        return Store.update('books', id, { tags: plan[id] }).then(function () { done++; }, function (err) { console.error(err); failed++; });
+      });
+      outcome = 'done';
+    });
+  } catch (err) { console.error('Tag copy failed', err); }
+  finally { renderEvery = 0; SERIES_UI.writing = false; }
+  if (outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
+  else if (outcome !== 'done') toast('Couldn\'t save. Try again.');
+  else toast(!todo ? 'Nothing needed changing.' : failed ? 'Couldn\'t save ' + nounCount(failed, 'book', 'books') + '. Try again.'
+    : 'Added tags to ' + nounCount(done, 'book', 'books') + '. A backup was saved first.');
+  render();
+}
+Object.assign(ACTIONS, {
+  'series-open': function (el) {
+    const key = Core.seriesKey(el.getAttribute('data-v'));
+    if (key) go({ name: 'series', id: key });
+  },
+  'series-find': function (el) {
+    const n = Number(el.getAttribute('data-v'));
+    if (route.name !== 'series' || !(n > 0)) return;
+    openAddForSeries(seriesNow().name, n);
+  },
+  'series-pin': function (el) {   // pins only (never unpins a book that was pinned meanwhile); same limit and toasts as the book page
+    const b = bookFromEl(el);
+    if (!b || b.status !== 'want' || b.pinned) return;
+    return ACTIONS['book-pin'](el);
+  },
+  'series-copy': function () {
+    if (SERIES_UI.writing || route.name !== 'series') return;
+    const src = copySourceBooks(seriesNow());
+    if (!src.length) return;
+    SERIES_UI.copy = { step: 1, fromId: src.length === 1 ? src[0].id : '', ticks: [] };
+    paintCopySheet();
+  },
+  'sr-copy-from': function (el) {   // radio: changed in place, so a long list keeps its scroll
+    const c = SERIES_UI.copy; if (!c) return;
+    haptic();
+    c.fromId = el.getAttribute('data-v');
+    document.querySelectorAll('#sheet [data-act="sr-copy-from"]').forEach(function (r) { r.setAttribute('aria-pressed', String(r === el)); });
+    const btn = document.getElementById('sr-copy-next'); if (btn) btn.disabled = !S.booksById[c.fromId];
+  },
+  'sr-copy-next': function () {
+    const c = SERIES_UI.copy, b = c && S.booksById[c.fromId];
+    if (!b) return;
+    c.step = 2;
+    c.ticks = b.tags.map(function (t) { return t.toLowerCase(); });
+    paintCopySheet();
+  },
+  'sr-copy-back': function () { const c = SERIES_UI.copy; if (!c) return; c.step = 1; paintCopySheet(); },
+  'sr-copy-tick': function (el) {   // changed in place, so a long list keeps its scroll
+    const c = SERIES_UI.copy; if (!c) return;
+    const k = el.getAttribute('data-v'), i = c.ticks.indexOf(k);
+    haptic();
+    if (i >= 0) c.ticks.splice(i, 1); else c.ticks.push(k);
+    el.setAttribute('aria-pressed', String(i < 0));
+    const n = copyPlanCount(), btn = document.getElementById('sr-copy-go');
+    if (btn) { btn.textContent = copyGoLabel(n); btn.disabled = !n; }
+  },
+  'sr-copy-go': function () { return copySeriesTags(); }
 });
 
 // All five data sets have loaded once (books, sessions, open timers, notes, settings): daily backup, What's New.

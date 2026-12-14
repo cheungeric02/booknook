@@ -151,6 +151,33 @@ test('seriesCandidates: blank-series books sharing an author, excluding itself, 
   assert.deepEqual(ids(C.seriesCandidates(books, 'missing')), []);
 });
 
+// ---- copyTagsPlan ----
+const tg = (id, series, tags) => ({ id, title: id, series, seriesNumber: null, status: 'want', authors: ['A. Writer'], tags });
+test('copyTagsPlan: appends new tags to other series books; source, unchanged and outside books absent', () => {
+  const books = [
+    tg('src', 'Moon Court', ['Fantasy', 'Fae']),
+    tg('a', ' moon court', ['Romance']),
+    tg('b', 'MOON COURT', ['fantasy', 'FAE']),          // already has both (any case) -> unchanged
+    tg('c', 'Moon Court', []),
+    tg('x', 'Glass Tide', []), tg('y', '', [])
+  ];
+  assert.deepEqual(plain(C.copyTagsPlan(books, 'Moon Court', 'src', ['Fantasy', 'Fae'])), {
+    a: ['Romance', 'Fantasy', 'Fae'],
+    c: ['Fantasy', 'Fae']
+  });
+});
+test('copyTagsPlan: case-insensitive dedupe keeps existing spelling and order, appends only missing', () => {
+  const books = [tg('src', 'Moon Court', ['Slow Burn', 'Fae']), tg('a', 'Moon Court', ['fae', 'Dragons'])];
+  assert.deepEqual(plain(C.copyTagsPlan(books, 'moon court', 'src', ['Slow Burn', 'FAE', ' slow burn ', ''])), { a: ['fae', 'Dragons', 'Slow Burn'] });
+});
+test('copyTagsPlan: no tags, blank series or no other books -> {}', () => {
+  const books = [tg('src', 'Moon Court', ['Fae']), tg('a', 'Moon Court', [])];
+  assert.deepEqual(plain(C.copyTagsPlan(books, 'Moon Court', 'src', [])), {});
+  assert.deepEqual(plain(C.copyTagsPlan(books, '  ', 'src', ['Fae'])), {});
+  assert.deepEqual(plain(C.copyTagsPlan([tg('src', 'Moon Court', ['Fae'])], 'Moon Court', 'src', ['Fae'])), {});
+  assert.deepEqual(plain(C.copyTagsPlan(undefined, 'Moon Court', 'src', ['Fae'])), {});
+});
+
 // ---- purity ----
 test('series helpers do not mutate inputs', () => {
   const books = [bk('a', 'Iron Wings (The Sky Saga, #2)', ''), bk('b', 'B', 'Moon Court', 2, 'read'), bk('c', 'C', 'moon court', 1)];
@@ -159,5 +186,9 @@ test('series helpers do not mutate inputs', () => {
   C.seriesBooks(books, 'Moon Court'); C.seriesSummary(books, 'Moon Court', info); C.seriesList(books, info);
   C.seriesSuggestions(names, 'moon'); C.seriesRenamePlan(books, changes); C.seriesTitlePlan(books);
   C.seriesCandidates(books, 'b'); C.normalizeSettings({ seriesInfo: info });
+  const tagged = [tg('s', 'Moon Court', ['Fae']), tg('t', 'moon court', ['Romance'])], tags = ['Fae'];
+  const snap2 = JSON.stringify([tagged, tags]);
+  C.copyTagsPlan(tagged, 'Moon Court', 's', tags);
+  assert.equal(JSON.stringify([tagged, tags]), snap2);
   assert.equal(JSON.stringify([books, info, names, changes]), snap);
 });
