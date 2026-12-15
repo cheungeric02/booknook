@@ -23,13 +23,13 @@ test('update banner: reload without a waiting worker, timeout fallback, hidden o
 // 1.3 / build 12: book page Up next button and visible description.
 test('1.3: version, top patch note, Up next button and About card wiring', () => {
   const html = fs.readFileSync('index.html','utf8');
-  // 2.1 / build 15 is now on top, then 2.0 and 1.4; the 1.3 note follows 1.4.
-  assert.match(html, /const APP_VERSION = 15;/);
-  assert.match(html, /const PATCH_NOTES = \[\n  \{v:15, ver:'2\.1', date:'2026-12-14', title:'Year in Books'/);
+  // 2.1 / build 16 is now on top, then 2.0 and 1.4; the 1.3 note follows 1.4.
+  assert.match(html, /const APP_VERSION = 16;/);
+  assert.match(html, /const PATCH_NOTES = \[\n  \{v:16, ver:'2\.1', date:'2026-12-15', title:'Year in Books'/);
   assert.match(html, /title:'Year in Books'[^\n]*\]\},\n  \{v:14, ver:'2\.0', date:'2026-12-14', title:'Series'/);
   assert.match(html, /title:'Series'[^\n]*\]\},\n  \{v:13, ver:'1\.4', date:'2026-12-14', title:'Smoother moves'/);
   assert.match(html, /title:'Smoother moves'[^\n]*\]\},\n  \{v:12, ver:'1\.3', date:'2026-12-14', title:'Tidier tags'/);
-  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v15';/);
+  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v16';/);
   assert.match(html, /data-act="book-pin" data-id="' \+ id \+ '"[^\n]*\n\s*\+ busyAttr\('book-pin:' \+ b\.id\)/);
   assert.match(html, /'book-pin': function \(el\) \{[\s\S]*?pinnedWantCount\(\) >= MAX_PINS\) \{ toast\('Up next holds ' \+ MAX_PINS \+ ' books\. Take one off first\.'\); return; \}/);
   assert.match(html, /const patch = pin \? \{ pinned: true, order: Core\.pinOrder\(S\.books, b\.id\) \} : \{ pinned: false \};\n\s*return Store\.update\('books', b\.id, patch\)/);

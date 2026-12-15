@@ -152,13 +152,14 @@ test('yearInBooks: favourites are rated reads, best read per book, rating desc t
   assert.deepEqual(plain(C.yearInBooks([book('d', 'Dune Test', [rd('r', 0, T(2026, 3, 5), 0)])], [], [], {}, 2026).favourites), []);
 });
 
-test('yearInBooks: busiest month ties go to the earliest; null with nothing finished', () => {
+test('yearInBooks: busiest month ties go to the earliest and are flagged; null with nothing finished', () => {
   const books = [
     book('a', 'A Test', [rd('r', 0, T(2026, 9, 1))]), book('b', 'B Test', [rd('r', 0, T(2026, 9, 2))]),
     book('c', 'C Test', [rd('r', 0, T(2026, 2, 1))]), book('d', 'D Test', [rd('r', 0, T(2026, 2, 2))]),
     book('e', 'E Test', [rd('r', 0, T(2026, 5, 2))])
   ];
-  assert.deepEqual(plain(C.yearInBooks(books, [], [], {}, 2026).busiestMonth), { month: 2, n: 2 });
+  assert.deepEqual(plain(C.yearInBooks(books, [], [], {}, 2026).busiestMonth), { month: 2, n: 2, tied: true });
+  assert.deepEqual(plain(C.yearInBooks(books.slice(1), [], [], {}, 2026).busiestMonth), { month: 2, n: 2, tied: false });
   assert.equal(C.yearInBooks(books, [], [], {}, 2020).busiestMonth, null);
 });
 

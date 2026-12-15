@@ -664,9 +664,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 const PATCH_NOTES = [
-  {v:15, ver:'2.1', date:'2026-12-14', title:'Year in Books', notes:['New Year in Books page: open it from the top of Stats. Pick any year to see your totals, your goal, every book you finished and your highlights.','Your year recap: tap through your year one screen at a time. It shows up once on its own around New Year, and you can replay it any time from the Year in Books page.']},
+  {v:16, ver:'2.1', date:'2026-12-15', title:'Year in Books', notes:['New Year in Books page: open it from the top of Stats. Pick any year to see your totals, your goal, every book you finished and your highlights.','Your year recap: tap through your year one screen at a time. It shows up once on its own around New Year, and you can replay it any time from the Year in Books page.','Small fix: when several months tie for most books, the recap no longer names one of them as your biggest month.']},
   {v:14, ver:'2.0', date:'2026-12-14', title:'Series', notes:['Books can belong to a series. Tap the series on a book to see every book in order, how many you\'ve read and which one is next.','Set how many books a series has, and the ones you don\'t have yet show up with a Find button.','Typing a series on a book suggests the ones you already have. Then add the author\'s other books to it in one go.','Copy tags from one book to the rest of its series.','Finish a book in a series and Book Nook offers the next one: move it to Up next, or find it if you don\'t have it.','Library → Series lists all your series and how far you are in each.','Settings → Series lets you rename or merge series, and finds series written in titles, like "(Moon Court, #2)". You see the list first, and a backup is saved before anything changes.']},
   {v:13, ver:'1.4', date:'2026-12-14', title:'Smoother moves', notes:['Tap a book and its cover glides into the book page, then back to its spot when you go back.','Screens slide in and out, and switching tabs fades softly.','Going back returns you to where you were in a long list.','Buttons, sheets and messages move with a little bounce. If your phone is set to reduce motion, all of this stays off.']},
   {v:12, ver:'1.3', date:'2026-12-14', title:'Tidier tags', notes:['Settings → Tags lists every tag with how many books have it. Rename, merge or remove tags in a few taps.','Fix spacing turns joined-up tags like ReverseHarem into Reverse Harem. You see the list first, and a backup is saved before anything changes.','Typing in a book\'s tags now suggests the tags you already use. The full list is still there under All tags.','A book\'s page shows what it\'s about, with More to read the rest.','Want to read books have a Move to Up next button on their page.']},
@@ -1525,6 +1525,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
 
     let busiestMonth = null;
     byMonth.forEach(function (list, m) { if (list.length && (!busiestMonth || list.length > busiestMonth.n)) busiestMonth = { month: m, n: list.length }; });
+    if (busiestMonth) busiestMonth.tied = byMonth.filter(function (list) { return list.length === busiestMonth.n; }).length > 1;
 
     const topTags = Object.keys(stats.byTag).map(function (t) { return { name: t, n: stats.byTag[t] }; }).sort(function (a, b) {
       return b.n - a.n || cmpText(a.name, b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -6476,7 +6477,7 @@ function yearHighlights(sum) {
     if (first) items.push(['First book', yearBookBtn(first), shortDate(sum.first.finish)]);
     if (last) items.push(['Last book', yearBookBtn(last), shortDate(sum.last.finish)]);
   }
-  if (sum.busiestMonth) items.push(['Busiest month', esc(monthLong(sum.busiestMonth.month)), nounCount(sum.busiestMonth.n, 'book', 'books')]);
+  if (sum.busiestMonth && !sum.busiestMonth.tied) items.push(['Busiest month', esc(monthLong(sum.busiestMonth.month)), nounCount(sum.busiestMonth.n, 'book', 'books')]);
   if (sum.topAuthor) items.push(['Favourite author', esc(sum.topAuthor.author), nounCount(sum.topAuthor.n, 'book', 'books')]);
   if (sum.topTags.length) {
     items.push(['Top tags', '<span class="yib-tags">' + sum.topTags.map(function (t) { return '<span class="chip tag">' + esc(t.name) + '</span>'; }).join('') + '</span>', '']);
@@ -6578,8 +6579,10 @@ function recapSlides(sum) {
   if (sum.busiestMonth) {
     const vals = sum.byMonth.map(function (list) { return list.length; });
     const labels = vals.map(function (v, m) { return new Date(2026, m, 1, 12).toLocaleDateString(undefined, { month: 'narrow' }); });
-    out.push({ key: 'month', html: '<h2 class="rc-h">' + esc(monthLong(sum.busiestMonth.month)) + ' was your biggest month</h2>'
-      + '<p class="rc-sub">' + nounCount(sum.busiestMonth.n, 'book', 'books') + '</p>'
+    const bm = sum.busiestMonth;
+    out.push({ key: 'month', html: (bm.tied
+        ? '<h2 class="rc-h">Your year, month by month</h2>' + (bm.n > 1 ? '<p class="rc-sub">Up to ' + bm.n + ' books a month</p>' : '')
+        : '<h2 class="rc-h">' + esc(monthLong(bm.month)) + ' was your biggest month</h2><p class="rc-sub">' + nounCount(bm.n, 'book', 'books') + '</p>')
       + svgBars(vals, labels, 'Books finished each month in ' + y, function (v) { return nounCount(v, 'book', 'books'); }) });
   }
   const ta = sum.topAuthor, tag = sum.topTags.length ? sum.topTags[0] : null;
