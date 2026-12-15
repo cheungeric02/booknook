@@ -23,13 +23,13 @@ test('update banner: reload without a waiting worker, timeout fallback, hidden o
 // 1.3 / build 12: book page Up next button and visible description.
 test('1.3: version, top patch note, Up next button and About card wiring', () => {
   const html = fs.readFileSync('index.html','utf8');
-  // 2.1 / build 16 is now on top, then 2.0 and 1.4; the 1.3 note follows 1.4.
-  assert.match(html, /const APP_VERSION = 16;/);
-  assert.match(html, /const PATCH_NOTES = \[\n  \{v:16, ver:'2\.1', date:'2026-12-15', title:'Year in Books'/);
+  // 2.1 / build 17 is now on top, then 2.0 and 1.4; the 1.3 note follows 1.4.
+  assert.match(html, /const APP_VERSION = 17;/);
+  assert.match(html, /const PATCH_NOTES = \[\n  \{v:17, ver:'2\.1', date:'2026-12-15', title:'Year in Books'/);
   assert.match(html, /title:'Year in Books'[^\n]*\]\},\n  \{v:14, ver:'2\.0', date:'2026-12-14', title:'Series'/);
   assert.match(html, /title:'Series'[^\n]*\]\},\n  \{v:13, ver:'1\.4', date:'2026-12-14', title:'Smoother moves'/);
   assert.match(html, /title:'Smoother moves'[^\n]*\]\},\n  \{v:12, ver:'1\.3', date:'2026-12-14', title:'Tidier tags'/);
-  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v16';/);
+  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v17';/);
   assert.match(html, /data-act="book-pin" data-id="' \+ id \+ '"[^\n]*\n\s*\+ busyAttr\('book-pin:' \+ b\.id\)/);
   assert.match(html, /'book-pin': function \(el\) \{[\s\S]*?pinnedWantCount\(\) >= MAX_PINS\) \{ toast\('Up next holds ' \+ MAX_PINS \+ ' books\. Take one off first\.'\); return; \}/);
   assert.match(html, /const patch = pin \? \{ pinned: true, order: Core\.pinOrder\(S\.books, b\.id\) \} : \{ pinned: false \};\n\s*return Store\.update\('books', b\.id, patch\)/);
@@ -372,4 +372,15 @@ test('2.1 polish: goal hit vs beaten, and top author copy by book count', () => 
   assert.match(get(slides, 'books'), /You beat your goal of 1!/);
   assert.match(html, /\.toast\{[^}]*z-index:80;/);
   assert.match(html, /\.rc-big\{[^}]*overflow-wrap:anywhere;[^}]*font-size:clamp\(44px,19vw,84px\)/);
+});
+// 2.1 / build 17: Series page "Add books…" button opens the existing Add more tick list.
+test('series add: button on the Series page and series-add action', () => {
+  const html = fs.readFileSync('index.html','utf8');
+  const screen = html.match(/SCREENS\.series = function \(\) \{[\s\S]*?\n\};/)[0];
+  assert.match(screen, /data-act="series-add" data-focus-key="series-add"/);
+  assert.match(screen, /Core\.seriesAddCandidates\(S\.books, sum\.name\)/);
+  assert.match(screen, /SERIES_UI\.writing \|\| srAddWriting \? ' disabled aria-busy="true"'/);
+  assert.match(screen, /copyBtn \|\| addBtn \? '<div class="bk-actions sr-copy">' \+ copyBtn \+ addBtn \+ '<\/div>' : ''/);
+  assert.match(html, /'series-add': function \(\) \{[\s\S]*?openSeriesAdd\(\{ series: sum\.name, ids: ids \}\)/);
+  assert.match(html, /New: an Add books button on each Series page lists the author\\'s other books that aren\\'t in a series yet, so you can add them all at once\.'\]\},\n  \{v:14/);
 });

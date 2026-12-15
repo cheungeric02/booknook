@@ -664,9 +664,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 const PATCH_NOTES = [
-  {v:16, ver:'2.1', date:'2026-12-15', title:'Year in Books', notes:['New Year in Books page: open it from the top of Stats. Pick any year to see your totals, your goal, every book you finished and your highlights.','Your year recap: tap through your year one screen at a time. It shows up once on its own around New Year, and you can replay it any time from the Year in Books page.','Small fix: when several months tie for most books, the recap no longer names one of them as your biggest month.']},
+  {v:17, ver:'2.1', date:'2026-12-15', title:'Year in Books', notes:['New Year in Books page: open it from the top of Stats. Pick any year to see your totals, your goal, every book you finished and your highlights.','Your year recap: tap through your year one screen at a time. It shows up once on its own around New Year, and you can replay it any time from the Year in Books page.','Small fix: when several months tie for most books, the recap no longer names one of them as your biggest month.','New: an Add books button on each Series page lists the author\'s other books that aren\'t in a series yet, so you can add them all at once.']},
   {v:14, ver:'2.0', date:'2026-12-14', title:'Series', notes:['Books can belong to a series. Tap the series on a book to see every book in order, how many you\'ve read and which one is next.','Set how many books a series has, and the ones you don\'t have yet show up with a Find button.','Typing a series on a book suggests the ones you already have. Then add the author\'s other books to it in one go.','Copy tags from one book to the rest of its series.','Finish a book in a series and Book Nook offers the next one: move it to Up next, or find it if you don\'t have it.','Library → Series lists all your series and how far you are in each.','Settings → Series lets you rename or merge series, and finds series written in titles, like "(Moon Court, #2)". You see the list first, and a backup is saved before anything changes.']},
   {v:13, ver:'1.4', date:'2026-12-14', title:'Smoother moves', notes:['Tap a book and its cover glides into the book page, then back to its spot when you go back.','Screens slide in and out, and switching tabs fades softly.','Going back returns you to where you were in a long list.','Buttons, sheets and messages move with a little bounce. If your phone is set to reduce motion, all of this stays off.']},
   {v:12, ver:'1.3', date:'2026-12-14', title:'Tidier tags', notes:['Settings → Tags lists every tag with how many books have it. Rename, merge or remove tags in a few taps.','Fix spacing turns joined-up tags like ReverseHarem into Reverse Harem. You see the list first, and a backup is saved before anything changes.','Typing in a book\'s tags now suggests the tags you already use. The full list is still there under All tags.','A book\'s page shows what it\'s about, with More to read the rest.','Want to read books have a Move to Up next button on their page.']},
@@ -1862,6 +1862,18 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       return book.id !== bookId && !str(book.series).trim()
         && arr(book.authors).some(function (a) { return hasOwn(mine, str(a).trim().toLowerCase()); });
     }).sort(function (a, b) { return cmpText(obj(a).title, obj(b).title) || cmpId(a, b); });
+  };
+  // Every book in the series' candidates (blank-series books sharing an author with any of them), once each, by title.
+  Core.seriesAddCandidates = function (books, name) {
+    const seen = Object.create(null), out = [];
+    Core.seriesBooks(books, name).forEach(function (s) {
+      Core.seriesCandidates(books, obj(s).id).forEach(function (b) {
+        const id = str(obj(b).id);
+        if (id in seen) return;
+        seen[id] = true; out.push(b);
+      });
+    });
+    return out.sort(function (a, b) { return cmpText(obj(a).title, obj(b).title) || cmpId(a, b); });
   };
   // "Add the rest": picks = [{ id, number: typed text }]. Returns { bookId: { series, seriesNumber } } for picked
   // books that still have no series (first pick of an id wins). A number is a finite number >= 0, else null.
@@ -8089,14 +8101,18 @@ SCREENS.series = function () {
   const totalRow = setRow('Books in series', 'Leave blank to count only the books you have.',
     '<input class="input set-num" id="sr-total" type="number" inputmode="numeric" min="1" max="999" step="1" value="' + esc(totalVal) + '"'
     + (SERIES_UI.err ? ' aria-invalid="true" aria-describedby="sr-total-err"' : '') + '>', { for: 'sr-total' });
-  const copyBtn = seriesCanCopy(sum) ? '<div class="bk-actions sr-copy"><button type="button" class="btn tonal" data-act="series-copy" data-focus-key="series-copy"'
-    + (SERIES_UI.writing ? ' disabled aria-busy="true"' : '') + '>Copy tags…</button></div>' : '';
+  const addIds = Core.seriesAddCandidates(S.books, sum.name).map(function (b) { return b.id; });
+  const copyBtn = seriesCanCopy(sum) ? '<button type="button" class="btn tonal" data-act="series-copy" data-focus-key="series-copy"'
+    + (SERIES_UI.writing ? ' disabled aria-busy="true"' : '') + '>Copy tags…</button>' : '';
+  const addBtn = addIds.length ? '<button type="button" class="btn tonal" data-act="series-add" data-focus-key="series-add" aria-label="' + esc('Add other books by this author to ' + sum.name) + '"'
+    + (SERIES_UI.writing || srAddWriting ? ' disabled aria-busy="true"' : '') + '>Add books…</button>' : '';
+  const actionsRow = copyBtn || addBtn ? '<div class="bk-actions sr-copy">' + copyBtn + addBtn + '</div>' : '';
   return backHeader(sum.name)
     + '<section class="card"><p class="sr-count">' + esc(count) + '</p>'
     + '<div class="bar" role="progressbar" aria-label="Books read in this series" aria-valuemin="0" aria-valuemax="' + t + '" aria-valuenow="' + Math.min(sum.read, t) + '"><span style="width:' + pct.toFixed(1) + '%"></span></div>'
     + seriesNextHtml(sum) + totalRow
     + (SERIES_UI.err ? '<p class="set-err" id="sr-total-err" role="alert">' + esc(SERIES_UI.err) + '</p>' : '') + '</section>'
-    + copyBtn + seriesListHtml(sum);
+    + actionsRow + seriesListHtml(sum);
 };
 // "Books in series": blank removes the total; a whole number 1..999 sets it; anything else shows a hint and saves nothing.
 function saveSeriesTotal(raw) {
@@ -8287,7 +8303,15 @@ Object.assign(ACTIONS, {
     el.setAttribute('aria-pressed', String(i < 0));
     paintSrAddGo();
   },
-  'sr-add-go': function () { return addSeriesRest(); }
+  'sr-add-go': function () { return addSeriesRest(); },
+  // Series page "Add books…": the same tick list, for every book in the series, worked out from the live library.
+  'series-add': function () {
+    if (route.name !== 'series' || SERIES_UI.writing || srAddWriting) return;
+    const sum = seriesNow();
+    const ids = Core.seriesAddCandidates(S.books, sum.name).map(function (b) { return b.id; });
+    if (!ids.length) { toast('No other books by this author to add.'); render(); return; }
+    openSeriesAdd({ series: sum.name, ids: ids });
+  }
 });
 
 // ---- Settings → Series (2.0): rename and merge series, and spot series written in book titles ----

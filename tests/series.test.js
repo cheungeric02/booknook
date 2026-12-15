@@ -251,3 +251,20 @@ test('seriesTitlePlan: rows sharing a key share one spelling (existing, else fir
     ['c', 'glass tide'], ['d', 'glass tide'], ['a', 'The Sky Saga'], ['b', 'The Sky Saga']
   ]);
 });
+
+// ---- seriesAddCandidates ----
+test('seriesAddCandidates: union over the series, deduped, sorted by title', () => {
+  const books = [
+    bk('s1', 'One', 'Moon Court', 1, 'read', ['A. Writer']), bk('s2', 'Two', 'moon court', 2, 'want', ['B. Other']),
+    bk('x', 'Zed', '', null, 'want', ['A. Writer', 'B. Other']), bk('y', 'Apple', '', null, 'want', ['B. Other']),
+    bk('z', 'Elsewhere', 'Glass Tide', 1, 'want', ['A. Writer']), bk('w', 'Nobody', '', null, 'want', ['C. Third'])
+  ];
+  assert.deepEqual(ids(C.seriesAddCandidates(books, 'Moon Court')), ['y', 'x']);
+});
+test('seriesAddCandidates: empty name, unknown series, authorless books', () => {
+  const books = [bk('s1', 'One', 'Moon Court', 1, 'read', ['A. Writer']), bk('x', 'Zed', '', null, 'want', ['A. Writer']),
+    bk('n', 'No Author', 'Glass Tide', 1, 'want', [])];
+  assert.deepEqual(ids(C.seriesAddCandidates(books, '')), []);
+  assert.deepEqual(ids(C.seriesAddCandidates(books, 'Nope')), []);
+  assert.deepEqual(ids(C.seriesAddCandidates(books, 'Glass Tide')), []);
+});
