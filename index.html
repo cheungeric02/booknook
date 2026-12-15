@@ -472,6 +472,32 @@ label.btn{cursor:pointer;position:relative}
   .st-cards .card{margin-bottom:0}
 }
 
+/* year in books (2.1) */
+.yib-card{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left}
+.yib-card-t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.yib-card-t strong{font-family:var(--serif);font-size:20px;font-weight:600;line-height:1.15}
+.yib-chev{flex:none;font-size:28px;line-height:1;color:var(--muted)}
+.yib-yr{display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:14px}
+.yib-yr .iconbtn{width:48px;height:48px;font-size:26px;line-height:1}
+.yib-y{font-family:var(--serif);font-size:40px;font-weight:600;line-height:1;min-width:4ch;text-align:center;font-variant-numeric:lining-nums tabular-nums}
+.yib-hero{align-items:center;text-align:center;gap:4px;border-color:var(--brass)}
+.yib-hero .bar{width:100%;margin-top:10px}
+.yib-big{font-family:var(--serif);font-size:72px;font-weight:700;line-height:1;color:var(--brass);font-variant-numeric:lining-nums tabular-nums}
+.yib-play{display:flex;justify-content:center;margin-bottom:14px}
+.yib-tags{display:flex;flex-wrap:wrap;gap:6px}
+.yib-tags .chip{min-height:28px;padding:2px 10px;font-size:13px}
+.yib-link{min-width:0;padding:4px 0;text-align:left;font-weight:600;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;overflow-wrap:anywhere}
+.yib-row{display:flex;flex-wrap:wrap;gap:10px}
+.yib-fav{display:flex;flex-direction:column;align-items:center;gap:6px}
+.yib-fav .cover{width:72px;font-size:11px}
+.yib-rate{color:var(--brass);font-weight:600;font-size:13px}
+.yib-m{font-family:var(--sans);font-size:13px;font-weight:600;color:var(--muted)}
+.yib-cv{display:block}
+@media (min-width:700px){
+  .yib-fav .cover{width:96px;font-size:13px}
+  .yib-shelf .cover.s{width:64px}
+}
+
 /* settings, backups, patch notes (Task 13) */
 .btn.danger{background:var(--danger);color:var(--danger-ink)}
 .sheet-actions.wrap{flex-wrap:wrap}
@@ -3165,8 +3191,8 @@ const GATE = { mode: TEST_MODE ? null : 'loading' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'tags', 'series', 'seriesmgr'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', tags: 'Tags', series: 'Series', seriesmgr: 'Series' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'tags', 'series', 'seriesmgr', 'year'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', tags: 'Tags', series: 'Series', seriesmgr: 'Series', year: 'Year in Books' };
 let IMP = null;   // the pending Bookmory import: in memory only (a reload drops it)
 const NAV = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['calendar', '▦', 'Calendar'], ['stats', '◔', 'Stats']];
 const ICON_GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>';
@@ -6287,7 +6313,7 @@ SCREENS.stats = function () {
   const now = Date.now(), st = S.settings, todayKey = Core.dayKey(now, st.dayEndsHour);
   const range = Core.statsRange(STATS_UI.range, now, STATS_UI.from, STATS_UI.to);
   const s = Core.stats(S.books, S.sessions, st, range), approx = Core.pagesApprox(S.sessions, range);
-  const top = header(TITLES.stats) + statsRangeHtml();
+  const top = header(TITLES.stats) + statsRangeHtml() + yearStatsCard();
   if (!s.sessions && !s.booksFinished) {
     return top + (STATS_UI.range === 'year' ? goalCard(now) : '') + pipEmpty(ART.pipEdge, 'Nothing here yet', 'No reading or finished books in this range. Try a wider one.');
   }
@@ -6344,6 +6370,139 @@ Object.assign(ACTIONS, {
     }
     renderKeep();
   }
+});
+
+// ---- Year in Books (2.1): one Core.yearInBooks summary per year, read-only ----
+const YEAR_UI = { y: 0 };   // the year shown; 0 = the default year. Kept for the session only.
+// January looks back at last year; the rest of the year shows this one.
+function yearDefault() { const d = new Date(); return d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear(); }
+function yearShown() { return Number.isInteger(YEAR_UI.y) && YEAR_UI.y > 0 ? YEAR_UI.y : yearDefault(); }
+function yearSummary(y) { return Core.yearInBooks(S.books, S.sessions, S.notes, S.settings, y); }
+// A book that may have been removed since: null when it is gone (its rows and covers are left out).
+function yearBook(id) { return typeof id === 'string' && hasProp(S.booksById, id) ? S.booksById[id] : null; }
+function monthLong(m) { return new Date(2026, m, 1, 12).toLocaleDateString(undefined, { month: 'long' }); }
+// Stats: the tappable "Your <Y> in books" card under the range buttons.
+function yearStatsCard() {
+  const y = yearDefault(), sum = yearSummary(y);
+  const line = sum.booksFinished > 0 ? nounCount(sum.booksFinished, 'book', 'books') + ' · ' + fmtDur(sum.ms) : 'No books finished yet';
+  return '<button type="button" class="card yib-card" data-act="go-year">'
+    + '<span class="yib-card-t"><strong>Your ' + y + ' in books</strong><span class="sub">' + esc(line) + '</span></span>'
+    + '<span class="yib-chev" aria-hidden="true">›</span></button>';
+}
+// ‹ year › stepping through Core.statYears; the nearest year each way, so a year not in the list still steps.
+function yearSwitcher(y, years) {
+  let prev = null, next = null;
+  years.forEach(function (v) {
+    if (v < y && (prev === null || v > prev)) prev = v;
+    if (v > y && (next === null || v < next)) next = v;
+  });
+  const btn = function (act, label, glyph, to) {
+    return '<button type="button" class="iconbtn" data-act="' + act + '" data-focus-key="' + act + '"'
+      + (to === null ? ' disabled aria-disabled="true"' : ' data-v="' + to + '"') + ' aria-label="' + label + '" title="' + label + '">' + glyph + '</button>';
+  };
+  return '<div class="yib-yr">' + btn('year-prev', 'Previous year', '‹', prev) + '<p class="yib-y">' + y + '</p>' + btn('year-next', 'Next year', '›', next) + '</div>';
+}
+function yearHero(sum) {
+  const n = sum.booksFinished, g = sum.goal;
+  let goal = '';
+  if (g) {
+    const pct = Math.min(100, n / g * 100);
+    goal = '<div class="bar brass" role="progressbar" aria-label="Books finished toward the ' + sum.year + ' goal" aria-valuemin="0" aria-valuemax="' + g + '" aria-valuenow="' + Math.min(n, g) + '"><span style="width:' + pct.toFixed(1) + '%"></span></div>'
+      + '<p class="sub">' + (n >= g ? 'Goal reached' : n + ' of ' + g + ' goal') + '</p>';
+  }
+  return '<section class="card yib-hero"><p>In ' + sum.year + ' you finished</p><b class="yib-big">' + n + '</b><p>' + (n === 1 ? 'book' : 'books') + '</p>' + goal + '</section>';
+}
+// A zero tile is hidden only when the year has no sessions.
+function yearNums(sum) {
+  const tiles = [], keepZero = sum.sessions > 0;
+  const add = function (v, text, label) {
+    if (v > 0 || keepZero) tiles.push('<div class="st-n"><b>' + esc(text) + '</b><span class="sub">' + esc(label) + '</span></div>');
+  };
+  add(sum.pages, pagesText(sum.pages, sum.pagesApprox), 'pages read');
+  add(sum.ms, fmtDur(sum.ms), 'time read');
+  add(sum.daysRead, String(sum.daysRead), sum.daysRead === 1 ? 'day read' : 'days read');
+  add(sum.bestRun, String(sum.bestRun), sum.bestRun === 1 ? 'day in a row' : 'most days in a row');
+  add(sum.notes, String(sum.notes), sum.notes === 1 ? 'note written' : 'notes written');
+  return tiles.length ? '<div class="st-nums">' + tiles.join('') + '</div>' : '';
+}
+function yearBookBtn(b) {
+  return '<button type="button" class="yib-link" data-go="book" data-id="' + esc(b.id) + '">' + esc(b.title || 'Untitled') + '</button>';
+}
+// Highlights: rows like the Records card; rows without data (or whose book is gone) are left out.
+function yearHighlights(sum) {
+  const items = [], r = sum.records || {};
+  const first = sum.first ? yearBook(sum.first.bookId) : null, last = sum.last ? yearBook(sum.last.bookId) : null;
+  if (first) items.push(['First book', yearBookBtn(first), shortDate(sum.first.finish)]);
+  if (last) items.push(['Last book', yearBookBtn(last), shortDate(sum.last.finish)]);
+  if (sum.busiestMonth) items.push(['Busiest month', esc(monthLong(sum.busiestMonth.month)), nounCount(sum.busiestMonth.n, 'book', 'books')]);
+  if (sum.topAuthor) items.push(['Favourite author', esc(sum.topAuthor.author), nounCount(sum.topAuthor.n, 'book', 'books')]);
+  if (sum.topTags.length) {
+    items.push(['Top tags', '<span class="yib-tags">' + sum.topTags.map(function (t) { return '<span class="chip tag">' + esc(t.name) + '</span>'; }).join('') + '</span>', '']);
+  }
+  const lb = r.longestBook ? yearBook(r.longestBook.bookId) : null;
+  if (lb) items.push(['Longest book', yearBookBtn(lb), r.longestBook.pageCount.toLocaleString() + ' pages']);
+  const ff = r.fastestFinish ? yearBook(r.fastestFinish.bookId) : null;
+  if (ff) { const d = Math.max(1, Math.ceil(r.fastestFinish.ms / 864e5)); items.push(['Fastest finish', yearBookBtn(ff), d + (d === 1 ? ' day' : ' days')]); }
+  // Formats: finished books (re-reads again) per format, most first.
+  const bf = sum.byFormat || {};
+  const fmts = Object.keys(bf).filter(function (f) { return bf[f] && bf[f].books > 0; }).sort(function (a, b) {
+    const ia = FORMAT_ORDER.indexOf(a), ib = FORMAT_ORDER.indexOf(b);
+    return bf[b].books - bf[a].books || (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  if (fmts.length) items.push(['Formats', esc(fmts.map(function (f) { return (FORMAT_LABELS[f] || f) + ' ' + bf[f].books; }).join(' · ')), '']);
+  if (!items.length) return '';
+  return '<section class="card st-records"><h3>Highlights</h3><ul class="rows">' + items.map(function (it) {
+    return '<li class="row"><span class="sub">' + esc(it[0]) + '</span><div class="row-main"><strong>' + it[1] + '</strong>'
+      + (it[2] ? '<span class="rec-v">' + esc(it[2]) + '</span>' : '') + '</div></li>';
+  }).join('') + '</ul></section>';
+}
+function yearFavourites(sum) {
+  const items = sum.favourites.map(function (e) {
+    const b = yearBook(e.bookId);
+    if (!b) return '';
+    return '<button type="button" class="yib-fav" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc((b.title || 'Untitled') + ', ' + fmtNum(e.rating) + ' stars') + '">'
+      + coverEl(b, 'm') + '<span class="yib-rate" aria-hidden="true">★ ' + fmtNum(e.rating) + '</span></button>';
+  }).join('');
+  return items ? '<section class="card yib-favs"><h3>Favourites</h3><div class="yib-row">' + items + '</div></section>' : '';
+}
+// Each month with books: "January · 4" and its covers in finish order (a re-read shows again).
+function yearShelf(sum) {
+  let html = '';
+  sum.byMonth.forEach(function (list, m) {
+    const covers = list.map(function (e) {
+      const b = yearBook(e.bookId);
+      return b ? '<button type="button" class="yib-cv" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(b.title || 'Untitled') + '">' + coverEl(b, 's') + '</button>' : '';
+    }).filter(Boolean);
+    if (!covers.length) return;
+    html += '<h4 class="yib-m">' + esc(monthLong(m)) + ' · ' + covers.length + '</h4><div class="yib-row">' + covers.join('') + '</div>';
+  });
+  return html ? '<section class="card yib-shelf"><h3>Shelf of the year</h3>' + html + '</section>' : '';
+}
+SCREENS.year = function () {
+  if (!S.user) return backHeader(TITLES.year) + '<p class="status">Loading…</p>';
+  const y = yearShown(), sum = yearSummary(y);
+  const head = backHeader(TITLES.year) + yearSwitcher(y, Core.statYears(S.books, S.sessions, S.settings, Date.now()));
+  if (!sum.booksFinished && !sum.sessions && !sum.daysRead) return head + pipEmpty(ART.pipEdge, 'Nothing in ' + y + ' yet', 'Finish a book and it shows up here.');
+  const play = sum.booksFinished > 0
+    ? '<div class="yib-play"><button type="button" class="btn" data-act="recap-play" data-v="' + y + '" data-focus-key="recap-play"><span aria-hidden="true">▶\uFE0E</span> Play your recap</button></div>' : '';
+  return head + yearHero(sum) + play + yearNums(sum) + yearHighlights(sum) + yearFavourites(sum) + yearShelf(sum);
+};
+// Step to the year on the button; if that end is now disabled, keep focus on the other button.
+function yearStep(el, other) {
+  const act = el.getAttribute('data-act'), v = Number(el.getAttribute('data-v'));
+  if (!Number.isInteger(v) || Core.statYears(S.books, S.sessions, S.settings, Date.now()).indexOf(v) < 0) return;
+  haptic(); YEAR_UI.y = v; renderKeep();
+  const me = document.querySelector('#app [data-focus-key="' + act + '"]');
+  if (me && me.disabled && (!document.activeElement || document.activeElement === document.body)) {
+    const o = document.querySelector('#app [data-focus-key="' + other + '"]');
+    if (o) o.focus({ preventScroll: true });
+  }
+}
+Object.assign(ACTIONS, {
+  'go-year': function () { haptic(); YEAR_UI.y = yearDefault(); go({ name: 'year' }); },
+  'year-prev': function (el) { yearStep(el, 'year-next'); },
+  'year-next': function (el) { yearStep(el, 'year-prev'); },
+  'recap-play': function () { toast('Coming soon'); }   // Task 3 opens the recap here
 });
 
 // Typed text goes into the drafts as it is typed, so a redraw never loses it.
