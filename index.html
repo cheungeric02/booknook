@@ -6384,7 +6384,7 @@ function monthLong(m) { return new Date(2026, m, 1, 12).toLocaleDateString(undef
 // Stats: the tappable "Your <Y> in books" card under the range buttons.
 function yearStatsCard() {
   const y = yearDefault(), sum = yearSummary(y);
-  const line = sum.booksFinished > 0 ? nounCount(sum.booksFinished, 'book', 'books') + ' · ' + fmtDur(sum.ms) : 'No books finished yet';
+  const line = sum.booksFinished > 0 ? nounCount(sum.booksFinished, 'book', 'books') + (sum.ms > 0 ? ' · ' + fmtDur(sum.ms) : '') : 'No books finished yet';
   return '<button type="button" class="card yib-card" data-act="go-year">'
     + '<span class="yib-card-t"><strong>Your ' + y + ' in books</strong><span class="sub">' + esc(line) + '</span></span>'
     + '<span class="yib-chev" aria-hidden="true">›</span></button>';
@@ -6400,7 +6400,7 @@ function yearSwitcher(y, years) {
     return '<button type="button" class="iconbtn" data-act="' + act + '" data-focus-key="' + act + '"'
       + (to === null ? ' disabled aria-disabled="true"' : ' data-v="' + to + '"') + ' aria-label="' + label + '" title="' + label + '">' + glyph + '</button>';
   };
-  return '<div class="yib-yr">' + btn('year-prev', 'Previous year', '‹', prev) + '<p class="yib-y">' + y + '</p>' + btn('year-next', 'Next year', '›', next) + '</div>';
+  return '<div class="yib-yr">' + btn('year-prev', 'Previous year', '‹', prev) + '<p class="yib-y" aria-live="polite">' + y + '</p>' + btn('year-next', 'Next year', '›', next) + '</div>';
 }
 function yearHero(sum) {
   const n = sum.booksFinished, g = sum.goal;
@@ -6432,8 +6432,11 @@ function yearBookBtn(b) {
 function yearHighlights(sum) {
   const items = [], r = sum.records || {};
   const first = sum.first ? yearBook(sum.first.bookId) : null, last = sum.last ? yearBook(sum.last.bookId) : null;
-  if (first) items.push(['First book', yearBookBtn(first), shortDate(sum.first.finish)]);
-  if (last) items.push(['Last book', yearBookBtn(last), shortDate(sum.last.finish)]);
+  if (sum.first && sum.first === sum.last) { if (first) items.push(['Only book', yearBookBtn(first), shortDate(sum.first.finish)]); }
+  else {
+    if (first) items.push(['First book', yearBookBtn(first), shortDate(sum.first.finish)]);
+    if (last) items.push(['Last book', yearBookBtn(last), shortDate(sum.last.finish)]);
+  }
   if (sum.busiestMonth) items.push(['Busiest month', esc(monthLong(sum.busiestMonth.month)), nounCount(sum.busiestMonth.n, 'book', 'books')]);
   if (sum.topAuthor) items.push(['Favourite author', esc(sum.topAuthor.author), nounCount(sum.topAuthor.n, 'book', 'books')]);
   if (sum.topTags.length) {
