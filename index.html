@@ -768,13 +768,16 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       const t = obj(si[k]).total;
       if (k && Number.isInteger(t) && t >= 1 && t <= 999) seriesInfo[k] = { total: t };
     });
+    // Years whose Year in Books recap was shown: { 'YYYY': true } only.
+    const recapSeen = {}, rs = obj(s.recapSeen);
+    Object.keys(rs).forEach(function (k) { if (/^\d{4}$/.test(k) && rs[k] === true) recapSeen[k] = true; });
     return {
       theme: oneOf(s.theme, THEMES), dayEndsHour: intIn(s.dayEndsHour, 0, 5, 0), weekStart: intIn(s.weekStart, 0, 6, 0),
       dailyGoalMin: goalMin(s.dailyGoalMin), yearlyGoals: goals,
       timerAskHours: pos(s.timerAskHours, 6), timerAutoStopHours: pos(s.timerAutoStopHours, 8),
       showLocations: bFalse(s.showLocations), startingStreak: streak,
       geminiKey: str(s.geminiKey), backupNudge: bTrue(s.backupNudge), lastBackupDownload: num(s.lastBackupDownload),
-      seriesInfo: seriesInfo
+      seriesInfo: seriesInfo, recapSeen: recapSeen
     };
   };
 
@@ -1390,6 +1393,117 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const need = Math.ceil(g * dayOfYear / n);            // day-of-year the pace reaches the goal
     if (need > daysInYear) return { state: 'short', projected: Math.floor(n * daysInYear / dayOfYear), goal: g };
     return { state: 'date', date: new Date(y, 0, need, 12).getTime(), goal: g };
+  };
+
+  // ---- year in books ----
+  // A year is the local calendar year: [Jan 1 00:00, next Jan 1 00:00). A non-integer
+  // year gives an empty range (nothing is ever inside it).
+  Core.yearRange = function (year) {
+    if (!Number.isInteger(year)) return { from: 0, to: 0 };
+    return { from: new Date(year, 0, 1).getTime(), to: new Date(year + 1, 0, 1).getTime() };
+  };
+  // Finished reads (status 'read', finish inside the year; rereads count again), sorted by
+  // finish, ties by title then book id. Rating is the read's own rating.
+  function yearFinished(books, range) {
+    const rows = [];
+    (Array.isArray(books) ? books : []).forEach(function (raw) {
+      const b = Core.normalizeBook(raw);
+      b.reads.forEach(function (r) {
+        if (r.status === 'read' && r.finish > 0 && inRange(r.finish, range)) {
+          rows.push({ title: b.title, e: { bookId: b.id, start: r.start, finish: r.finish, rating: r.rating } });
+        }
+      });
+    });
+    rows.sort(function (a, b) {
+      return a.e.finish - b.e.finish || cmpText(a.title, b.title) || (a.e.bookId < b.e.bookId ? -1 : a.e.bookId > b.e.bookId ? 1 : 0);
+    });
+    return rows.map(function (x) { return x.e; });
+  }
+  // Longest run of consecutive day numbers in an ascending list (no rest-day bridging).
+  function longestRun(dns) {
+    let best = 0, run = 0;
+    dns.forEach(function (d, i) { run = i > 0 && d === dns[i - 1] + 1 ? run + 1 : 1; if (run > best) best = run; });
+    return best;
+  }
+  // One summary for the Year in Books page and the recap. Time, pages and the per-format /
+  // tag / author counts are Core.stats over the year; reading days are day keys (dayEndsHour)
+  // of counted sessions, ticks included, whose key falls in the year.
+  Core.yearInBooks = function (books, sessions, notes, settings, year) {
+    const st = Core.normalizeSettings(settings), range = Core.yearRange(year);
+    const stats = Core.stats(books, sessions, st, range);
+    const finished = yearFinished(books, range);
+    const byMonth = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function () { return []; });
+    finished.forEach(function (e) { byMonth[new Date(e.finish).getMonth()].push(e); });
+
+    const prefix = Number.isInteger(year) ? pad(year, 4) + '-' : null, days = new Set();
+    if (prefix) countedSessions(sessions).forEach(function (s) {
+      const k = Core.dayKey(s.start, st.dayEndsHour);
+      if (k && k.slice(0, 5) === prefix) days.add(keyToDn(k));
+    });
+    const dns = Array.from(days).sort(function (a, b) { return a - b; });
+
+    let noteCount = 0;
+    (Array.isArray(notes) ? notes : []).forEach(function (n) { if (inRange(Core.normalizeNote(n).createdAt, range)) noteCount++; });
+
+    const g = prefix ? num(st.yearlyGoals[String(year)]) : 0;
+
+    const best = {}, bestOrder = [];             // best-rated read per book (ties: the later finish)
+    finished.forEach(function (e) {
+      if (!(e.rating > 0) || e.bookId === '__proto__') return;
+      const cur = hasOwn(best, e.bookId) ? best[e.bookId] : null;
+      if (!cur) bestOrder.push(e.bookId);
+      if (!cur || e.rating > cur.rating || (e.rating === cur.rating && e.finish > cur.finish)) best[e.bookId] = e;
+    });
+    const favourites = bestOrder.map(function (id) { return best[id]; }).sort(function (a, b) {
+      return b.rating - a.rating || b.finish - a.finish;
+    }).slice(0, 5);
+
+    let busiestMonth = null;
+    byMonth.forEach(function (list, m) { if (list.length && (!busiestMonth || list.length > busiestMonth.n)) busiestMonth = { month: m, n: list.length }; });
+
+    const topTags = Object.keys(stats.byTag).map(function (t) { return { name: t, n: stats.byTag[t] }; }).sort(function (a, b) {
+      return b.n - a.n || cmpText(a.name, b.name) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+    }).slice(0, 3);
+
+    return {
+      year: year, finished: finished, booksFinished: finished.length, byMonth: byMonth,
+      pages: stats.pages, pagesApprox: Core.pagesApprox(sessions, range), ms: stats.ms, sessions: stats.sessions,
+      byFormat: stats.byFormat, byTag: stats.byTag, byAuthor: stats.byAuthor, records: stats.records,
+      daysRead: dns.length, bestRun: longestRun(dns), notes: noteCount, goal: g > 0 ? g : null,
+      first: finished.length ? finished[0] : null, last: finished.length ? finished[finished.length - 1] : null,
+      favourites: favourites, busiestMonth: busiestMonth,
+      topAuthor: stats.records.topAuthor || null, topTags: topTags
+    };
+  };
+  // Years worth a Year in Books page, newest first: any year with a dated finished read or a
+  // counted non-tick session (by day key), plus now's year.
+  Core.statYears = function (books, sessions, settings, now) {
+    const h = Core.normalizeSettings(settings).dayEndsHour, years = new Set([new Date(tsOr(now)).getFullYear()]);
+    (Array.isArray(books) ? books : []).forEach(function (raw) {
+      Core.normalizeBook(raw).reads.forEach(function (r) {
+        if (r.status === 'read' && r.finish > 0) years.add(new Date(r.finish).getFullYear());
+      });
+    });
+    countedSessions(sessions).forEach(function (s) {
+      if (s.source === 'tick') return;
+      const k = Core.dayKey(s.start, h);
+      if (k) years.add(+k.slice(0, 4));
+    });
+    return Array.from(years).filter(function (y) { return Number.isInteger(y); }).sort(function (a, b) { return b - a; });
+  };
+  // The year a New Year recap is for on now's local date: Dec 26–31 → this year,
+  // Jan 1–15 → last year, otherwise null.
+  Core.recapYear = function (now) {
+    const d = new Date(tsOr(now)), m = d.getMonth(), day = d.getDate();
+    if (m === 11 && day >= 26) return d.getFullYear();
+    if (m === 0 && day <= 15) return d.getFullYear() - 1;
+    return null;
+  };
+  // recapYear(now) when that year has a finished book and its recap was not seen yet; else null.
+  Core.recapDue = function (books, settings, now) {
+    const y = Core.recapYear(now);
+    if (y === null || Core.normalizeSettings(settings).recapSeen[String(y)] === true) return null;
+    return Core.yearlyProgress(books, y).done > 0 ? y : null;
   };
 
   // ---- what to read next ----
