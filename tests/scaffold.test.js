@@ -353,3 +353,23 @@ test('2.1: recap wiring: dialog, start-up call after What\'s New, Play button, s
   assert.match(uiFn(html, 'maybeWhatsNew'), /wnDone = true;[\s\S]*\{ wnDone = false; setTimeout\(maybeWhatsNew, 2000\); \}/);
   assert.match(html, /\[data-theme=dark\],\.timer-screen,#sheet\.on-timer,\.recap\{/);
 });
+test('2.1 polish: goal hit vs beaten, and top author copy by book count', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const one = [recapRead('b1', new Date(2026, 2, 5, 12).getTime(), { authors: ['A. Writer'] })];
+  let ctx = recapCtx(html, one);
+  let slides = ctx.recapSlides(ctx.Core.yearInBooks(one, [], [], { yearlyGoals: { 2026: 1 } }, 2026));
+  const get = function (list, k) { const s = list.filter(function (x) { return x.key === k; })[0]; return s ? s.html : ''; };
+  assert.match(get(slides, 'books'), /You hit your goal of 1!/);
+  assert.doesNotMatch(get(slides, 'books'), /beat/);
+  assert.match(get(slides, 'people'), /Your top author was<\/p><p class="rc-name">A\. Writer/);
+  assert.doesNotMatch(get(slides, 'people'), /kept coming back/);
+  const two = one.concat([recapRead('b2', new Date(2026, 6, 9, 12).getTime(), { authors: ['A. Writer'] })]);
+  ctx = recapCtx(html, two);
+  slides = ctx.recapSlides(ctx.Core.yearInBooks(two, [], [], { yearlyGoals: { 2026: 3 } }, 2026));
+  assert.match(get(slides, 'books'), /2 of your 3 goal/);
+  assert.match(get(slides, 'people'), /You kept coming back to<\/p><p class="rc-name">A\. Writer/);
+  slides = ctx.recapSlides(ctx.Core.yearInBooks(two, [], [], { yearlyGoals: { 2026: 1 } }, 2026));
+  assert.match(get(slides, 'books'), /You beat your goal of 1!/);
+  assert.match(html, /\.toast\{[^}]*z-index:80;/);
+  assert.match(html, /\.rc-big\{[^}]*overflow-wrap:anywhere;[^}]*font-size:clamp\(44px,19vw,84px\)/);
+});

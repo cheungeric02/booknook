@@ -156,7 +156,7 @@ html[data-nav=back]::view-transition-old(hero-cover):only-child{animation:vt-her
 .handle{width:40px;height:4px;border-radius:4px;background:var(--line);margin:0 auto 4px}
 .confirm-text{font-size:16px}
 .sheet-actions{display:flex;gap:10px;justify-content:flex-end}
-.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));max-width:calc(100% - 32px);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:60;font-size:14px;opacity:0;pointer-events:none;transform:translateX(-50%) translateY(12px);transition:opacity var(--dur-2) var(--ease-emph),transform var(--dur-2) var(--ease-emph)}
+.toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));max-width:calc(100% - 32px);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:80;font-size:14px;opacity:0;pointer-events:none;transform:translateX(-50%) translateY(12px);transition:opacity var(--dur-2) var(--ease-emph),transform var(--dur-2) var(--ease-emph)}
 .toast.show{opacity:1;transform:translateX(-50%)}
 @media (min-width:701px){ .toast{bottom:24px;margin-left:46px} }
 
@@ -510,9 +510,9 @@ body.recap-on{overflow:hidden}
 .rc-stage{flex:1;min-height:0;display:flex;overflow-y:auto;overscroll-behavior:contain;padding:8px 0}
 .rc-live{width:100%;max-width:420px;margin:auto}
 .rc-slide{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;animation:rc-in var(--dur-3) var(--ease-emph) both}
-.rc-big{display:block;font-family:var(--serif);font-size:84px;font-weight:700;line-height:1;color:var(--brass);font-variant-numeric:lining-nums tabular-nums;animation:rc-pop var(--dur-3) var(--ease-emph) both}
+.rc-big{display:block;max-width:100%;overflow-wrap:anywhere;font-family:var(--serif);font-size:clamp(44px,19vw,84px);font-weight:700;line-height:1;color:var(--brass);font-variant-numeric:lining-nums tabular-nums;animation:rc-pop var(--dur-3) var(--ease-emph) both}
 .rc-s-intro .rc-big{font-size:112px}
-.rc-big.rc-mid{font-size:52px}
+.rc-big.rc-mid{font-size:clamp(30px,11vw,52px)}
 .rc-h{font-size:30px;line-height:1.15}
 .rc-lead{font-family:var(--serif);font-size:24px;font-weight:600;line-height:1.2}
 .rc-name{font-family:var(--serif);font-size:34px;font-weight:700;line-height:1.1;color:var(--brass);overflow-wrap:anywhere}
@@ -6565,7 +6565,7 @@ function recapSlides(sum) {
   out.push({ key: 'intro', html: big(String(y)) + '<h2 class="rc-h">Your year in books</h2><div class="rc-pip" aria-hidden="true">' + ART.pipRead + '</div>' });
   if (n > 0) {
     const g = sum.goal;
-    const goal = g ? '<p class="rc-sub">' + esc(n >= g ? 'You beat your goal of ' + g + '!' : n + ' of your ' + g + ' goal') + '</p>' : '';
+    const goal = g ? '<p class="rc-sub">' + esc(n > g ? 'You beat your goal of ' + g + '!' : n === g ? 'You hit your goal of ' + g + '!' : n + ' of your ' + g + ' goal') + '</p>' : '';
     out.push({ key: 'books', html: '<p class="rc-lead">You finished</p>' + big(n.toLocaleString()) + '<p class="rc-lead">' + (n === 1 ? 'book' : 'books') + '</p>' + goal });
   }
   if (sum.pages > 0 || sum.ms > 0 || sum.daysRead > 0) {
@@ -6585,7 +6585,7 @@ function recapSlides(sum) {
   const ta = sum.topAuthor, tag = sum.topTags.length ? sum.topTags[0] : null;
   if (ta || tag) {
     let h = '';
-    if (ta) h += '<p class="rc-lead">You kept coming back to</p><p class="rc-name">' + esc(ta.author) + '</p><p class="rc-sub">' + nounCount(ta.n, 'book', 'books') + '</p>';
+    if (ta) h += '<p class="rc-lead">' + (ta.n >= 2 ? 'You kept coming back to' : 'Your top author was') + '</p><p class="rc-name">' + esc(ta.author) + '</p><p class="rc-sub">' + nounCount(ta.n, 'book', 'books') + '</p>';
     if (tag) h += '<p class="rc-lead' + (ta ? ' rc-gap' : '') + '">Most of all you read</p><p class="rc-name">' + esc(tag.name) + '</p>';
     out.push({ key: 'people', html: h });
   }
