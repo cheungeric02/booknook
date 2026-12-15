@@ -28,7 +28,7 @@
   --sans:Inter,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
   --r:20px;
 }
-[data-theme=dark],.timer-screen,#sheet.on-timer{
+[data-theme=dark],.timer-screen,#sheet.on-timer,.recap{
   --bg:#17110c; --bg2:#1f1711; --surface:#2a1f17; --surface2:#33261c; --line:#4a3726;
   --text:#efe4cc; --muted:#b5a385; --green:#3a7350; --green-ink:#dff0e2; --green-soft:#24402f;
   --brass:#c9a45c; --wood1:#5a3b22; --wood2:#3b2615; --paper:#2a1f17;
@@ -497,6 +497,44 @@ label.btn{cursor:pointer;position:relative}
   .yib-fav .cover{width:96px;font-size:13px}
   .yib-shelf .cover.s{width:64px}
 }
+/* Year recap (2.1): a full-screen "night at the library" story, dark wood and brass in both themes */
+body.recap-on{overflow:hidden}
+#app[tabindex="-1"]:focus{outline:none}
+.recap{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;gap:8px;color:var(--text);background:radial-gradient(130% 90% at 50% 0%,var(--wood2) 0%,var(--bg) 65%);padding:calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));touch-action:pan-y;overscroll-behavior:contain;user-select:none;-webkit-user-select:none}
+.rc-top,.rc-nav{display:flex;align-items:center;gap:10px;width:100%;max-width:560px;margin:0 auto}
+.rc-prog{flex:1;display:flex;gap:4px}
+.rc-prog span{flex:1;height:3px;border-radius:2px;background:var(--line);overflow:hidden}
+.rc-prog i{display:block;height:100%;background:var(--brass);transform:scaleX(0);transform-origin:left center;transition:transform var(--dur-2) var(--ease)}
+.rc-prog .on i{transform:none}
+.recap .rc-x{width:48px;height:48px;font-size:20px;background:transparent}
+.rc-stage{flex:1;min-height:0;display:flex;overflow-y:auto;overscroll-behavior:contain;padding:8px 0}
+.rc-live{width:100%;max-width:420px;margin:auto}
+.rc-slide{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;animation:rc-in var(--dur-3) var(--ease-emph) both}
+.rc-big{display:block;font-family:var(--serif);font-size:84px;font-weight:700;line-height:1;color:var(--brass);font-variant-numeric:lining-nums tabular-nums;animation:rc-pop var(--dur-3) var(--ease-emph) both}
+.rc-s-intro .rc-big{font-size:112px}
+.rc-big.rc-mid{font-size:52px}
+.rc-h{font-size:30px;line-height:1.15}
+.rc-lead{font-family:var(--serif);font-size:24px;font-weight:600;line-height:1.2}
+.rc-name{font-family:var(--serif);font-size:34px;font-weight:700;line-height:1.1;color:var(--brass);overflow-wrap:anywhere}
+.rc-sub{font-size:16px;color:var(--muted)}
+.rc-gap{margin-top:18px}
+.rc-stat{display:flex;flex-direction:column;align-items:center;gap:2px}
+.rc-stat span{font-family:var(--serif);font-size:22px;font-weight:600}
+.rc-pip{margin-top:12px}
+.rc-pip .pip{width:96px;height:auto}
+.recap .chart{display:block;width:100%;height:auto;margin-top:8px}
+.recap .chart rect{fill:var(--brass)}
+.rc-favs{list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:14px 10px}
+.rc-favs li{display:flex;flex-direction:column;align-items:center;gap:6px}
+.rc-favs .cover{width:min(72px,17vw);font-size:10px}
+.rc-favs .stars{align-self:center;font-size:12px}
+.rc-shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(30px,1fr));gap:6px;width:100%}
+.rc-shelf .cover{width:100%;font-size:5px;box-shadow:0 3px 6px rgba(0,0,0,.35)}
+.rc-shelf .cover.gen{padding:3px 2px 2px 4px}
+.rc-nav{justify-content:space-between;flex-wrap:wrap}
+.rc-end{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-left:auto}
+@keyframes rc-in{from{opacity:0;transform:translateY(16px)}}
+@keyframes rc-pop{from{transform:scale(.9)}}
 
 /* settings, backups, patch notes (Task 13) */
 .btn.danger{background:var(--danger);color:var(--danger-ink)}
@@ -626,8 +664,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 14;
+const APP_VERSION = 15;
 const PATCH_NOTES = [
+  {v:15, ver:'2.1', date:'2026-12-14', title:'Year in Books', notes:['New Year in Books page: open it from the top of Stats. Pick any year to see your totals, your goal, every book you finished and your highlights.','Your year recap: tap through your year one screen at a time. It shows up once on its own around New Year, and you can replay it any time from the Year in Books page.']},
   {v:14, ver:'2.0', date:'2026-12-14', title:'Series', notes:['Books can belong to a series. Tap the series on a book to see every book in order, how many you\'ve read and which one is next.','Set how many books a series has, and the ones you don\'t have yet show up with a Find button.','Typing a series on a book suggests the ones you already have. Then add the author\'s other books to it in one go.','Copy tags from one book to the rest of its series.','Finish a book in a series and Book Nook offers the next one: move it to Up next, or find it if you don\'t have it.','Library → Series lists all your series and how far you are in each.','Settings → Series lets you rename or merge series, and finds series written in titles, like "(Moon Court, #2)". You see the list first, and a backup is saved before anything changes.']},
   {v:13, ver:'1.4', date:'2026-12-14', title:'Smoother moves', notes:['Tap a book and its cover glides into the book page, then back to its spot when you go back.','Screens slide in and out, and switching tabs fades softly.','Going back returns you to where you were in a long list.','Buttons, sheets and messages move with a little bounce. If your phone is set to reduce motion, all of this stays off.']},
   {v:12, ver:'1.3', date:'2026-12-14', title:'Tidier tags', notes:['Settings → Tags lists every tag with how many books have it. Rename, merge or remove tags in a few taps.','Fix spacing turns joined-up tags like ReverseHarem into Reverse Harem. You see the list first, and a backup is saved before anything changes.','Typing in a book\'s tags now suggests the tags you already use. The full list is still there under All tags.','A book\'s page shows what it\'s about, with More to read the rest.','Want to read books have a Move to Up next button on their page.']},
@@ -6505,7 +6544,242 @@ Object.assign(ACTIONS, {
   'go-year': function () { haptic(); YEAR_UI.y = yearDefault(); go({ name: 'year' }); },
   'year-prev': function (el) { yearStep(el, 'year-next'); },
   'year-next': function (el) { yearStep(el, 'year-prev'); },
-  'recap-play': function () { toast('Coming soon'); }   // Task 3 opens the recap here
+  'recap-play': function (el) {   // opens for its year; marks it seen when it is the recap due now
+    const y = Number(el.getAttribute('data-v'));
+    if (!Number.isInteger(y)) return;
+    haptic();
+    const due = Core.recapDue(S.books, S.settings, Date.now());
+    if (openRecap(y, el) && due === y) markRecapSeen(y);
+  }
+});
+
+// ---- Year recap (2.1): one full-screen story through a year, slide by slide. Read-only except recapSeen ----
+let RECAP = null;          // the open recap: {year, slides, i, opener, openerKey, sx, sy, swiped}
+let recapEntry = false;    // the top history entry belongs to the open recap, so Android Back closes it
+const RECAP_SHELF_MAX = 60;
+// The slides for one Core.yearInBooks summary. A slide without data is left out; intro and finale always stay.
+// Books that were removed since are left out of covers and records.
+function recapSlides(sum) {
+  const y = sum.year, n = sum.booksFinished, r = sum.records || {}, out = [];
+  const big = function (text, cls) { return '<b class="rc-big' + (cls ? ' ' + cls : '') + '">' + esc(text) + '</b>'; };
+  out.push({ key: 'intro', html: big(String(y)) + '<h2 class="rc-h">Your year in books</h2><div class="rc-pip" aria-hidden="true">' + ART.pipRead + '</div>' });
+  if (n > 0) {
+    const g = sum.goal;
+    const goal = g ? '<p class="rc-sub">' + esc(n >= g ? 'You beat your goal of ' + g + '!' : n + ' of your ' + g + ' goal') + '</p>' : '';
+    out.push({ key: 'books', html: '<p class="rc-lead">You finished</p>' + big(n.toLocaleString()) + '<p class="rc-lead">' + (n === 1 ? 'book' : 'books') + '</p>' + goal });
+  }
+  if (sum.pages > 0 || sum.ms > 0 || sum.daysRead > 0) {
+    let h = '';
+    if (sum.pages > 0) h += '<p class="rc-stat">' + big(pagesText(sum.pages, sum.pagesApprox)) + '<span>' + (!sum.pagesApprox && Math.round(sum.pages) === 1 ? 'page' : 'pages') + '</span></p>';
+    if (sum.ms > 0) h += '<p class="rc-stat">' + big(fmtDur(sum.ms), 'rc-mid') + '<span>of reading</span></p>';
+    if (sum.daysRead > 0) h += '<p class="rc-sub">' + (h ? 'over ' : 'You read on ') + nounCount(sum.daysRead, 'day', 'days') + '</p>';
+    out.push({ key: 'time', html: h });
+  }
+  if (sum.busiestMonth) {
+    const vals = sum.byMonth.map(function (list) { return list.length; });
+    const labels = vals.map(function (v, m) { return new Date(2026, m, 1, 12).toLocaleDateString(undefined, { month: 'narrow' }); });
+    out.push({ key: 'month', html: '<h2 class="rc-h">' + esc(monthLong(sum.busiestMonth.month)) + ' was your biggest month</h2>'
+      + '<p class="rc-sub">' + nounCount(sum.busiestMonth.n, 'book', 'books') + '</p>'
+      + svgBars(vals, labels, 'Books finished each month in ' + y, function (v) { return nounCount(v, 'book', 'books'); }) });
+  }
+  const ta = sum.topAuthor, tag = sum.topTags.length ? sum.topTags[0] : null;
+  if (ta || tag) {
+    let h = '';
+    if (ta) h += '<p class="rc-lead">You kept coming back to</p><p class="rc-name">' + esc(ta.author) + '</p><p class="rc-sub">' + nounCount(ta.n, 'book', 'books') + '</p>';
+    if (tag) h += '<p class="rc-lead' + (ta ? ' rc-gap' : '') + '">Most of all you read</p><p class="rc-name">' + esc(tag.name) + '</p>';
+    out.push({ key: 'people', html: h });
+  }
+  const lb = r.longestBook ? yearBook(r.longestBook.bookId) : null, ff = r.fastestFinish ? yearBook(r.fastestFinish.bookId) : null;
+  if (lb || ff) {
+    let h = '';
+    if (lb) h += '<p class="rc-lead">Longest book</p><p class="rc-name">' + esc(lb.title || 'Untitled') + '</p><p class="rc-sub">' + r.longestBook.pageCount.toLocaleString() + ' pages</p>';
+    if (ff) {
+      const d = Math.max(1, Math.ceil(r.fastestFinish.ms / 864e5));
+      h += '<p class="rc-lead' + (lb ? ' rc-gap' : '') + '">Fastest finish</p><p class="rc-name">' + esc(ff.title || 'Untitled') + '</p><p class="rc-sub">in ' + d + (d === 1 ? ' day' : ' days') + '</p>';
+    }
+    out.push({ key: 'records', html: h });
+  }
+  const favs = sum.favourites.map(function (e) { const b = yearBook(e.bookId); return b ? { b: b, rating: e.rating } : null; }).filter(Boolean);
+  if (favs.length) {
+    out.push({ key: 'favs', html: '<h2 class="rc-h">Your favourites</h2><ul class="rc-favs">' + favs.map(function (f) {
+      return '<li><span class="rc-fc" aria-hidden="true">' + coverEl(f.b, 'm') + '</span><span class="vh">' + esc(f.b.title || 'Untitled') + '</span>' + starsStatic(f.rating) + '</li>';
+    }).join('') + '</ul>' });
+  }
+  const shelf = sum.finished.map(function (e) { return yearBook(e.bookId); }).filter(Boolean);
+  const shown = shelf.slice(0, RECAP_SHELF_MAX), more = shelf.length - shown.length;
+  out.push({ key: 'finale', html: '<h2 class="rc-h">Shelf of ' + y + '</h2>'
+    + (shown.length ? '<div class="rc-shelf" aria-hidden="true">' + shown.map(function (b) { return coverEl(b, 's'); }).join('') + '</div>'
+      + '<p class="vh">' + nounCount(shelf.length, 'book', 'books') + ' on the shelf</p>' : '')
+    + (more > 0 ? '<p class="rc-sub">+ ' + more.toLocaleString() + ' more</p>' : '')
+    + '<p class="rc-lead rc-gap">Here\'s to ' + (y + 1) + '.</p>' });
+  return out;
+}
+// Opens the recap for a year with a finished book. opener: the element that opened it (focus returns
+// there on close); none = focus returns to main. Never over a sheet. Returns whether it opened.
+function openRecap(year, opener) {
+  const y = Number(year);
+  if (RECAP || GATE.mode || !S.user || !Number.isInteger(y) || sheetOpen()) return false;
+  const sum = yearSummary(y);
+  if (!(sum.booksFinished > 0)) return false;
+  const slides = recapSlides(sum), from = opener && opener.nodeType === 1 ? opener : null;
+  RECAP = { year: y, slides: slides, i: 0, opener: from, openerKey: from ? from.getAttribute('data-focus-key') : null, sx: null, sy: 0, swiped: false };
+  const el = document.createElement('div');
+  el.id = 'recap'; el.className = 'recap';
+  el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Your ' + y + ' in books');
+  el.innerHTML = '<div class="rc-top"><div class="rc-prog" aria-hidden="true">' + slides.map(function () { return '<span><i></i></span>'; }).join('') + '</div>'
+    + '<button type="button" class="iconbtn rc-x" data-act="recap-close" data-rk="close" aria-label="Close recap" title="Close recap">✕\uFE0E</button></div>'
+    + '<div class="rc-stage"><div class="rc-live" aria-live="polite"></div></div><div class="rc-nav"></div>';
+  el.addEventListener('click', recapTap);
+  el.addEventListener('pointerdown', recapDown);
+  el.addEventListener('pointerup', recapUp);
+  el.addEventListener('pointercancel', function () { if (RECAP) RECAP.sx = null; });
+  document.body.appendChild(el);
+  document.body.classList.add('recap-on');   // the page behind never scrolls
+  ['#app', '#nav'].forEach(function (s) { const n = $(s); if (n) n.inert = true; });
+  document.addEventListener('keydown', recapKey, true);
+  paintRecap('next');
+  if (!recapEntry) {
+    afterHistory(function () {
+      if (RECAP && !recapEntry) { history.pushState({ route: cleanRoute(route), recap: true }, ''); recapEntry = true; }
+    });
+  }
+  return true;
+}
+// Shows slide RECAP.i: progress up to it, its text in the live region, Back/Next (Done and
+// "See your whole year" on the last). Focus goes to the control with data-rk = focusKey, else Next/Done.
+function paintRecap(focusKey) {
+  const el = $('#recap');
+  if (!el || !RECAP) return;
+  const i = RECAP.i, last = i === RECAP.slides.length - 1, s = RECAP.slides[i];
+  el.querySelectorAll('.rc-prog > span').forEach(function (seg, k) { seg.classList.toggle('on', k <= i); });
+  el.querySelector('.rc-live').innerHTML = '<div class="rc-slide rc-s-' + s.key + '">' + s.html + '</div>';
+  el.querySelector('.rc-stage').scrollTop = 0;
+  el.querySelector('.rc-nav').innerHTML = '<button type="button" class="btn small ghost" data-act="recap-back" data-rk="back"' + (i === 0 ? ' disabled' : '') + '>Back</button>'
+    + (last ? '<span class="rc-end"><button type="button" class="btn small ghost" data-act="recap-year" data-rk="year">See your whole year</button>'
+      + '<button type="button" class="btn small" data-act="recap-done" data-rk="done">Done</button></span>'
+      : '<button type="button" class="btn small" data-act="recap-next" data-rk="next">Next</button>');
+  let f = focusKey ? el.querySelector('[data-rk="' + focusKey + '"]') : null;
+  if (!f || f.disabled) f = el.querySelector(last ? '[data-rk="done"]' : '[data-rk="next"]');
+  if (f) f.focus({ preventScroll: true });
+}
+function recapStep(d) {
+  if (!RECAP) return;
+  const j = RECAP.i + d;
+  if (j < 0 || j >= RECAP.slides.length) return;
+  const a = document.activeElement, k = a && a.getAttribute ? a.getAttribute('data-rk') : null;
+  RECAP.i = j;
+  paintRecap(k);
+}
+// Tap the left third = back, the rest = next (not on the top bar or the buttons).
+function recapTap(e) {
+  if (!RECAP) return;
+  if (RECAP.swiped) { RECAP.swiped = false; return; }
+  if (!e.target.closest || e.target.closest('button, .rc-top, .rc-nav')) return;
+  const box = e.currentTarget.getBoundingClientRect();
+  recapStep(e.clientX - box.left < box.width / 3 ? -1 : 1);
+}
+// A horizontal swipe of 40 px or more: left = next, right = back. One starting on a button is a tap.
+function recapDown(e) {
+  if (!RECAP) return;
+  RECAP.swiped = false;
+  RECAP.sx = (e.pointerType === 'mouse' && e.button !== 0) || (e.target.closest && e.target.closest('button')) ? null : e.clientX;
+  RECAP.sy = e.clientY;
+}
+function recapUp(e) {
+  if (!RECAP || RECAP.sx === null) return;
+  const dx = e.clientX - RECAP.sx, dy = e.clientY - RECAP.sy;
+  RECAP.sx = null;
+  if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) { RECAP.swiped = true; recapStep(dx < 0 ? 1 : -1); }
+}
+// Arrows step, Escape closes, Tab stays inside the recap.
+function recapKey(e) {
+  const el = $('#recap');
+  if (!RECAP || !el || e.isComposing) return;
+  const k = e.key;
+  if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); closeRecap(); return; }
+  if ((k === 'ArrowRight' || k === 'ArrowLeft') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    e.preventDefault(); e.stopPropagation(); recapStep(k === 'ArrowRight' ? 1 : -1); return;
+  }
+  if (k !== 'Tab') return;
+  const f = Array.prototype.slice.call(el.querySelectorAll('button:not([disabled])'));
+  if (!f.length) return;
+  const a = document.activeElement, first = f[0], last = f[f.length - 1];
+  if (!el.contains(a)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && a === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+}
+// DOM only (no history change; used by Back, sign-out and closeRecap). Returns the closed recap, or null.
+function hideRecap() {
+  if (!RECAP) return null;
+  const r = RECAP;
+  RECAP = null;
+  document.removeEventListener('keydown', recapKey, true);
+  const el = $('#recap');
+  if (el) el.remove();
+  document.body.classList.remove('recap-on');
+  ['#app', '#nav'].forEach(function (s) { const n = $(s); if (n) n.inert = false; });
+  return r;
+}
+function focusMain() {
+  const m = $('#app');
+  if (!m) return;
+  if (!m.hasAttribute('tabindex')) m.setAttribute('tabindex', '-1');
+  m.focus({ preventScroll: true });
+}
+// Focus back on the element that opened the recap (or the same control after a redraw), else main.
+function recapFocusBack(r) {
+  let t = r && r.opener && r.opener.isConnected ? r.opener : null;
+  if (!t && r && r.openerKey) t = document.querySelector('#app [data-focus-key="' + CSS.escape(r.openerKey) + '"]');
+  if (t && !t.disabled) t.focus({ preventScroll: true }); else focusMain();
+}
+// Close from the UI (✕, Done, Escape): also pops the recap's history entry. keepFocus: the caller moves focus.
+function closeRecap(keepFocus) {
+  const r = hideRecap();
+  if (recapEntry) { recapEntry = false; popOwnEntry(); }
+  if (r && !keepFocus) recapFocusBack(r);
+  return r;
+}
+window.addEventListener('popstate', function () {   // Android Back while the recap is open closes it (the route stays)
+  if (!recapEntry || !RECAP) return;
+  recapEntry = false;
+  const r = hideRecap();
+  if (r) recapFocusBack(r);
+});
+// Marks a year's recap seen: the existing map plus this year. Errors are logged only.
+function markRecapSeen(y) {
+  const k = String(y), cur = S.settings && S.settings.recapSeen ? S.settings.recapSeen : {};
+  if (cur[k] === true) return;
+  const seen = Object.assign({}, cur);
+  seen[k] = true;
+  const patch = { recapSeen: seen };
+  S.settings = Core.normalizeSettings(Object.assign({}, S.settings, patch));
+  Promise.resolve().then(function () { return Store.updateSettings(patch); }).catch(function (err) { console.error(err); });
+}
+// Once after start-up: the recap due around New Year opens on Home or Stats and is marked seen.
+// Waits (every 2 s, up to 30 tries) while a sheet is open, What's New has not decided yet, or the timer shows.
+function maybeRecap(now, tries) {
+  if (GATE.mode || !allLoaded || RECAP) return;   // signed out meanwhile, or already open
+  const y = Core.recapDue(S.books, S.settings, typeof now === 'number' && isFinite(now) ? now : Date.now());
+  if (y === null) return;
+  const n = Number.isInteger(tries) ? tries : 0;
+  if (sheetOpen() || !wnDone || route.name === 'timer') { if (n < 30) setTimeout(function () { maybeRecap(now, n + 1); }, 2000); return; }
+  if (route.name !== 'home' && route.name !== 'stats') return;
+  if (openRecap(y)) markRecapSeen(y);
+}
+Object.assign(ACTIONS, {
+  'recap-next': function () { recapStep(1); },
+  'recap-back': function () { recapStep(-1); },
+  'recap-close': function () { closeRecap(); },
+  'recap-done': function () { closeRecap(); },
+  'recap-year': function () {   // close, then the Year in Books page for this year
+    const r = closeRecap(true);
+    if (!r) return;
+    YEAR_UI.y = r.year;
+    afterHistory(function () {
+      if (route.name === 'year') { render(); recapFocusBack(r); }
+      else { go({ name: 'year' }); focusMain(); }
+    });
+  }
 });
 
 // Typed text goes into the drafts as it is typed, so a redraw never loses it.
@@ -6952,14 +7226,16 @@ async function restoreFromFile(f) {
 // ---- What's New (R11): the top patch note once per new version; a fresh install just stores it ----
 const SEEN_KEY = 'booknook:lastSeenVer';
 let wnTries = 0;
+let wnDone = false;   // What's New has decided (shown, stored or given up); the recap waits for it
 function maybeWhatsNew() {
+  wnDone = true;   // a retry below sets it back
   if (GATE.mode || !allLoaded) return;   // signed out meanwhile
   let seen;
   try { seen = localStorage.getItem(SEEN_KEY); } catch (e) { return; }
   if (seen === APP_DISPLAY) return;
   const store = function () { try { localStorage.setItem(SEEN_KEY, APP_DISPLAY); } catch (e) {} };
   if (seen === null && !S.books.length && !S.sessions.length && !S.notes.length) { store(); return; }
-  if (sheetOpen() || route.name === 'timer') { if (wnTries++ < 30) setTimeout(maybeWhatsNew, 2000); return; }
+  if (sheetOpen() || route.name === 'timer') { if (wnTries++ < 30) { wnDone = false; setTimeout(maybeWhatsNew, 2000); } return; }
   store();
   sheet('<h3>What\'s new</h3>' + patchNotesHtml([PATCH_NOTES[0]])
     + '<div class="sheet-actions"><button type="button" class="btn" data-act="wn-close">Got it</button></div>');
@@ -8207,6 +8483,7 @@ function allReady(k) {
   allLoaded = true;
   setTimeout(maybeSnapshot, 0);
   setTimeout(maybeWhatsNew, 700);   // after the forgotten-timer check, which may open its own sheet
+  setTimeout(function () { maybeRecap(); }, 1500);   // the New Year recap, after What's New
 }
 document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') maybeSnapshot(); });
 
@@ -8281,6 +8558,7 @@ function onUser(u) {
 function leaveLibrary(mode) {
   stopWatchers();
   hideSheet(); sheetEntry = false;
+  hideRecap(); recapEntry = false;
   if (COVERS) COVERS.ctl.abort();   // a Missing covers run stops (its end toast is skipped: signed out)
   stopScan(); stopTick(); wakeRelease();
   S.user = null; S.books = []; S.sessions = []; S.opens = []; S.notes = []; S.booksById = {};

@@ -23,12 +23,13 @@ test('update banner: reload without a waiting worker, timeout fallback, hidden o
 // 1.3 / build 12: book page Up next button and visible description.
 test('1.3: version, top patch note, Up next button and About card wiring', () => {
   const html = fs.readFileSync('index.html','utf8');
-  // 2.0 / build 14 is now on top, then 1.4; the 1.3 note follows 1.4.
-  assert.match(html, /const APP_VERSION = 14;/);
-  assert.match(html, /const PATCH_NOTES = \[\n  \{v:14, ver:'2\.0', date:'2026-12-14', title:'Series'/);
+  // 2.1 / build 15 is now on top, then 2.0 and 1.4; the 1.3 note follows 1.4.
+  assert.match(html, /const APP_VERSION = 15;/);
+  assert.match(html, /const PATCH_NOTES = \[\n  \{v:15, ver:'2\.1', date:'2026-12-14', title:'Year in Books'/);
+  assert.match(html, /title:'Year in Books'[^\n]*\]\},\n  \{v:14, ver:'2\.0', date:'2026-12-14', title:'Series'/);
   assert.match(html, /title:'Series'[^\n]*\]\},\n  \{v:13, ver:'1\.4', date:'2026-12-14', title:'Smoother moves'/);
   assert.match(html, /title:'Smoother moves'[^\n]*\]\},\n  \{v:12, ver:'1\.3', date:'2026-12-14', title:'Tidier tags'/);
-  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v14';/);
+  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v15';/);
   assert.match(html, /data-act="book-pin" data-id="' \+ id \+ '"[^\n]*\n\s*\+ busyAttr\('book-pin:' \+ b\.id\)/);
   assert.match(html, /'book-pin': function \(el\) \{[\s\S]*?pinnedWantCount\(\) >= MAX_PINS\) \{ toast\('Up next holds ' \+ MAX_PINS \+ ' books\. Take one off first\.'\); return; \}/);
   assert.match(html, /const patch = pin \? \{ pinned: true, order: Core\.pinOrder\(S\.books, b\.id\) \} : \{ pinned: false \};\n\s*return Store\.update\('books', b\.id, patch\)/);
@@ -236,4 +237,119 @@ test('next-pin repaints the series prompt only while it is the open sheet; sign-
   prompt = true; open = false; ctx.repaintNextInSeries(); assert.equal(painted, 1, 'no sheet open');
   open = true; ctx.NEXT = null; ctx.repaintNextInSeries(); assert.equal(painted, 1, 'prompt dismissed');
   assert.match(uiFn(html, 'leaveLibrary'), /NEXT = null; SR_ADD = null;/);
+});
+// 2.1 / build 15: the Year recap. Its slide builder and auto-show run here on made-up books.
+function recapCtx(html, books) {
+  const { loadCore } = require('./load-core');
+  const Core = loadCore();
+  const byId = {};
+  books.forEach(function (b) { byId[b.id] = b; });
+  const ctx = {
+    Core: Core, S: { books: books, booksById: byId }, RECAP_SHELF_MAX: 60,
+    ART: { pipRead: '<svg class="pip"></svg>' },
+    coverEl: function (b) { return '<i data-cv="' + b.id + '"></i>'; }
+  };
+  const src = ['esc', 'fin', 'fmtNum', 'fmtDur', 'pagesText', 'nounCount', 'hasProp', 'yearBook', 'monthLong', 'svgBars', 'starsHtml', 'starsStatic', 'recapSlides']
+    .map(function (n) { return uiFn(html, n); }).join('\n');
+  require('vm').runInNewContext(src + '\nthis.recapSlides = recapSlides;', ctx);
+  return ctx;
+}
+const recapRead = function (id, finish, extra) {
+  return Object.assign({ id: id, title: 'Made-up ' + id, authors: [], tags: [], pageCount: 0, formats: ['paperback'], status: 'read',
+    reads: [{ readId: 'r-' + id, start: 0, finish: finish, rating: 0, status: 'read' }] }, extra || {});
+};
+test('2.1: recap slides for one finished book with no sessions, ratings, authors or tags', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.match(html, /const RECAP_SHELF_MAX = 60;/);
+  const books = [recapRead('b1', new Date(2026, 4, 3, 12).getTime())];
+  const ctx = recapCtx(html, books);
+  const sum = ctx.Core.yearInBooks(books, [], [], {}, 2026);
+  const keys = ctx.recapSlides(sum).map(function (s) { return s.key; });
+  assert.equal(keys[0], 'intro');
+  assert.equal(keys[keys.length - 1], 'finale');
+  assert.ok(keys.indexOf('books') > 0);
+  ['time', 'people', 'records', 'favs'].forEach(function (k) { assert.equal(keys.indexOf(k), -1, k + ' has no data'); });
+  const slides = ctx.recapSlides(sum);
+  assert.match(slides[1].html, /You finished<\/p><b class="rc-big">1<\/b><p class="rc-lead">book<\/p>/);
+  assert.match(slides[slides.length - 1].html, /Here&#39;s to 2027\.|Here's to 2027\./);
+});
+test('2.1: recap leaves out books removed since, and caps the finale shelf at 60 covers', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const books = [];
+  for (let i = 0; i < 65; i++) books.push(recapRead('b' + i, new Date(2026, i % 12, 1 + (i % 27), 12).getTime(), { authors: ['A. Writer'], tags: ['Cosy'], pageCount: 100 + i }));
+  books[64].reads[0].rating = 5;
+  books[64].reads[0].start = books[64].reads[0].finish - 2 * 864e5;
+  const ctx = recapCtx(html, books);
+  const sum = ctx.Core.yearInBooks(books, [], [], { yearlyGoals: { 2026: 50 } }, 2026);
+  let slides = ctx.recapSlides(sum);
+  const end = slides[slides.length - 1].html;
+  assert.equal((end.match(/data-cv=/g) || []).length, 60);
+  assert.match(end, /\+ 5 more/);
+  assert.match(slides[1].html, /You beat your goal of 50!/);
+  assert.ok(slides.some(function (s) { return s.key === 'people' && /A\. Writer/.test(s.html) && /Cosy/.test(s.html); }));
+  assert.ok(slides.some(function (s) { return s.key === 'favs'; }));
+  // The longest, fastest and only-rated book is gone: its records and favourite are left out, no "+ k more".
+  delete ctx.S.booksById.b64;
+  delete ctx.S.booksById.b0;
+  slides = ctx.recapSlides(sum);
+  const keys = slides.map(function (s) { return s.key; });
+  assert.equal(keys.indexOf('favs'), -1);
+  assert.equal(keys.indexOf('records'), -1);
+  assert.equal((slides[slides.length - 1].html.match(/data-cv=/g) || []).length, 60);
+  assert.match(slides[slides.length - 1].html, /\+ 3 more/);
+  ctx.S.booksById = {};
+  slides = ctx.recapSlides(sum);
+  assert.deepEqual(slides.map(function (s) { return s.key; }).filter(function (k) { return k === 'intro' || k === 'finale'; }), ['intro', 'finale']);
+  assert.doesNotMatch(slides[slides.length - 1].html, /data-cv=|more/);
+});
+test('2.1: maybeRecap waits for sheets, What\'s New and the timer; opens only on Home or Stats', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const timers = [], opened = [], seen = [];
+  const ctx = {
+    GATE: { mode: null }, allLoaded: true, RECAP: null, wnDone: true, route: { name: 'home' }, S: { books: [], settings: {} },
+    Core: { recapDue: function () { return ctx.due; } }, due: 2026, open: false,
+    sheetOpen: function () { return ctx.open; },
+    setTimeout: function (fn, ms) { timers.push(ms); },
+    openRecap: function (y) { opened.push(y); return true; }, markRecapSeen: function (y) { seen.push(y); }
+  };
+  require('vm').runInNewContext(uiFn(html, 'maybeRecap') + 'this.maybeRecap = maybeRecap;', ctx);
+  ctx.open = true; ctx.maybeRecap(); assert.deepEqual(timers, [2000]);
+  ctx.open = false; ctx.wnDone = false; ctx.maybeRecap(); assert.equal(timers.length, 2);
+  ctx.wnDone = true; ctx.route = { name: 'timer' }; ctx.maybeRecap(); assert.equal(timers.length, 3);
+  ctx.maybeRecap(0, 30); assert.equal(timers.length, 3, 'gives up after 30 tries');
+  ctx.route = { name: 'library' }; ctx.maybeRecap(); assert.equal(timers.length, 3); assert.deepEqual(opened, []);
+  ctx.due = null; ctx.route = { name: 'home' }; ctx.maybeRecap(); assert.deepEqual(opened, []);
+  ctx.GATE.mode = 'signin'; ctx.due = 2026; ctx.maybeRecap(); assert.deepEqual(opened, []);
+  ctx.GATE.mode = null; ctx.route = { name: 'stats' }; ctx.maybeRecap(); assert.deepEqual(opened, [2026]); assert.deepEqual(seen, [2026]);
+});
+test('2.1: markRecapSeen adds the year to recapSeen and only logs a failed save', async () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const { loadCore } = require('./load-core');
+  const patches = [], errors = [];
+  const ctx = {
+    Core: loadCore(), S: { settings: { recapSeen: { 2025: true } } }, Promise: Promise,
+    Store: { updateSettings: function (p) { patches.push(JSON.parse(JSON.stringify(p))); return ctx.fail ? Promise.reject(new Error('offline')) : Promise.resolve(); } },
+    console: { error: function (e) { errors.push(e); } }
+  };
+  require('vm').runInNewContext(uiFn(html, 'markRecapSeen') + 'this.markRecapSeen = markRecapSeen;', ctx);
+  ctx.markRecapSeen(2026);
+  await new Promise(function (r) { setTimeout(r, 0); });
+  assert.deepEqual(patches, [{ recapSeen: { 2025: true, 2026: true } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.S.settings.recapSeen)), { 2025: true, 2026: true });
+  ctx.markRecapSeen(2026); assert.equal(patches.length, 1, 'already seen: no write');
+  ctx.fail = true; ctx.markRecapSeen(2027);
+  await new Promise(function (r) { setTimeout(r, 0); });
+  assert.equal(errors.length, 1);
+});
+test('2.1: recap wiring: dialog, start-up call after What\'s New, Play button, sign-out', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.match(html, /el\.setAttribute\('role', 'dialog'\); el\.setAttribute\('aria-modal', 'true'\); el\.setAttribute\('aria-label', 'Your ' \+ y \+ ' in books'\);/);
+  assert.match(html, /aria-label="Close recap"/);
+  assert.match(html, /<div class="rc-live" aria-live="polite"><\/div>/);
+  assert.match(html, /setTimeout\(maybeWhatsNew, 700\);[^\n]*\n\s*setTimeout\(function \(\) \{ maybeRecap\(\); \}, 1500\);/);
+  assert.match(html, /if \(openRecap\(y, el\) && due === y\) markRecapSeen\(y\);/);
+  assert.doesNotMatch(html, /Coming soon/);
+  assert.match(uiFn(html, 'leaveLibrary'), /hideRecap\(\); recapEntry = false;/);
+  assert.match(uiFn(html, 'maybeWhatsNew'), /wnDone = true;[\s\S]*\{ wnDone = false; setTimeout\(maybeWhatsNew, 2000\); \}/);
+  assert.match(html, /\[data-theme=dark\],\.timer-screen,#sheet\.on-timer,\.recap\{/);
 });
