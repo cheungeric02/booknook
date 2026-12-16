@@ -67,3 +67,30 @@ test('feedbackMessage: continuation lines of a multi-line note are indented by 3
   assert.equal(C.feedbackMessage([{ id: 'a', kind: 'idea', text: 'Line one\nLine two\r\nLine three', where: 'Stats', ver: 'v', at: 4 }], when),
     'Book Nook feedback (1)\n\n1. [Idea] Line one\n   Line two\n   Line three\n   on Stats · v · T4');
 });
+test('normalizeFeedback: cap drops oldest sent notes first, keeps every unsent, saved order', () => {
+  const raw = [];
+  for (let i = 0; i < 110; i++) raw.push({ id: 'n' + i, text: 't' + i, at: 1000 + i, sent: i % 2 === 0 });
+  // 55 sent (even), 55 unsent (odd) -> make it 60 sent + 50 unsent
+  for (let i = 1; i < 10; i += 2) raw[i].sent = true;   // 5 more sent -> 60 sent, 50 unsent
+  const out = plain(C.normalizeFeedback(raw));
+  assert.equal(out.length, 100);
+  assert.equal(out.filter(n => !n.sent).length, 50);
+  const sentAts = raw.filter(n => n.sent).map(n => n.at).sort((a, b) => b - a).slice(0, 50);
+  assert.deepEqual(out.filter(n => n.sent).map(n => n.at).sort((a, b) => b - a), sentAts);
+  const ats = out.map(n => n.at); assert.deepEqual(ats, [...ats].sort((a, b) => a - b));
+});
+test('normalizeFeedback: 105 unsent keeps the newest 100 unsent', () => {
+  const raw = [];
+  for (let i = 0; i < 105; i++) raw.push({ id: 'u' + i, text: 't', at: 1000 + i });
+  raw.push({ id: 's', text: 't', at: 99999, sent: true });
+  const out = plain(C.normalizeFeedback(raw));
+  assert.equal(out.length, 100);
+  assert.ok(out.every(n => !n.sent));
+  assert.deepEqual(out.map(n => n.id), raw.slice(5, 105).map(n => n.id));
+});
+test('normalizeFeedback: missing id gets the same stable id on every load', () => {
+  const raw = [{ text: 'a', at: 5 }, { id: '', text: 'b', at: 5 }];
+  const a = plain(C.normalizeFeedback(raw)), b = plain(C.normalizeFeedback(raw));
+  assert.deepEqual(a.map(n => n.id), b.map(n => n.id));
+  assert.notEqual(a[0].id, a[1].id);
+});

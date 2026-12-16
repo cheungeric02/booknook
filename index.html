@@ -2839,29 +2839,34 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   // ---- "Tell Eric" feedback notes (2.2): kept on this device only, never in the store ----
   Core.FEEDBACK_KINDS = { wrong: "Something's wrong", idea: 'Idea', looks: 'Looks off' };
   const FEEDBACK_MAX = 100;
-  // Any stored value -> clean notes, oldest -> newest, at most the 100 newest by `at`.
+  // Any stored value -> clean notes in saved order, at most 100 (unsent kept before sent; see cap below).
   Core.normalizeFeedback = function (raw) {
     if (!Array.isArray(raw)) return [];
     const out = [];
-    raw.forEach(function (n) {
+    raw.forEach(function (n, idx) {
       if (!n || typeof n !== 'object' || Array.isArray(n) || typeof n.text !== 'string') return;
       const text = n.text.trim().slice(0, 2000);
       if (!text) return;
+      const at = typeof n.at === 'number' && isFinite(n.at) ? n.at : 0;
       out.push({
-        id: typeof n.id === 'string' && n.id ? n.id : Core.uid(),
+        id: typeof n.id === 'string' && n.id ? n.id : 'fb' + at + '-' + idx,   // stable across loads
         kind: hasOwn(Core.FEEDBACK_KINDS, n.kind) ? n.kind : 'idea',
         text: text,
         where: (typeof n.where === 'string' ? n.where : '').slice(0, 200),
         ver: typeof n.ver === 'string' ? n.ver : '',
-        at: typeof n.at === 'number' && isFinite(n.at) ? n.at : 0,
+        at: at,
         sent: n.sent === true
       });
     });
     if (out.length <= FEEDBACK_MAX) return out;
+    // Over the cap: drop the oldest SENT notes first; never an unsent note while sent ones remain.
+    // Only if unsent notes alone exceed the cap, keep the newest unsent.
+    const byNewest = function (a, b) { return b.at - a.at || b.i - a.i; };
+    const idx = out.map(function (n, i) { return { at: n.at, i: i, sent: n.sent }; });
+    const unsent = idx.filter(function (x) { return !x.sent; }).sort(byNewest).slice(0, FEEDBACK_MAX);
+    const sent = idx.filter(function (x) { return x.sent; }).sort(byNewest).slice(0, FEEDBACK_MAX - unsent.length);
     const keep = {};
-    out.map(function (n, i) { return { at: n.at, i: i }; })
-      .sort(function (a, b) { return b.at - a.at || b.i - a.i; })
-      .slice(0, FEEDBACK_MAX).forEach(function (x) { keep[x.i] = true; });
+    unsent.concat(sent).forEach(function (x) { keep[x.i] = true; });
     return out.filter(function (n, i) { return keep[i] === true; });
   };
   // The text sent to Eric: every unsent note in saved order; '' when there are none.
@@ -8171,6 +8176,7 @@ Object.assign(ACTIONS, {
     const typed = t ? t.value : '';
     if (!fbStore(fbLoad().filter(function (n) { return n.sent || n.id !== id; }))) { toast('Couldn\'t delete the note. Try again.'); return; }
     fbPaint(typed);
+    if (typed) focusSheetField('fb-text');
     toast('Note deleted.');
     render();   // the dot on the button behind
   },
