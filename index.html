@@ -118,6 +118,17 @@ html[data-nav=back]::view-transition-old(hero-cover):only-child{animation:vt-her
 /* shared components */
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin-bottom:16px}
 .iconbtn{width:44px;height:44px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--surface);border:1px solid var(--line);color:var(--text)}
+/* Tell Eric (2.2): speech-bubble button, right-most in every top bar, and its sheet */
+.fb-btn{position:relative}
+.fb-dot{position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;background:var(--brass);box-shadow:0 0 0 2px var(--bg)}
+.fb-list{list-style:none;display:flex;flex-direction:column;gap:6px}
+.fb-row{display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border-radius:10px;background:var(--bg2);font-size:13px}
+.fb-main{flex:1;min-width:0}
+.fb-tag{font-size:11px;font-weight:600;letter-spacing:.3px;color:var(--brass);margin-right:6px}
+.fb-tag.sent{color:var(--muted)}
+.fb-kind{font-size:11px;color:var(--muted)}
+.fb-txt{margin-top:2px;white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.fb-ctx b{color:var(--text);font-weight:600}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:14px;display:flex;flex-direction:column;gap:12px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:12px 22px;border-radius:999px;font-weight:600;background:var(--green);color:var(--green-ink)}
 .btn.tonal{background:var(--green-soft);color:var(--text)}
@@ -664,8 +675,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 17;
+const APP_VERSION = 18;
 const PATCH_NOTES = [
+  {v:18, ver:'2.2', date:'2026-12-16', title:'Tell Eric', notes:['A new speech-bubble button sits at the top right of every screen. Tap it to write Eric a note about something that\'s wrong, an idea, or something that looks off.','Notes are saved on your phone, along with the screen you were on. A small dot shows when some haven\'t been sent.','When you\'re ready, tap Send to Eric to send them all in one message by text, WhatsApp or email.']},
   {v:17, ver:'2.1', date:'2026-12-15', title:'Year in Books', notes:['New Year in Books page: open it from the top of Stats. Pick any year to see your totals, your goal, every book you finished and your highlights.','Your year recap: tap through your year one screen at a time. It shows up once on its own around New Year, and you can replay it any time from the Year in Books page.','Small fix: when several months tie for most books, the recap no longer names one of them as your biggest month.','New: an Add books button on each Series page lists the author\'s other books that aren\'t in a series yet, so you can add them all at once.']},
   {v:14, ver:'2.0', date:'2026-12-14', title:'Series', notes:['Books can belong to a series. Tap the series on a book to see every book in order, how many you\'ve read and which one is next.','Set how many books a series has, and the ones you don\'t have yet show up with a Find button.','Typing a series on a book suggests the ones you already have. Then add the author\'s other books to it in one go.','Copy tags from one book to the rest of its series.','Finish a book in a series and Book Nook offers the next one: move it to Up next, or find it if you don\'t have it.','Library → Series lists all your series and how far you are in each.','Settings → Series lets you rename or merge series, and finds series written in titles, like "(Moon Court, #2)". You see the list first, and a backup is saved before anything changes.']},
   {v:13, ver:'1.4', date:'2026-12-14', title:'Smoother moves', notes:['Tap a book and its cover glides into the book page, then back to its spot when you go back.','Screens slide in and out, and switching tabs fades softly.','Going back returns you to where you were in a long list.','Buttons, sheets and messages move with a little bounce. If your phone is set to reduce motion, all of this stays off.']},
@@ -2824,6 +2836,47 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return isPop ? 'back' : 'forward';
   };
 
+  // ---- "Tell Eric" feedback notes (2.2): kept on this device only, never in the store ----
+  Core.FEEDBACK_KINDS = { wrong: "Something's wrong", idea: 'Idea', looks: 'Looks off' };
+  const FEEDBACK_MAX = 100;
+  // Any stored value -> clean notes, oldest -> newest, at most the 100 newest by `at`.
+  Core.normalizeFeedback = function (raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    raw.forEach(function (n) {
+      if (!n || typeof n !== 'object' || Array.isArray(n) || typeof n.text !== 'string') return;
+      const text = n.text.trim().slice(0, 2000);
+      if (!text) return;
+      out.push({
+        id: typeof n.id === 'string' && n.id ? n.id : Core.uid(),
+        kind: hasOwn(Core.FEEDBACK_KINDS, n.kind) ? n.kind : 'idea',
+        text: text,
+        where: (typeof n.where === 'string' ? n.where : '').slice(0, 200),
+        ver: typeof n.ver === 'string' ? n.ver : '',
+        at: typeof n.at === 'number' && isFinite(n.at) ? n.at : 0,
+        sent: n.sent === true
+      });
+    });
+    if (out.length <= FEEDBACK_MAX) return out;
+    const keep = {};
+    out.map(function (n, i) { return { at: n.at, i: i }; })
+      .sort(function (a, b) { return b.at - a.at || b.i - a.i; })
+      .slice(0, FEEDBACK_MAX).forEach(function (x) { keep[x.i] = true; });
+    return out.filter(function (n, i) { return keep[i] === true; });
+  };
+  // The text sent to Eric: every unsent note in saved order; '' when there are none.
+  // fmtWhen(at) formats a timestamp (passed in, so tests do not depend on locale or time zone).
+  Core.feedbackMessage = function (notes, fmtWhen) {
+    const unsent = Core.normalizeFeedback(notes).filter(function (n) { return !n.sent; });
+    if (!unsent.length) return '';
+    const when = typeof fmtWhen === 'function' ? fmtWhen : function () { return ''; };
+    return 'Book Nook feedback (' + unsent.length + ')' + unsent.map(function (n, i) {
+      const text = n.text.replace(/\r\n?/g, '\n').split('\n').join('\n   ');
+      const ctx = [n.where, n.ver, String(when(n.at) || '')].filter(function (s) { return s !== ''; }).join(' · ');
+      return '\n\n' + (i + 1) + '. [' + Core.FEEDBACK_KINDS[n.kind] + '] ' + text + '\n   on ' + ctx;
+    }).join('');
+  };
+
   globalThis.Core = Core;
 })();
 </script>
@@ -3631,9 +3684,12 @@ function updateNav() {
   });
 }
 
+// Tell Eric (2.2) state; declared before any render so the top-bar button can read it (helpers: see fbLoad).
+const FB_KEY = TEST_MODE ? 'booknook-test:feedback' : 'booknook:feedback';
+const FB = { kind: 'idea', where: '', busy: false };   // kind: the last pick, for this session
 // ---- screens (placeholders until their tasks) ----
 function header(title, extra) {
-  return '<header class="topbar"><h1>' + esc(title) + '</h1>' + (extra || '') + '</header>';
+  return '<header class="topbar"><h1>' + esc(title) + '</h1>' + (extra || '') + (GATE.mode ? '' : feedbackBtn()) + '</header>';
 }
 const SCREENS = {
   settings: function () { return settingsScreen(); }
@@ -3813,6 +3869,7 @@ const PATHS = {
   bag: 'M18 6h-2c0-2.21-1.79-4-4-4S8 3.79 8 6H6c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6-2c1.1 0 2 .9 2 2h-4c0-1.1.9-2 2-2zm6 16H6V8h2v2c0 .55.45 1 1 1s1-.45 1-1V8h4v2c0 .55.45 1 1 1s1-.45 1-1V8h2v12z',
   pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
   note: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
+  feedback: 'M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H7l-5 4V5a2 2 0 0 1 2-2zm2 4v2h12V7H6zm0 4v2h8v-2H6z',
   search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z'
 };
 function icon(name, size) {
@@ -3826,7 +3883,7 @@ function formatIcons(b) {
 }
 function backHeader(title, extra) {
   return '<header class="topbar"><button type="button" class="iconbtn" data-act="back" aria-label="Back" title="Back">' + icon('back', 22) + '</button>'
-    + '<h1>' + esc(title) + '</h1>' + (extra || '') + '</header>';
+    + '<h1>' + esc(title) + '</h1>' + (extra || '') + feedbackBtn() + '</header>';
 }
 function chip(act, v, label, on) {
   return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-act="' + act + '" data-v="' + esc(v) + '" aria-pressed="' + on + '" data-focus-key="' + esc(act + '-' + v) + '">' + esc(label) + '</button>';
@@ -5902,7 +5959,7 @@ SCREENS.home = function () {
   const readSet = Core.readDays(S.sessions, st), h = Core.heroBook(S.books);
   const top = '<header class="topbar"><h1>' + esc(TITLES.home) + '</h1>'
     + '<button type="button" class="iconbtn" data-go="add" aria-label="Add a book" title="Add a book">' + icon('plus', 22) + '</button>'
-    + '<button type="button" class="iconbtn" data-go="settings" aria-label="Settings" title="Settings">' + ICON_GEAR + '</button></header>';
+    + '<button type="button" class="iconbtn" data-go="settings" aria-label="Settings" title="Settings">' + ICON_GEAR + '</button>' + feedbackBtn() + '</header>';
   if (!S.user) return top + '<p class="status">Loading…</p>';
   const done = readSet.has(todayKey);
   const today = '<div class="today" data-o="today">' + (done
@@ -8026,6 +8083,131 @@ Object.assign(ACTIONS, {
     if (btn) { btn.textContent = tagFixBtnLabel(n); btn.disabled = !n; }
   },
   'tags-fix-go': function () { return fixTagSpacing(); }
+});
+
+// ---- Tell Eric (2.2): notes about the app, kept in this device's localStorage only (never the store) ----
+function fbLoad() {
+  try { return Core.normalizeFeedback(JSON.parse(localStorage.getItem(FB_KEY) || '[]')); } catch (e) { return []; }
+}
+function fbStore(list) {
+  try { localStorage.setItem(FB_KEY, JSON.stringify(list)); return true; } catch (e) { console.error(e); return false; }
+}
+function fbUnsent(list) { return (list || fbLoad()).filter(function (n) { return !n.sent; }); }
+function fbVer() { return 'Book Nook ' + APP_DISPLAY + ' (build ' + APP_VERSION + ')'; }
+function feedbackBtn() {
+  const n = fbUnsent().length;
+  const label = n ? 'Tell Eric, ' + n + ' not sent' : 'Tell Eric';
+  return '<button type="button" class="iconbtn fb-btn" data-act="fb-open" aria-label="' + esc(label) + '" title="Tell Eric">' + icon('feedback', 22)
+    + (n ? '<span class="fb-dot"></span>' : '') + '</button>';
+}
+// The screen behind the sheet, in words.
+function fbWhere() {
+  const name = route.name;
+  try {
+    if (name === 'home') return 'Home';
+    if (name === 'book' || name === 'edit') {
+      const b = S.booksById[route.id];
+      return TITLES[name] + (b ? ' · ' + (b.title || 'Untitled') : '');
+    }
+    if (name === 'series') { const s = seriesNow().name; return s ? 'Series · ' + s : TITLES.series; }
+    if (name === 'year') return TITLES.year + ' · ' + yearShown();
+  } catch (e) { console.error(e); }
+  return TITLES[name] || name;
+}
+function fbRowHtml(n) {
+  return '<li class="fb-row"><div class="fb-main"><span class="fb-tag' + (n.sent ? ' sent' : '') + '">' + (n.sent ? 'SENT' : 'NOT SENT') + '</span>'
+    + '<span class="fb-kind">' + esc(Core.FEEDBACK_KINDS[n.kind]) + '</span><p class="fb-txt">' + esc(n.text) + '</p></div>'
+    + (n.sent ? '' : '<button type="button" class="btn ghost small" data-act="fb-del" data-id="' + esc(n.id) + '">Delete</button>') + '</li>';
+}
+function fbSheetHtml(text) {
+  const list = fbLoad(), unsent = fbUnsent(list);
+  const sent = list.filter(function (n) { return n.sent; });
+  const rows = unsent.slice().reverse().concat(sent.slice(-5).reverse());
+  const kinds = Object.keys(Core.FEEDBACK_KINDS).map(function (k) { return chip('fb-kind', k, Core.FEEDBACK_KINDS[k], FB.kind === k); }).join('');
+  return '<h3>Tell Eric</h3><p class="sub">Something off, or an idea? Write it here. It\'s saved on this phone until you send it.</p>'
+    + '<div class="chips wrap" role="group" aria-label="Kind of note">' + kinds + '</div>'
+    + '<textarea class="input" id="fb-text" rows="4" aria-label="Note for Eric" placeholder="e.g. The Series page should show when the next book comes out">' + esc(text || '') + '</textarea>'
+    + '<p class="sub fb-ctx">Attached automatically: <b>' + esc(FB.where) + '</b> · ' + esc(fbVer()) + '</p>'
+    + (rows.length ? '<ul class="fb-list">' + rows.map(fbRowHtml).join('') + '</ul>' : '')
+    + '<div class="sheet-actions wrap">'
+    + (unsent.length ? '<button type="button" class="btn tonal" data-act="fb-send">Send to Eric (' + unsent.length + ')</button>' : '')
+    + '<button type="button" class="btn" data-act="fb-save">Save note</button></div>';
+}
+function fbPaint(text) { sheet(fbSheetHtml(text)); }
+// Saves the typed note: true when saved, false when there is nothing typed, null when storage failed.
+function fbAddTyped() {
+  const t = document.getElementById('fb-text'), text = t ? t.value.trim() : '';
+  if (!text) return false;
+  const list = fbLoad();
+  list.push({ id: Core.uid(), kind: FB.kind, text: text, where: FB.where, ver: fbVer(), at: Date.now(), sent: false });
+  if (!fbStore(Core.normalizeFeedback(list))) { toast('Couldn\'t save the note. Try again.'); return null; }
+  t.value = '';
+  return true;
+}
+function fbMarkSent(ids) {
+  const set = {};
+  ids.forEach(function (id) { set[id] = true; });
+  fbStore(fbLoad().map(function (n) { return set[n.id] === true ? Object.assign({}, n, { sent: true }) : n; }));
+}
+function fbWhen(at) { return new Date(at).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }); }
+Object.assign(ACTIONS, {
+  'fb-open': function () {
+    FB.where = fbWhere();
+    fbPaint('');
+    setTimeout(function () { if (sheetOpen()) focusSheetField('fb-text'); }, 350);
+  },
+  'fb-kind': function (el) {
+    const v = el.getAttribute('data-v');
+    if (!hasProp(Core.FEEDBACK_KINDS, v)) return;
+    FB.kind = v;
+    document.querySelectorAll('#sheet [data-act="fb-kind"]').forEach(function (btn) {
+      const on = btn.getAttribute('data-v') === v;
+      btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', String(on));
+    });
+  },
+  'fb-del': function (el) {
+    if (FB.busy) return;
+    const id = el.getAttribute('data-id'), t = document.getElementById('fb-text');
+    const typed = t ? t.value : '';
+    if (!fbStore(fbLoad().filter(function (n) { return n.sent || n.id !== id; }))) { toast('Couldn\'t delete the note. Try again.'); return; }
+    fbPaint(typed);
+    toast('Note deleted.');
+    render();   // the dot on the button behind
+  },
+  'fb-save': function () {
+    if (FB.busy) return;
+    const r = fbAddTyped();
+    if (r === false) { toast('Write a note first.'); return; }
+    if (r === null) return;
+    closeSheet();
+    toast('Saved. Send them to Eric whenever you like.');
+    render();
+  },
+  'fb-send': async function () {
+    if (FB.busy) return;
+    const r = fbAddTyped();
+    if (r === null) return;
+    if (r === true) { fbPaint(''); render(); }   // the new note shows in the list (and stays saved) if sharing is cancelled
+    const unsent = fbUnsent(), ids = unsent.map(function (n) { return n.id; });
+    const msg = Core.feedbackMessage(unsent, fbWhen);
+    if (!msg) { toast('Write a note first.'); return; }
+    FB.busy = true;
+    try {
+      let how = '';
+      if (navigator.share) {
+        try { await navigator.share({ title: 'Book Nook feedback', text: msg }); how = 'share'; } catch (err) {
+          if (err && err.name === 'AbortError') return;   // she closed the share menu: keep them unsent
+          console.error(err);
+        }
+      }
+      if (!how) { try { await navigator.clipboard.writeText(msg); how = 'copy'; } catch (err) { console.error(err); } }
+      if (!how) { toast('Couldn\'t open sharing on this device.'); return; }
+      fbMarkSent(ids);
+      closeSheet();
+      toast(how === 'share' ? 'Sent to Eric. Thank you!' : 'Copied. Paste it in a message to Eric.');
+      render();
+    } finally { FB.busy = false; }
+  }
 });
 
 // ---- Series page (2.0): route { name: 'series', id: <series key> } ----
