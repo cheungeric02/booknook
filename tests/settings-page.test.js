@@ -51,11 +51,11 @@ test('settings: cards in order Reading, Your library, Backups & export, App, Mov
   assert.match(page, /data-act="set-signout"/);
 });
 
-test('settings: Reading card holds goals, day, a Timer label, timer rows and the Kindle switch', () => {
+test('settings: Reading card holds goals, day, the Kindle switch, a Timer label and timer rows', () => {
   const page = renderSettings();
   const reading = page.slice(page.indexOf('<h3>Reading</h3>'), page.indexOf('<h3>Your library</h3>'));
-  const order = ['id="set-goal"', 'id="set-year"', 'id="set-dayend"', 'id="set-week"', '<h4 class="label">Timer</h4>',
-    'id="set-ask"', 'id="set-auto"', 'data-key="showLocations"'].map(function (s) { return reading.indexOf(s); });
+  const order = ['id="set-goal"', 'id="set-year"', 'id="set-dayend"', 'id="set-week"', 'data-key="showLocations"',
+    '<h4 class="label">Timer</h4>', 'id="set-ask"', 'id="set-auto"'].map(function (s) { return reading.indexOf(s); });
   order.forEach(function (i) { assert.ok(i >= 0); });
   assert.deepEqual(order.slice().sort(function (a, b) { return a - b; }), order);
 });
@@ -71,8 +71,8 @@ test('settings: no Gemini row and no patch-notes list on the page; version line 
 
 test('settings: both folds are closed by default and stay open from SET.fold', () => {
   const page = renderSettings();
-  assert.match(page, /<details class="set-fold" data-fold="export"><summary><span>More ways to export<\/span>/);
-  assert.match(page, /<details class="set-fold" data-fold="bm"><summary><h3>Moved from Bookmory<\/h3>/);
+  assert.match(page, /<details class="set-fold" data-fold="export"><summary data-focus-key="set-fold-export"><span>More ways to export<\/span>/);
+  assert.match(page, /<details class="set-fold" data-fold="bm"><summary data-focus-key="set-fold-bm"><h3>Moved from Bookmory<\/h3>/);
   // CSV row sits in the export fold; Bookmory tools and the streak carry-over sit in the Bookmory fold.
   const exp = page.slice(page.indexOf('data-fold="export"'), page.indexOf('</details>', page.indexOf('data-fold="export"')));
   assert.match(exp, /Spreadsheets \(CSV\)/);
@@ -83,9 +83,33 @@ test('settings: both folds are closed by default and stay open from SET.fold', (
   const open = renderSettings({ fold: { export: true, bm: true } });
   assert.match(open, /data-fold="export" open>/);
   assert.match(open, /data-fold="bm" open>/);
-  // Open flags follow the toggle event and reset on each visit to Settings.
+  // Open flags are recorded at click time, backed up by the toggle event, and reset on each visit to Settings.
   assert.match(html, /contains\('set-fold'\) && d\.isConnected\) SET\.fold\[d\.getAttribute\('data-fold'\)\] = d\.open;/);
   assert.match(html, /\nfunction resetSettingsDrafts\(\) \{[^\n]*SET\.fold = \{\}; \}\n/);
+});
+
+test('settings: a fold tap is recorded at click time, so a redraw before the toggle event keeps it', () => {
+  const i = html.indexOf("\ndocument.addEventListener('click', function (e) {\n  const sm =");
+  assert.ok(i >= 0, 'found the fold click listener');
+  const src = html.slice(i + 1, html.indexOf('\n}, true);\n', i) + 10);
+  const listeners = {};
+  const ctx = { SET: { fold: {} }, document: { addEventListener: function (t, fn, cap) { assert.equal(cap, true); listeners[t] = fn; } } };
+  vm.runInNewContext(src, ctx);
+  function fold(key, open) {
+    const d = { open: open, classList: { contains: function (c) { return c === 'set-fold'; } }, getAttribute: function () { return key; } };
+    const sm = { parentElement: d, closest: function () { return sm; } };
+    d.firstElementChild = sm;
+    return { d: d, sm: sm, h3: { closest: function (q) { return q === 'summary' ? sm : null; } } };
+  }
+  const bm = fold('bm', false);
+  listeners.click({ target: bm.h3 });          // tap on the title inside the summary of a closed fold
+  assert.equal(ctx.SET.fold.bm, true);
+  bm.d.open = true;
+  listeners.click({ target: bm.sm });          // tap again to close
+  assert.equal(ctx.SET.fold.bm, false);
+  // A click outside any summary leaves SET.fold alone.
+  listeners.click({ target: { closest: function () { return null; } } });
+  assert.deepEqual(Object.keys(ctx.SET.fold), ['bm']);
 });
 
 test('settings: Your library card has Tags and Series rows with counts', () => {

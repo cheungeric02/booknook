@@ -6936,9 +6936,16 @@ function setSwitch(key, label, hint) {
 }
 // A fold on Settings (<details>): the summary is a tappable row with a chevron.
 function setFold(key, title, body) {
-  return '<details class="set-fold" data-fold="' + key + '"' + (SET.fold[key] ? ' open' : '') + '><summary>' + title
+  return '<details class="set-fold" data-fold="' + key + '"' + (SET.fold[key] ? ' open' : '') + '><summary data-focus-key="set-fold-' + key + '">' + title
     + '<span class="chev">' + icon('chevron', 22) + '</span></summary><div class="set-fold-in">' + body + '</div></details>';
 }
+// Record the fold's new state at click time (before the default toggle; Enter/Space on the summary
+// also fire click), so a redraw that lands before the queued toggle event can't snap it back.
+document.addEventListener('click', function (e) {
+  const sm = e.target && e.target.closest ? e.target.closest('summary') : null, d = sm && sm.parentElement;
+  if (d && d.classList.contains('set-fold') && d.firstElementChild === sm) SET.fold[d.getAttribute('data-fold')] = !d.open;
+}, true);
+// Backup: keep SET.fold in step with toggles on folds still on the page.
 document.addEventListener('toggle', function (e) {
   const d = e.target;
   if (d && d.classList && d.classList.contains('set-fold') && d.isConnected) SET.fold[d.getAttribute('data-fold')] = d.open;
@@ -6984,10 +6991,10 @@ function settingsScreen() {
       + setRow('Books in ' + year, 'Your goal for the year. 0 means no goal.', setNum('year', setVal('year', yGoal), 0, 999), { for: 'set-year' }) + setMsg('year')
       + setSelect('dayend', 'Day ends at', 'Reading after midnight and before this counts for the day before.', HOUR_NAMES, st.dayEndsHour)
       + setSelect('week', 'Week starts on', '', DAY_NAMES, st.weekStart)
+      + setSwitch('showLocations', 'Show Kindle locations', 'Log Kindle progress by location number as well as by page.')
       + '<h4 class="label">Timer</h4>'
       + setRow('Ask if I\'m still reading after', '', setNum('ask', setVal('ask', st.timerAskHours), 1, 23) + '<span class="set-u">h</span>', { for: 'set-ask' }) + setMsg('ask')
       + setRow('Stop the timer after', 'Must be longer than the time it asks.', setNum('auto', setVal('auto', st.timerAutoStopHours), 2, 24) + '<span class="set-u">h</span>', { for: 'set-auto' }) + setMsg('auto')
-      + setSwitch('showLocations', 'Show Kindle locations', 'Log Kindle progress by location number as well as by page.')
       + '</section>',
     '<section class="card"><h3>Your library</h3>'
       + setRow('Tags', nTags ? nounCount(nTags, 'tag', 'tags') + ' across your books' : 'No tags yet.',
