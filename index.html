@@ -2864,7 +2864,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
 
   // ---- Coming soon (2.3): books whose publishedDate is after today ----
   // publishedDate is free text. 'YYYY', 'YYYY-MM' and 'YYYY-MM-DD' (1-digit month/day allowed) are read;
-  // anything else is not a release date. A vague date counts as coming soon until its whole period is over.
+  // anything else is not a release date. A vague date counts as out once its period starts ('2027-05' on May 1, '2027' on Jan 1).
   const REL_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const REL_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const REL_MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -2885,9 +2885,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       if (!isRealDate(key)) return null;
       startDn = outDn = keyToDn(key);
     } else if (kind === 'month') {
-      startDn = utcDn(y, mo - 1, 1); outDn = utcDn(y, mo, 1);
+      startDn = outDn = utcDn(y, mo - 1, 1);
     } else {
-      startDn = utcDn(y, 0, 1); outDn = utcDn(y + 1, 0, 1);
+      startDn = outDn = utcDn(y, 0, 1);
     }
     const daysUntil = outDn - todayDn, start = new Date(startDn * DAY_MS);
     const mon = REL_MON[start.getUTCMonth()], dayN = start.getUTCDate();
@@ -2912,13 +2912,13 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       out.label = REL_MONTH[mo - 1] + ' ' + y;
       out.short = mon + ' ' + y;
       out.outLabel = 'Out ' + mon + ' ' + y;
-      out.cameLabel = 'Should be out now';
+      out.cameLabel = 'Due out this month';
       out.pageLine = 'Comes out in ' + out.label;
     } else {
       out.label = 'Sometime in ' + y;
       out.short = String(y);
       out.outLabel = 'Out ' + y;
-      out.cameLabel = 'Should be out now';
+      out.cameLabel = 'Due out this year';
       out.pageLine = 'Comes out sometime in ' + y;
     }
     return out;

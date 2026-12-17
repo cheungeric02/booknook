@@ -23,10 +23,10 @@ test('releaseInfo: YYYY-MM-DD, 1-digit month/day and spaces around it', () => {
 });
 test('releaseInfo: YYYY-MM is a month, YYYY a year', () => {
   const m = rel('2027-05');
-  assert.equal(m.kind, 'month'); assert.equal(m.startKey, '2027-05-01'); assert.equal(m.outKey, '2027-06-01'); assert.equal(m.label, 'May 2027');
+  assert.equal(m.kind, 'month'); assert.equal(m.startKey, '2027-05-01'); assert.equal(m.outKey, '2027-05-01'); assert.equal(m.label, 'May 2027');
   assert.equal(rel('2027-5').startKey, '2027-05-01');
   const y = rel('2027');
-  assert.equal(y.kind, 'year'); assert.equal(y.startKey, '2027-01-01'); assert.equal(y.outKey, '2028-01-01'); assert.equal(y.label, 'Sometime in 2027');
+  assert.equal(y.kind, 'year'); assert.equal(y.startKey, '2027-01-01'); assert.equal(y.outKey, '2027-01-01'); assert.equal(y.label, 'Sometime in 2027');
 });
 test('releaseInfo: junk and impossible dates are ignored', () => {
   ['Sept 2020', '', '   ', '2027-13-01', '2027-02-30', '2027-00', '2027-1-', '27-01-08', '2027/01/08', 'soon', null, undefined, 2027].forEach(function (v) {
@@ -44,19 +44,28 @@ test('releaseInfo: exact date tomorrow / today / yesterday', () => {
   const yest = rel('2026-12-16');
   assert.equal(yest.soon, false); assert.equal(yest.daysOut, 1);
 });
-test('releaseInfo: a month is soon through its last day, out on the 1st of the next', () => {
-  assert.equal(rel('2027-05', '2027-05-31').soon, true);
-  const jun1 = rel('2027-05', '2027-06-01');
-  assert.equal(jun1.soon, false); assert.equal(jun1.daysOut, 0);
-  assert.equal(rel('2027-12', '2027-12-31').soon, true);
-  assert.equal(rel('2027-12', '2028-01-01').daysOut, 0);
+test('releaseInfo: a month is soon through the day before it starts, out on its 1st', () => {
+  const apr30 = rel('2027-05', '2027-04-30');
+  assert.equal(apr30.soon, true); assert.equal(apr30.daysUntil, 1);
+  const may1 = rel('2027-05', '2027-05-01');
+  assert.equal(may1.soon, false); assert.equal(may1.daysOut, 0);
+  assert.equal(rel('2027-05', '2027-05-31').soon, false);
+  assert.equal(rel('2027-01', '2026-12-31').soon, true);
+  assert.equal(rel('2027-01', '2027-01-01').daysOut, 0);
 });
-test('releaseInfo: a year is soon through Dec 31, out on Jan 1', () => {
-  assert.equal(rel('2027', '2027-12-31').soon, true);
-  const jan1 = rel('2027', '2028-01-01');
+test('releaseInfo: a year is soon through Dec 31 of the year before, out on its Jan 1', () => {
+  assert.equal(rel('2027', '2026-12-31').soon, true);
+  const jan1 = rel('2027', '2027-01-01');
   assert.equal(jan1.soon, false); assert.equal(jan1.daysOut, 0);
-  assert.equal(rel('2026', T).soon, true);   // this year: still coming until the year ends
+  assert.equal(rel('2027', '2027-12-31').soon, false);
   assert.equal(rel('2025', T).soon, false);
+});
+test('releaseInfo: the current year or month is already out ("2026" / "2026-12" on 2026-12-17)', () => {
+  assert.equal(rel('2026', T).soon, false);
+  assert.equal(rel('2026-12', T).soon, false);
+  assert.equal(Core.isComingSoon(bk('y', { publishedDate: '2026' }), T), false);
+  assert.equal(Core.isComingSoon(bk('m', { publishedDate: '2026-12' }), T), false);
+  assert.deepEqual(ids(Core.comingSoon([bk('y', { publishedDate: '2026' }), bk('m', { publishedDate: '2026-12' })], T)), []);
 });
 
 // ---- ribbon text ----
@@ -77,8 +86,8 @@ test('labels for the book page, the Out now card and the library', () => {
   assert.equal(rel('2027-05').pageLine, 'Comes out in May 2027');
   assert.equal(rel('2027').pageLine, 'Comes out sometime in 2027');
   assert.equal(rel('2027-01-08', '2027-01-08').cameLabel, 'Came out Fri, Jan 8');
-  assert.equal(rel('2027-05', '2027-06-03').cameLabel, 'Should be out now');
-  assert.equal(rel('2027', '2028-01-02').cameLabel, 'Should be out now');
+  assert.equal(rel('2027-05', '2027-05-03').cameLabel, 'Due out this month');
+  assert.equal(rel('2027', '2027-01-02').cameLabel, 'Due out this year');
   assert.equal(rel('2027-01-08').outLabel, 'Out Jan 8');
   assert.equal(rel('2028-01-08').outLabel, 'Out Jan 8, 2028');
   assert.equal(rel('2027-05').outLabel, 'Out May 2027');
@@ -135,9 +144,13 @@ test('outNow: release day is day 0, shows through day 13, gone on day 14', () =>
   assert.deepEqual(ids(Core.outNow(b, '2027-01-21')), ['x']);
   assert.deepEqual(ids(Core.outNow(b, '2027-01-22')), []);
   const m = [bk('m', { publishedDate: '2027-05' })];
-  assert.deepEqual(ids(Core.outNow(m, '2027-05-31')), []);
-  assert.deepEqual(ids(Core.outNow(m, '2027-06-01')), ['m']);
-  assert.deepEqual(ids(Core.outNow(m, '2027-06-15')), []);
+  assert.deepEqual(ids(Core.outNow(m, '2027-04-30')), []);
+  assert.deepEqual(ids(Core.outNow(m, '2027-05-01')), ['m']);
+  assert.deepEqual(ids(Core.outNow(m, '2027-05-14')), ['m']);
+  assert.deepEqual(ids(Core.outNow(m, '2027-05-15')), []);
+  const y = [bk('y', { publishedDate: '2027' })];
+  assert.deepEqual(ids(Core.outNow(y, '2026-12-31')), []);
+  assert.deepEqual(ids(Core.outNow(y, '2027-01-01')), ['y']);
 });
 test('outNow: dismissed via releaseSeen; a changed date brings it back', () => {
   const seen = bk('x', { publishedDate: '2027-01-08', releaseSeen: '2027-01-08' });
@@ -322,11 +335,11 @@ test('outNow: only books added before their release day (createdAt as a day key 
   const late = bk('late', { publishedDate: '2027-01-08', createdAt: at('2027-01-08T02:00:00Z') });
   assert.deepEqual(ids(Core.outNow([late], day, 3)), ['late']);
   assert.deepEqual(ids(Core.outNow([late], day, 0)), []);
-  // A vague date: added inside the month it came out is not "before".
-  const m = bk('m', { publishedDate: '2027-05', createdAt: at('2027-05-20T12:00:00Z') });
-  assert.deepEqual(ids(Core.outNow([m], '2027-06-01', 0)), ['m']);
-  const m2 = bk('m2', { publishedDate: '2027-05', createdAt: at('2027-06-01T12:00:00Z') });
-  assert.deepEqual(ids(Core.outNow([m2], '2027-06-02', 0)), []);
+  // A vague date is out on the 1st of its month: added before then counts, added on or after it does not.
+  const m = bk('m', { publishedDate: '2027-05', createdAt: at('2027-04-20T12:00:00Z') });
+  assert.deepEqual(ids(Core.outNow([m], '2027-05-02', 0)), ['m']);
+  const m2 = bk('m2', { publishedDate: '2027-05', createdAt: at('2027-05-01T12:00:00Z') });
+  assert.deepEqual(ids(Core.outNow([m2], '2027-05-02', 0)), []);
 });
 function nextCtx(books) {
   const byId = {};
