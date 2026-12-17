@@ -133,3 +133,27 @@ test('tagFillLast: replaces the partial last part and adds ", "', () => {
   assert.equal(C.tagFillLast('Fantasy,ro', 'Romance'), 'Fantasy, Romance, ');
   assert.equal(C.tagFillLast('', 'Romance'), 'Romance, ');
 });
+
+// Polish 2: an All tags chip replaces a half-typed tag, as a suggestion does.
+test('tagToggle: replaces the partial word, adds, or removes', () => {
+  assert.equal(C.tagToggle('YA, fan', 'Fantasy', TAGS), 'YA, Fantasy, ');
+  assert.equal(C.tagToggle('rom', 'Romantasy', TAGS), 'Romantasy, ');
+  assert.equal(C.tagToggle('YA, Romance', 'Fantasy', TAGS), 'YA, Romance, Fantasy', 'whole tag last: added');
+  assert.equal(C.tagToggle('YA, Romance', 'Historical Romance', TAGS), 'YA, Romance, Historical Romance', 'a known tag is never replaced');
+  assert.equal(C.tagToggle('YA, zzz', 'Fantasy', TAGS), 'YA, zzz, Fantasy', 'not part of the tag: added');
+  assert.equal(C.tagToggle('YA, ', 'Fantasy', TAGS), 'YA, Fantasy');
+  assert.equal(C.tagToggle('', 'Fantasy', TAGS), 'Fantasy');
+  assert.equal(C.tagToggle('YA, fantasy, Romance', 'Fantasy', TAGS), 'YA, Romance', 'already there: removed');
+  assert.equal(C.tagToggle('YA, fantasy, fan', 'Fantasy', TAGS), 'YA, fan', 'removal wins over the partial');
+  assert.equal(C.tagToggle('YA', '', TAGS), 'YA');
+});
+
+// Polish 6: the Delete tags confirm names the tags.
+test('nameList: up to 3 names, then "and N more"', () => {
+  assert.equal(C.nameList(['Cozy']), '"Cozy"');
+  assert.equal(C.nameList(['Cozy', 'YA']), '"Cozy" and "YA"');
+  assert.equal(C.nameList(['Cozy', 'YA', 'Romance']), '"Cozy", "YA" and "Romance"');
+  assert.equal(C.nameList(['Cozy', 'YA', 'Romance', 'Dark']), '"Cozy", "YA", "Romance" and 1 more');
+  assert.equal(C.nameList(['a', 'b', 'c', 'd', 'e'], 3), '"a", "b", "c" and 2 more');
+  assert.equal(C.nameList([]), '');
+});

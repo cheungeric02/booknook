@@ -261,3 +261,9 @@ test('recapDue: the recap year when it has a finished book and has not been seen
   assert.equal(C.recapDue(books, {}, T(2027, 11, 28)), null);            // nothing finished in 2027
   assert.equal(C.recapDue([book('u', 'Undated', [rd('r', 0, 0)])], {}, T(2026, 11, 28)), null);
 });
+
+test('statYears: a year after now (bad date) is left out', () => {
+  const books = [book('a', 'A Test', [rd('r1', 0, T(2031, 4, 1)), rd('r2', 0, T(2025, 4, 1))])];
+  const sessions = [ses('s1', 'a', T(2099, 3, 1), 30), ses('s2', 'a', T(2026, 3, 1), 30)];
+  assert.deepEqual(plain(C.statYears(books, sessions, {}, T(2026, 5, 1))), [2026, 2025]);
+});
