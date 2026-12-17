@@ -53,9 +53,9 @@ test('screen transitions: View Transitions wiring in the page', () => {
   // reduced motion is asked at navigation time, and a running transition is skipped before the next
   assert.ok(html.includes("'(prefers-reduced-motion: reduce)'"));
   assert.ok(html.includes('skipTransition()'));
-  // go() and Back say which way they move
+  // go() and Back/Forward say which way they move (Forward slides forward: Core.popForward)
   assert.match(html, /showRoute\(next, Core\.navKind\(route, next, false\)\)/);
-  assert.match(html, /showRoute\(next, Core\.navKind\(route, next, true\)\)/);
+  assert.match(html, /showRoute\(next, Core\.navKind\(route, next, !fwd\)\)/);
 });
 
 test('html[data-nav] never reads as a nav button tap', () => {
@@ -85,7 +85,8 @@ test('springy press: spring transition merged into existing transitions, scale o
   const press = m[1];
   assert.match(press, /\.btn:not\(:disabled\):active,\.iconbtn:not\(:disabled\):active,\.chip:not\(:disabled\):not\(\.tag\):active,\.seg button:not\(:disabled\):active,\.lib-row:active,\.lib-item:active,\.nav button:active\{transform:scale\(\.96\)\}/);
   assert.match(press, /\.fab:active\{transform:scale\(\.92\)\}/);
-  assert.match(press, /\[data-go\]:not\(\.drag-on \*, \.dragging \*, \.drag-ghost \*\):active \.cover\{transform:scale\(\.97\)\}/);
+  // a cover squeezes only inside a data-go that doesn't squeeze itself, so one thing scales per press
+  assert.match(press, /\[data-go\]:not\(\.btn, \.iconbtn, \.chip, \.lib-row, \.lib-item\):not\(\.drag-on \*, \.dragging \*, \.drag-ghost \*\):active \.cover\{transform:scale\(\.97\)\}/);
   assert.ok(!/\.fab:active\{transform:scale\(\.94\)\}/.test(html), 'old fab press gone');
   // the drag ghost keeps its own cover transition (declared later, same specificity)
   assert.ok(html.indexOf('.drag-ghost .cover{') > html.indexOf('[data-go] .cover{'));
@@ -163,4 +164,16 @@ test('nav state changes inside the update, so the old snapshot still has the old
   // VT path: paint() runs only inside the update callback handed to startViewTransition
   const vt = sr.indexOf('startViewTransition(update)');
   assert.ok(vt > 0 && sr.indexOf('paint();') < vt && sr.indexOf('const update = function') < sr.indexOf('paint();'));
+});
+test('popForward: a higher idx is Forward; lower, equal or missing is Back', () => {
+  const C = loadCore();
+  assert.equal(C.popForward({ route: { name: 'book', id: 'a' }, idx: 4 }, 3), true);
+  assert.equal(C.popForward({ idx: 2 }, 3), false);
+  assert.equal(C.popForward({ idx: 3 }, 3), false);
+  assert.equal(C.popForward({ route: { name: 'home' } }, 3), false);
+  assert.equal(C.popForward(null, 3), false);
+  assert.equal(C.popForward({ idx: '5' }, 3), false);
+  // Forward then slides forward, Back slides back
+  assert.equal(C.navKind({ name: 'library' }, { name: 'book', id: 'a' }, !C.popForward({ idx: 2 }, 1)), 'forward');
+  assert.equal(C.navKind({ name: 'book', id: 'a' }, { name: 'library' }, !C.popForward({ idx: 1 }, 2)), 'back');
 });

@@ -99,3 +99,31 @@ test('pinOrder: with an unplaced pinned book, the new one stays unplaced and sor
   const shelf = C.upNext([old, Object.assign({}, nb, { pinned: true, order: C.pinOrder([old, nb], 'new') })]);
   assert.deepEqual(shelf.map((b) => b.id), ['old', 'new']);
 });
+
+// Polish 14: a coming-soon pinned book is skipped for the hero.
+test('heroBook: with a todayKey, a pinned coming-soon book is skipped', () => {
+  const books = [
+    bk('soon', { pinned: true, order: 1, publishedDate: '2027-03-01' }),
+    bk('out', { pinned: true, order: 2, publishedDate: '2020-01-01' })
+  ];
+  const r = C.heroBook(books, '2026-12-17');
+  assert.equal(r.mode, 'upnext');
+  assert.equal(r.book.id, 'out');
+  assert.deepEqual(C.heroBook([books[0]], '2026-12-17'), { book: null, mode: 'empty' });
+  assert.equal(C.heroBook(books).book.id, 'soon', 'no todayKey: unchanged');
+  assert.equal(C.heroBook([books[0]], '2027-03-01').book.id, 'soon', 'out on its release day');
+});
+
+// Polish 3: back to Want to read never makes a third pin.
+test('wantPinPatch: un-pins when max others are already pinned', () => {
+  const books = [
+    bk('a', { pinned: true }), bk('b', { pinned: true }),
+    bk('r', { status: 'reading', pinned: true }), bk('x')
+  ];
+  assert.deepEqual(C.wantPinPatch(books, 'r', 2), { pinned: false });
+  assert.deepEqual(C.wantPinPatch(books.slice(1), 'r', 2), {}, 'one other pinned: stays pinned');
+  assert.deepEqual(C.wantPinPatch(books, 'x', 2), {}, 'not pinned: nothing to do');
+  assert.deepEqual(C.wantPinPatch(books, 'a', 2), {}, 'itself not counted');
+  assert.deepEqual(C.wantPinPatch(books, 'zz', 2), {});
+  assert.deepEqual(C.wantPinPatch(null, 'r', 2), {});
+});

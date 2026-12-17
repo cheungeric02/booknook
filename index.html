@@ -214,13 +214,14 @@ select.input{appearance:none;-webkit-appearance:none;min-height:44px;padding:8px
 .fab{position:fixed;right:18px;bottom:calc(88px + env(safe-area-inset-bottom));z-index:15;width:56px;height:56px;border-radius:16px;display:grid;place-items:center;background:var(--green);color:var(--green-ink);box-shadow:0 6px 16px rgba(0,0,0,.35);transition:transform var(--dur-2) var(--ease-spring)}
 .fab-space{height:72px}
 /* springy press: a short squeeze on tap that springs back. Off under reduced motion; never on something being dragged
-   (Home drag: .drag-on list, .dragging item, .drag-ghost copy; .drag-ghost .cover keeps its own transition, declared later). */
+   (Home drag: .drag-on list, .dragging item, .drag-ghost copy; .drag-ghost .cover keeps its own transition, declared later).
+   A cover squeezes only when the pressed control doesn't squeeze itself (rows, items and buttons do), so only one thing scales. */
 .btn,.iconbtn,.lib-item{transition:transform var(--dur-2) var(--ease-spring)}
 [data-go] .cover{transition:transform var(--dur-2) var(--ease-spring)}
 @media (prefers-reduced-motion:no-preference){
 .btn:not(:disabled):active,.iconbtn:not(:disabled):active,.chip:not(:disabled):not(.tag):active,.seg button:not(:disabled):active,.lib-row:active,.lib-item:active,.nav button:active{transform:scale(.96)}
 .fab:active{transform:scale(.92)}
-[data-go]:not(.drag-on *, .dragging *, .drag-ghost *):active .cover{transform:scale(.97)}
+[data-go]:not(.btn, .iconbtn, .chip, .lib-row, .lib-item):not(.drag-on *, .dragging *, .drag-ghost *):active .cover{transform:scale(.97)}
 }
 @media (min-width:701px){ .fab{right:28px;bottom:28px} }
 .add-tabs{margin-bottom:16px}
@@ -710,9 +711,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 19;
+const APP_VERSION = 20;
 const PATCH_NOTES = [
-  {v:19, ver:'2.3', date:'2026-12-17', title:'Coming soon', notes:['Books that aren\'t out yet get their own Coming soon shelf, with a countdown.','Tap See all to see them month by month.','On release day, an Out now! card lets you move it to Up next.','Pick a release date with the new calendar button.']},
+  {v:20, ver:'2.3', date:'2026-12-17', title:'Coming soon', notes:['Books that aren\'t out yet get their own Coming soon shelf, with a countdown.','Tap See all to see them month by month.','On release day, an Out now! card lets you move it to Up next.','Pick a release date with the new calendar button.','Lots of small fixes around tags, series, Up next and the year recap.']},
   {v:18, ver:'2.2', date:'2026-12-16', title:'Tell Eric', notes:['A new speech-bubble button sits at the top right of every screen. Tap it to write Eric a note about something that\'s wrong, an idea, or something that looks off.','Notes are saved on your phone, along with the screen you were on. A small dot shows when some haven\'t been sent.','When you\'re ready, tap Send to Eric to send them all in one message by text, WhatsApp or email.','Settings is tidier: fewer cards, and the Bookmory tools are tucked away at the bottom.']},
   {v:17, ver:'2.1', date:'2026-12-15', title:'Year in Books', notes:['New Year in Books page: open it from the top of Stats. Pick any year to see your totals, your goal, every book you finished and your highlights.','Your year recap: tap through your year one screen at a time. It shows up once on its own around New Year, and you can replay it any time from the Year in Books page.','Small fix: when several months tie for most books, the recap no longer names one of them as your biggest month.','New: an Add books button on each Series page lists the author\'s other books that aren\'t in a series yet, so you can add them all at once.']},
   {v:14, ver:'2.0', date:'2026-12-14', title:'Series', notes:['Books can belong to a series. Tap the series on a book to see every book in order, how many you\'ve read and which one is next.','Set how many books a series has, and the ones you don\'t have yet show up with a Find button.','Typing a series on a book suggests the ones you already have. Then add the author\'s other books to it in one go.','Copy tags from one book to the rest of its series.','Finish a book in a series and Book Nook offers the next one: move it to Up next, or find it if you don\'t have it.','Library → Series lists all your series and how far you are in each.','Settings → Series lets you rename or merge series, and finds series written in titles, like "(Moon Court, #2)". You see the list first, and a backup is saved before anything changes.']},
@@ -1591,9 +1592,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     };
   };
   // Years worth a Year in Books page, newest first: any year with a dated finished read or a
-  // counted non-tick session (by day key), plus now's year.
+  // counted non-tick session (by day key), plus now's year; never a year after now's (a bad timestamp).
   Core.statYears = function (books, sessions, settings, now) {
-    const h = Core.normalizeSettings(settings).dayEndsHour, years = new Set([new Date(tsOr(now)).getFullYear()]);
+    const h = Core.normalizeSettings(settings).dayEndsHour, cur = new Date(tsOr(now)).getFullYear(), years = new Set([cur]);
     (Array.isArray(books) ? books : []).forEach(function (raw) {
       Core.normalizeBook(raw).reads.forEach(function (r) {
         if (r.status === 'read' && r.finish > 0) years.add(new Date(r.finish).getFullYear());
@@ -1604,7 +1605,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       const k = Core.dayKey(s.start, h);
       if (k) years.add(+k.slice(0, 4));
     });
-    return Array.from(years).filter(function (y) { return Number.isInteger(y); }).sort(function (a, b) { return b - a; });
+    return Array.from(years).filter(function (y) { return Number.isInteger(y) && y <= cur; }).sort(function (a, b) { return b - a; });
   };
   // The year a New Year recap is for on now's local date: Dec 26–31 → this year,
   // Jan 1–15 → last year, otherwise null.
@@ -1726,6 +1727,31 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const v = str(value), cut = v.lastIndexOf(',');
     const head = v.slice(0, cut + 1).replace(/\s+$/, '');
     return (head ? head + ' ' : '') + str(tag).trim() + ', ';
+  };
+  // Tapping a chip in "All tags": a tag already in the field comes out. Otherwise, when the text after the last
+  // comma is part of the tag and not a whole tag of its own (one of `known`), the tag replaces it, as a suggestion
+  // tap does (Core.tagFillLast); else the tag is added at the end.
+  Core.tagToggle = function (value, tag, known) {
+    const v = str(value), t = str(tag).trim(), k = t.toLowerCase();
+    if (!k) return v;
+    const list = [], seen = {};
+    v.split(',').forEach(function (x) {
+      const s = x.trim(), sk = s.toLowerCase();
+      if (s && !hasOwn(seen, sk)) { seen[sk] = true; list.push(s); }
+    });
+    if (hasOwn(seen, k)) return list.filter(function (s) { return s.toLowerCase() !== k; }).join(', ');
+    const part = v.slice(v.lastIndexOf(',') + 1).trim().toLowerCase();
+    const whole = arr(known).some(function (x) { return str(x).trim().toLowerCase() === part; });
+    if (part && k.indexOf(part) >= 0 && !whole) return Core.tagFillLast(v, t);
+    list.push(t);
+    return list.join(', ');
+  };
+  // Names for a sentence: '"A"', '"A" and "B"', '"A", "B" and "C"'; past max (default 3): '"A", "B", "C" and 2 more'.
+  Core.nameList = function (names, max) {
+    const a = arr(names).map(function (n) { return '"' + str(n) + '"'; }), m = max > 0 ? max : 3;
+    if (a.length <= 1) return a.join('');
+    if (a.length > m) return a.slice(0, m).join(', ') + ' and ' + (a.length - m) + ' more';
+    return a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
   };
   // The name a Rename/Merge saves: trimmed; err 'empty' or 'comma' (one tag name only). Typed to match an existing tag
   // that isn't selected (any case), that tag's spelling is used, so the library never has two spellings.
@@ -2435,14 +2461,18 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const s = obj(state);
     return { books: arr(s.books).length, sessions: arr(s.sessions).length, notes: arr(s.notes).length };
   };
-  // Everything to write for one backup: {id, json, head, parts:[{id, doc}]}.
-  Core.makeBackup = function (id, state, now, size) {
+  // What a pre-restore-style snapshot was saved before (head.why): the restore list names it (Core.backupNote).
+  const BACKUP_WHY = { restore: 'a restore', tags: 'tag changes' };
+  // Everything to write for one backup: {id, json, head, parts:[{id, doc}]}. why: a BACKUP_WHY key, kept in the head.
+  Core.makeBackup = function (id, state, now, size, why) {
     const t = finiteTs(now) ? now : Date.now(), date = str(id).slice(0, 10);
     const json = Core.exportJSON(state, t), counts = Core.backupCounts(backupState(obj(state)));
     const chunks = Core.splitBackup(json, size);
+    const head = { date: date, createdAt: t, partCount: chunks.length, counts: counts };
+    if (hasOwn(BACKUP_WHY, why)) head.why = why;
     return {
       id: id, json: json,
-      head: { date: date, createdAt: t, partCount: chunks.length, counts: counts },
+      head: head,
       parts: chunks.map(function (part, n) { return { id: id + '_' + n, doc: { backupId: id, n: n, part: part } }; })
     };
   };
@@ -2481,6 +2511,13 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     let id = base;
     for (let n = 2; used.has(id); n++) id = base + '-' + n;
     return id;
+  };
+  // The restore list's note for a pre-restore-style id: ' · before tag changes at 14:32:05' (why: the head's why;
+  // missing or unknown = a restore), '' for a daily backup.
+  Core.backupNote = function (id, why) {
+    const m = /-pre-restore-(\d{2})(\d{2})(\d{2})?(?:-\d+)?$/.exec(str(id));
+    if (!m) return '';
+    return ' · before ' + BACKUP_WHY[hasOwn(BACKUP_WHY, why) ? why : 'restore'] + ' at ' + m[1] + ':' + m[2] + (m[3] ? ':' + m[3] : '');
   };
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function commas(n) { return String(Math.max(0, Math.floor(fin0(n)))).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
@@ -2816,14 +2853,15 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     });
   };
   // The book for the Home hero card. A pinned `reading` book wins, else the most recently
-  // read `reading` book; with nothing being read, the first pinned Up next book.
-  Core.heroBook = function (books) {
+  // read `reading` book; with nothing being read, the first pinned Up next book that is out (todayKey given:
+  // a coming-soon book is skipped).
+  Core.heroBook = function (books, todayKey) {
     const list = (Array.isArray(books) ? books : []).map(Core.normalizeBook);
     const reading = list.filter(function (b) { return b.status === 'reading'; }).sort(byRecent);
     const pinned = reading.filter(function (b) { return b.pinned; });
     if (pinned.length) return { book: pinned[0], mode: 'reading' };
     if (reading.length) return { book: reading[0], mode: 'reading' };
-    const next = Core.upNext(list).filter(function (b) { return b.pinned; });
+    const next = Core.upNext(list).filter(function (b) { return b.pinned && !(todayKey && Core.isComingSoon(b, todayKey)); });
     if (next.length) return { book: next[0], mode: 'upnext' };
     return { book: null, mode: 'empty' };
   };
@@ -2860,6 +2898,16 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const own = list.find(function (b) { return b.id === id; });
     const base = others.length ? Math.max.apply(null, others.map(function (b) { return b.order; })) : (own ? own.order : 0);
     return base + 1;
+  };
+
+  // Merged into a status change back to Want to read: a pinned book is un-pinned when `max` other want
+  // books are already pinned, so Up next never holds more than max.
+  Core.wantPinPatch = function (books, id, max) {
+    const list = (Array.isArray(books) ? books : []).map(Core.normalizeBook);
+    const own = list.find(function (b) { return b.id === id; });
+    if (!own || !own.pinned) return {};
+    const others = list.filter(function (b) { return b.status === 'want' && b.pinned && b.id !== id; }).length;
+    return others >= max ? { pinned: false } : {};
   };
 
   // ---- Coming soon (2.3): books whose publishedDate is after today ----
@@ -2969,6 +3017,12 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     if (NAV_TABS.indexOf(a.name) >= 0 && NAV_TABS.indexOf(b.name) >= 0) return 'tab';
     if (a.name === b.name && (a.id || null) === (b.id || null)) return 'none';
     return isPop ? 'back' : 'forward';
+  };
+  // A popstate to `state` from the entry with idx `cur` (states carry idx): true when it went Forward
+  // (a higher idx). A state without idx counts as Back.
+  Core.popForward = function (state, cur) {
+    const i = obj(state).idx;
+    return Number.isInteger(i) && Number.isInteger(cur) && i > cur;
   };
 
   // ---- "Tell Eric" feedback notes (2.2): kept on this device only, never in the store ----
@@ -3105,12 +3159,13 @@ const ART = (function () {
 //   set(col, id, doc) · update(col, id, patch) · remove(col, id)
 //   watchSettings(cb) -> unsubscribe   (cb(settings, info); info.pending: the doc is missing in the cache
 //                               and the server hasn't answered yet, so the defaults may not be the real ones)
-//   updateSettings(patch)
+//   updateSettings(patch) · mergeSetting(key, sub, value)
 // Collections: books, sessions, openSessions, notes, backups (backup heads), backupParts (backup parts,
 //   read and deleted by id only; shapes in Core "dated backups").
 // update(): shallow merge of the patch's top-level fields + updatedAt; a missing doc is a no-op.
 // updateSettings(): each top-level field of the patch replaces that setting as a whole; an undefined value
-//   resets that setting to its default.
+//   resets that setting to its default. mergeSetting(): sets one entry of a map setting (settings[key][sub]);
+//   the map's other entries, perhaps written by another device, are kept.
 const STORE_COLS = ['books', 'sessions', 'openSessions', 'notes', 'backups', 'backupParts'];
 function storeIsObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 function storeCheckCol(col) { if (STORE_COLS.indexOf(col) < 0) throw new Error('Unknown collection: ' + col); }
@@ -3223,6 +3278,15 @@ const LocalStore = (function () {
       return Promise.resolve().then(function () {
         const next = Core.normalizeSettings(Object.assign({}, readKey('settings'), isObj(patch) ? patch : {}));
         writeKey('settings', next);
+        emit('settings');
+      });
+    },
+    mergeSetting: function (key, sub, value) {
+      return Promise.resolve().then(function () {
+        const cur = readKey('settings') || {}, patch = {};
+        patch[key] = Object.assign({}, isObj(cur[key]) ? cur[key] : {});
+        patch[key][sub] = value;
+        writeKey('settings', Core.normalizeSettings(Object.assign({}, cur, patch)));
         emit('settings');
       });
     }
@@ -3379,6 +3443,12 @@ const FireStore = (function () {
         // yearlyGoals stays removed), the rest of the doc is kept, and the doc is created if missing.
         issue(fb.F.setDoc(settingsRef(), p, { mergeFields: keys }));
       });
+    },
+    mergeSetting: function (key, sub, value) {
+      return Promise.resolve().then(function () {
+        const p = {}; p[key] = {}; p[key][sub] = value;
+        issue(fb.F.setDoc(settingsRef(), p, { merge: true }));   // merge:true merges nested maps: only settings[key][sub] is written
+      });
     }
   };
 })();
@@ -3491,6 +3561,11 @@ let sheetEntry = false;      // the top history entry belongs to the open sheet
 let ignorePop = 0;           // popstates we caused ourselves
 let afterPop = [];           // work waiting for those popstates
 let popSafety = null;
+// Every state this app writes carries idx, the entry's place in the stack (a push is one more), so a
+// popstate can tell Forward (a higher idx, Core.popForward) from Back.
+let histIdx = 0;
+function histPush(state) { histIdx++; state.idx = histIdx; history.pushState(state, ''); }
+function histReplace(state) { state.idx = histIdx; history.replaceState(state, ''); }
 function popOwnEntry() {
   ignorePop++;
   history.back();
@@ -3513,13 +3588,14 @@ function sheetOpen() { return $('#sheet').classList.contains('open'); }
 function sheet(html) {
   const host = $('#sheet'), wasOpen = sheetOpen();
   clearTimeout(host._timer);
+  if (navVT) { try { navVT.skipTransition(); } catch (e) {} }   // a running screen slide ends now, so the sheet never rides along with it
   resolvePending(false);
   host.innerHTML = '<div class="scrim" data-act="scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="handle"></div>' + html + '</div></div>';
   if (!wasOpen) { host.classList.remove('open'); void host.offsetWidth; }   // restart the fade
   host.classList.add('open');
   if (!sheetEntry) {
     afterHistory(function () {
-      if (sheetOpen() && !sheetEntry) { history.pushState({ route: cleanRoute(route), sheet: true }, ''); sheetEntry = true; }
+      if (sheetOpen() && !sheetEntry) { histPush({ route: cleanRoute(route), sheet: true }); sheetEntry = true; }
     });
   }
   return host.querySelector('.sheet');
@@ -3793,18 +3869,20 @@ function go(r) {
   if (ignorePop > 0) { afterPop.push(function () { go(next); }); return; }   // a sheet is still popping its entry
   if (sameRoute(next, route)) return;
   const state = { route: next };
-  if (sheetEntry) { sheetEntry = false; history.replaceState(state, ''); }   // reuse the open sheet's entry
-  else if (TABS.indexOf(route.name) >= 0 && TABS.indexOf(next.name) >= 0) history.replaceState(state, '');   // tab hop: Back skips it
-  else history.pushState(state, '');
+  if (sheetEntry) { sheetEntry = false; histReplace(state); }   // reuse the open sheet's entry
+  else if (TABS.indexOf(route.name) >= 0 && TABS.indexOf(next.name) >= 0) histReplace(state);   // tab hop: Back skips it
+  else histPush(state);
   showRoute(next, Core.navKind(route, next, false));
 }
 window.addEventListener('popstate', function (e) {
+  const fwd = Core.popForward(e.state, histIdx);
+  if (e.state && Number.isInteger(e.state.idx)) histIdx = e.state.idx;
   if (ignorePop > 0) { ignorePop--; if (!ignorePop) flushHistory(); return; }
   if (sheetEntry) { sheetEntry = false; hideSheet(); return; }   // Back closed the sheet; stay on this screen
   hideSheet();
   const next = cleanRoute(e.state && e.state.route);
   if (sameRoute(next, route)) return;
-  showRoute(next, Core.navKind(route, next, true));
+  showRoute(next, Core.navKind(route, next, !fwd));   // Forward slides forward
 });
 
 // ---- nav (built once, only its state changes) ----
@@ -3839,6 +3917,7 @@ const SCREENS = {
 // render(): explicit, immediate (actions, go(), theme). requestRender(): from store watchers;
 // coalesced, and deferred while a text field in #app has focus so typing is never wiped.
 let renderDirty = false;
+let renderDay = '';   // today's day key (dayEndsHour) when a screen was last drawn
 function render() {
   if (fadeTimer || navPending) return;   // the running fade, or the transition about to start, renders when it is ready
   const app = $('#app');
@@ -3852,7 +3931,7 @@ function render() {
   }
   if (route.name === 'timer' && isWide()) {   // the full-screen timer is phone-only; wide screens use the book page
     route = route.id ? { name: 'book', id: route.id } : { name: 'home' };
-    history.replaceState({ route: route }, '');
+    histReplace({ route: route });
     updateNav();
   }
   const sh = $('#sheet'); if (sh) sh.classList.toggle('on-timer', route.name === 'timer');   // sheets over the timer stay dark
@@ -3860,11 +3939,19 @@ function render() {
   if (route.name !== 'timer') wakeRelease();
   const fn = SCREENS[route.name];
   app.innerHTML = fn ? fn() : header(TITLES[route.name] || '');
+  renderDay = todayKeyNow();
   if (AFTER_RENDER[route.name]) AFTER_RENDER[route.name]();
   restoreHeldFocus(app);
   startTick();
 }
 const AFTER_RENDER = {};   // per-screen hooks that need the fresh DOM (e.g. re-attaching the camera)
+// Left open across the end of the day (dayEndsHour): coming back to the app redraws a screen drawn on an earlier day.
+function refreshIfNewDay() {
+  if (GATE.mode || !S.user || !renderDay) return;
+  if (todayKeyNow() !== renderDay) requestRender();
+}
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refreshIfNewDay(); });
+window.addEventListener('focus', refreshIfNewDay);
 function isField(el) {
   if (!el || el.nodeType !== 1) return false;
   if (el.isContentEditable) return true;
@@ -4258,6 +4345,12 @@ AFTER_RENDER.book = function () {
   if (!p || !btn || !p.classList.contains('clamp')) return;
   btn.hidden = !(p.scrollHeight > p.clientHeight + 1);
 };
+// Fold/unfold or rotate changes the width, so the More/Less measure is redone once the resize settles.
+let descResizeTimer = null;
+window.addEventListener('resize', function () {
+  clearTimeout(descResizeTimer);
+  descResizeTimer = setTimeout(function () { if (route.name === 'book') AFTER_RENDER.book(); }, 150);
+});
 SCREENS.book = function () {
   const b = S.booksById[route.id];
   if (!b) return backHeader(TITLES.book) + '<p class="status">' + (S.user ? 'This book is not in your library.' : 'Loading…') + '</p>';
@@ -5374,7 +5467,7 @@ Object.assign(ACTIONS, {
     if (v === 'read') { openFinished(b); return; }
     if (v === 'dnf') { openDnf(b); return; }
     const now = Date.now();
-    const patch = v === 'want' ? Core.markWant(b) : v === 'paused' ? Core.pauseRead(b, now)
+    const patch = v === 'want' ? Object.assign(Core.markWant(b), Core.wantPinPatch(S.books, b.id, MAX_PINS)) : v === 'paused' ? Core.pauseRead(b, now)
       : Core.startReading(b, now);   // from Read/DNF this undoes the finish; Read again is the only way to add a read
     // R2: an open timer is closed and saved at the current position before the status changes.
     return stopOpenForStatus(b, b.currentPos)
@@ -5477,10 +5570,7 @@ Object.assign(ACTIONS, {
   'edit-tag': function (el) {
     const d = tagDraftOf(tagFormOf(el));
     if (!d) return;
-    const t = el.getAttribute('data-v'), list = splitList(d.tags);
-    const i = list.map(lower).indexOf(t.toLowerCase());
-    if (i >= 0) list.splice(i, 1); else list.push(t);
-    d.tags = list.join(', ');
+    d.tags = Core.tagToggle(d.tags, el.getAttribute('data-v'), allTags());   // a half-typed tag is replaced, as a suggestion tap does
     haptic(); renderKeep();
   },
   'tag-suggest': function (el) {
@@ -6119,10 +6209,12 @@ function homeShelves(h, now) {
         return shelfItem(b, 'r', badge + play, tag, false);
       }).join('') + '</div><div class="plank"></div></section>';
   }
-  // Coming-soon books leave Want to read (and its count) for their own shelf; one already pinned stays in Up next.
+  // Coming-soon books leave the Want to read shelf for their own; one already pinned stays in Up next.
+  // See all opens Library's Want to read list, coming-soon books included, so its count is that list's length.
   const tk = todayKeyNow();
   const want = Core.upNext(S.books).filter(function (b) { return b.pinned || !soonInfo(b, tk); });
-  const nWant = want.filter(function (b) { return !soonInfo(b, tk); }).length;
+  const nOut = want.filter(function (b) { return !soonInfo(b, tk); }).length;
+  const nWant = Core.filterBooks(S.books, { status: 'want' }).length;
   if (want.length) {
     const pinned = want.filter(function (b) { return b.pinned; }), rest = want.filter(function (b) { return !b.pinned; });
     out += '<section class="shelf" data-o="shelf">' + shelfHead('Up next', '', '', 0)
@@ -6130,7 +6222,7 @@ function homeShelves(h, now) {
         return shelfItem(b, 'n', bagBadge(b), '', true);
       }).join('') + (pinned.length ? '' : '<p class="sh-hint sub">Hold a book in Want to read and drag it up here (up to ' + MAX_PINS + ').</p>')
       + '<div class="pot">' + ART.pipRead + '</div></div><div class="plank"></div></section>';
-    if (nWant) out += '<section class="shelf want" data-o="shelf">' + shelfHead('Want to read', '', 'want', nWant)
+    if (nOut) out += '<section class="shelf want" data-o="shelf">' + shelfHead('Want to read', '', 'want', nWant)
       + '<div class="pot back" aria-hidden="true">' + ART.pipWater + ART.plant + '</div>'
       + '<div class="books" data-list="want">' + rest.map(function (b) {
         return shelfItem(b, 'w', bagBadge(b), '', true);
@@ -6171,7 +6263,7 @@ function homeReview() {
 }
 SCREENS.home = function () {
   const now = Date.now(), st = S.settings, todayKey = Core.dayKey(now, st.dayEndsHour);
-  const readSet = Core.readDays(S.sessions, st), h = Core.heroBook(S.books);
+  const readSet = Core.readDays(S.sessions, st), h = Core.heroBook(S.books, todayKey);
   const top = '<header class="topbar"><h1>' + esc(TITLES.home) + '</h1>'
     + '<button type="button" class="iconbtn" data-go="add" aria-label="Add a book" title="Add a book">' + icon('plus', 22) + '</button>'
     + '<button type="button" class="iconbtn" data-go="settings" aria-label="Settings" title="Settings">' + ICON_GEAR + '</button>' + feedbackBtn() + '</header>';
@@ -6969,7 +7061,7 @@ function openRecap(year, opener) {
   paintRecap('next');
   if (!recapEntry) {
     afterHistory(function () {
-      if (RECAP && !recapEntry) { history.pushState({ route: cleanRoute(route), recap: true }, ''); recapEntry = true; }
+      if (RECAP && !recapEntry) { histPush({ route: cleanRoute(route), recap: true }); recapEntry = true; }
     });
   }
   return true;
@@ -7074,15 +7166,15 @@ window.addEventListener('popstate', function () {   // Android Back while the re
   const r = hideRecap();
   if (r) recapFocusBack(r);
 });
-// Marks a year's recap seen: the existing map plus this year. Errors are logged only.
+// Marks a year's recap seen: only this year's key is written (Store.mergeSetting), so years another device
+// marked are kept. Errors are logged only.
 function markRecapSeen(y) {
   const k = String(y), cur = S.settings && S.settings.recapSeen ? S.settings.recapSeen : {};
   if (cur[k] === true) return;
   const seen = Object.assign({}, cur);
   seen[k] = true;
-  const patch = { recapSeen: seen };
-  S.settings = Core.normalizeSettings(Object.assign({}, S.settings, patch));
-  Promise.resolve().then(function () { return Store.updateSettings(patch); }).catch(function (err) { console.error(err); });
+  S.settings = Core.normalizeSettings(Object.assign({}, S.settings, { recapSeen: seen }));
+  Promise.resolve().then(function () { return Store.mergeSetting('recapSeen', k, true); }).catch(function (err) { console.error(err); });
 }
 // Once after start-up: the recap due around New Year opens on Home or Stats and is marked seen.
 // Waits (every 2 s, up to 30 tries) while a sheet is open, What's New has not decided yet, or the timer shows.
@@ -7468,7 +7560,7 @@ const DeviceBackups = (function () {
     },
     list: function () {
       return run('readonly', function (s) { return s.getAll(); }).then(function (all) {
-        return all ? all.map(function (r) { return { id: r.id, date: r.date, createdAt: r.createdAt, counts: r.counts }; }) : undefined;
+        return all ? all.map(function (r) { return { id: r.id, date: r.date, createdAt: r.createdAt, counts: r.counts, why: r.why }; }) : undefined;
       });
     },
     get: function (id) { return run('readonly', function (s) { return s.get(id); }); }
@@ -7476,9 +7568,10 @@ const DeviceBackups = (function () {
 })();
 // Snapshots run one at a time (a daily one and a pre-restore one never overlap or prune each other's
 // half-written parts). `idOrFn` is an id or an async function giving one, called when the turn comes.
+// why: what it is saved before (Core.makeBackup), shown in the restore list.
 let backupChain = Promise.resolve();
-function makeSnapshot(idOrFn) {
-  const job = backupChain.then(function () { return snapshotNow(idOrFn); });
+function makeSnapshot(idOrFn, why) {
+  const job = backupChain.then(function () { return snapshotNow(idOrFn, why); });
   backupChain = job.catch(function () {});
   return job;
 }
@@ -7490,15 +7583,15 @@ async function freshPreRestoreId() {
   while (await Store.get('backups', id)) { taken.push(id); id = Core.preRestoreId(Date.now(), taken); }
   return id;
 }
-async function snapshotNow(idOrFn) {
+async function snapshotNow(idOrFn, why) {
   const id = typeof idOrFn === 'function' ? await idOrFn() : idOrFn;
-  const now = Date.now(), b = Core.makeBackup(id, liveState(), now), out = { id: id, cloud: false, device: false };
+  const now = Date.now(), b = Core.makeBackup(id, liveState(), now, undefined, why), out = { id: id, cloud: false, device: false };
   try { await writeCloudBackup(b); out.cloud = true; }
   catch (err) {
     console.error('Backup failed', err);
     toast(isQuota(err) ? 'Not enough room on this device for a backup. Download one from Settings.' : 'Couldn\'t save a backup. It will try again next time.');
   }
-  out.device = !!(await DeviceBackups.put({ id: id, date: b.head.date, createdAt: now, counts: b.head.counts, json: b.json }));
+  out.device = !!(await DeviceBackups.put({ id: id, date: b.head.date, createdAt: now, counts: b.head.counts, why: b.head.why, json: b.json }));
   return out;
 }
 // Once a day, on the first open after all data has loaded (R7).
@@ -7563,8 +7656,7 @@ function restoreListHtml() {
     .concat(RESTORE.device.map(function (d) { return { src: 'device', b: d }; }))
     .sort(function (a, b) { return a.b.id < b.b.id ? 1 : a.b.id > b.b.id ? -1 : a.src === 'cloud' ? -1 : 1; });
   const list = items.map(function (it) {
-    const id = it.b.id, m = /-pre-restore-(\d{2})(\d{2})(\d{2})?(?:-\d+)?$/.exec(id);
-    const title = dayLabel(id, true) + (m ? ' · before a restore at ' + m[1] + ':' + m[2] + (m[3] ? ':' + m[3] : '') : '');
+    const id = it.b.id, title = dayLabel(id, true) + Core.backupNote(id, it.b.why);
     return '<li><button type="button" class="bk-item" data-act="restore-pick" data-src="' + it.src + '" data-bid="' + esc(id) + '">'
       + '<span class="bk-top"><b>' + esc(title) + '</b><span class="bk-where">' + (it.src === 'cloud' ? 'In the app' : 'This device') + '</span></span>'
       + '<span class="sub">' + esc(Core.backupSummary(it.b.counts, '')) + '</span></button></li>';
@@ -7733,7 +7825,7 @@ function leaveImport(to) {
   afterHistory(function () {
     if (route.name !== 'import') { if (IMP === imp) IMP = null; return; }
     if (to === 'settings' && imp && imp.back) { history.back(); return; }
-    history.replaceState({ route: { name: to } }, '');
+    histReplace({ route: { name: to } });
     showRoute({ name: to });
   });
 }
@@ -7962,19 +8054,19 @@ async function holdLibrary(fn) {
   try { await backupChain; return await fn(); }
   finally { restoring = false; finished(); }
 }
-async function backupFirst() {
-  try { const snap = await makeSnapshot(freshPreRestoreId); return snap.cloud || snap.device; }
+async function backupFirst(why) {   // why: the backup's label (Core.makeBackup); none = "before a restore"
+  try { const snap = await makeSnapshot(freshPreRestoreId, why); return snap.cloud || snap.device; }
   catch (err) { console.error('Backup failed', err); return false; }
 }
 // The one bulk book writer (tags, copy tags, add the rest, series rename/merge/spot): under the restore lock,
 // backup first (nothing changes without one), then makePlan(live books) -> { bookId: patch } is worked out again
 // from the live library (it may have changed while a sheet was open) and only those books are written.
-// Never rejects; the caller shows its own toasts. todo = books in the plan.
-async function writeBooksPlan(makePlan) {
+// Never rejects; the caller shows its own toasts. todo = books in the plan. why: the backup's label (backupFirst).
+async function writeBooksPlan(makePlan, why) {
   let outcome = 'error', done = 0, failed = 0, todo = 0;
   try {
     await holdLibrary(async function () {
-      if (!(await backupFirst())) { outcome = 'nobackup'; return; }
+      if (!(await backupFirst(why))) { outcome = 'nobackup'; return; }
       const plan = makePlan(liveState().books), ids = Object.keys(plan);
       todo = ids.length;
       renderEvery = 500;
@@ -8139,7 +8231,7 @@ SCREENS.import = function () {
   const imp = IMP;
   if (!imp) {   // nothing pending (e.g. after a reload): Settings, in this history entry
     route = { name: 'settings' };
-    history.replaceState({ route: route }, '');
+    histReplace({ route: route });
     resetSettingsDrafts(); updateNav();
     return SCREENS.settings();
   }
@@ -8204,10 +8296,11 @@ Object.assign(ACTIONS, {
 // fix = the Fix spacing sheet's ticked tags (lowercase keys); writing = a change is being saved.
 const TAGS_UI = { q: '', sel: [], name: '', fix: [], writing: false, timer: null };
 function resetTagsUi() { clearTimeout(TAGS_UI.timer); TAGS_UI.q = ''; TAGS_UI.sel = []; TAGS_UI.name = ''; TAGS_UI.fix = []; }
-// The selected tags that still exist, as Core.tagCounts rows, in tap order.
+// The selected tags that still exist and show under the Find a tag text, as Core.tagCounts rows, in tap order.
+// A selected tag the search hides stays selected (it is back when the search clears) but is never acted on.
 function tagsSelected(counts) {
   const byKey = {};
-  counts.forEach(function (c) { byKey[c.tag.toLowerCase()] = c; });
+  Core.findTags(counts, TAGS_UI.q).forEach(function (c) { byKey[c.tag.toLowerCase()] = c; });
   return TAGS_UI.sel.filter(function (k) { return hasProp(byKey, k); }).map(function (k) { return byKey[k]; });
 }
 // A full-width toggle row with a checkbox look. labelHtml is already escaped.
@@ -8225,10 +8318,21 @@ function tagsListHtml(counts) {
     return '<li>' + tickRow('tag-sel', k, TAGS_UI.sel.indexOf(k) >= 0, esc(c.tag), nounCount(c.count, 'book', 'books')) + '</li>';
   }).join('') + '</ul></section>';
 }
-// Find a tag: only the list is redrawn, so the field keeps focus and the cursor.
+// Find a tag: only the list and the bar are redrawn, so the field keeps focus and the cursor.
 function paintTags() {
   const el = document.getElementById('tags-list');
-  if (el && route.name === 'tags') el.innerHTML = tagsListHtml(Core.tagCounts(S.books));
+  if (!el || route.name !== 'tags') return;
+  const counts = Core.tagCounts(S.books), bar = document.querySelector('#app .tags-bar'), next = tagsBarHtml(tagsSelected(counts));
+  el.innerHTML = tagsListHtml(counts);
+  if (bar) { if (next) bar.outerHTML = next; else bar.remove(); }   // the bar counts only the selected tags still shown
+  else if (next) el.insertAdjacentHTML('afterend', next);
+}
+function tagsBarHtml(sel) {
+  if (!sel.length) return '';
+  return '<div class="imp-bar tags-bar"><span class="status">' + sel.length + ' selected</span>'
+    + '<button type="button" class="btn small tonal" data-act="tags-rename"' + tagsBtnAttr('tags-rename') + '>' + (sel.length === 1 ? 'Rename…' : 'Merge…') + '</button>'
+    + '<button type="button" class="btn small ghost" data-act="tags-delete"' + tagsBtnAttr('tags-delete') + '>Delete</button>'
+    + '<button type="button" class="btn small tags-clear" data-act="tags-clear"' + tagsBtnAttr('tags-clear') + '>Clear</button></div>';
 }
 function tagsBtnAttr(key) { return TAGS_UI.writing ? ' disabled aria-busy="true"' : busyAttr(key); }
 SCREENS.tags = function () {
@@ -8245,13 +8349,7 @@ SCREENS.tags = function () {
     html += '<div class="search tags-search"><span class="sic">' + icon('search', 20) + '</span>'
       + '<input id="tags-q" class="input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Find a tag" aria-label="Find a tag" value="' + esc(TAGS_UI.q) + '"></div>';
   }
-  html += '<div id="tags-list">' + tagsListHtml(counts) + '</div>';
-  if (sel.length) {
-    html += '<div class="imp-bar tags-bar"><span class="status">' + sel.length + ' selected</span>'
-      + '<button type="button" class="btn small tonal" data-act="tags-rename"' + tagsBtnAttr('tags-rename') + '>' + (sel.length === 1 ? 'Rename…' : 'Merge…') + '</button>'
-      + '<button type="button" class="btn small ghost" data-act="tags-delete"' + tagsBtnAttr('tags-delete') + '>Delete</button>'
-      + '<button type="button" class="btn small tags-clear" data-act="tags-clear"' + tagsBtnAttr('tags-clear') + '>Clear</button></div>';
-  }
+  html += '<div id="tags-list">' + tagsListHtml(counts) + '</div>' + tagsBarHtml(sel);
   return html;
 };
 // -- Rename / Merge sheet: up to 6 of your tags that match what's typed fill the field when tapped --
@@ -8300,8 +8398,7 @@ async function deleteTags() {
   sel.forEach(function (c) { changes[c.tag.toLowerCase()] = ''; });
   const n = Object.keys(Core.retagBooks(S.books, changes)).length;
   if (!n) return;
-  const text = sel.length === 1 ? 'Remove "' + sel[0].tag + '" from ' + nounCount(n, 'book', 'books') + '?'
-    : 'Remove ' + nounCount(sel.length, 'tag', 'tags') + ' from ' + nounCount(n, 'book', 'books') + '?';
+  const text = 'Remove ' + Core.nameList(sel.map(function (c) { return c.tag; })) + ' from ' + nounCount(n, 'book', 'books') + '?';
   if (!(await confirmSheet(text, 'Remove'))) return;
   return writeTagChanges(changes);
 }
@@ -8336,7 +8433,7 @@ async function writeTagChanges(changes) {
   if (TAGS_UI.writing) return;
   TAGS_UI.writing = true;
   if (route.name === 'tags') render();   // the bar's buttons show as busy
-  const r = await writeBooksPlan(function (books) { return mapPlan(Core.retagBooks(books, changes), function (t) { return { tags: t }; }); });
+  const r = await writeBooksPlan(function (books) { return mapPlan(Core.retagBooks(books, changes), function (t) { return { tags: t }; }); }, 'tags');
   TAGS_UI.writing = false;
   if (r.outcome === 'nobackup') toast('Couldn\'t save a backup first, so nothing was changed. Try again.');
   else if (r.outcome !== 'done') toast('Couldn\'t save. Try again.');
@@ -8538,7 +8635,14 @@ function seriesListHtml(sum) {
   const books = sum.books, have = {};
   books.forEach(function (b) { if (b.seriesNumber !== null) have[b.seriesNumber] = true; });
   const missing = [];
-  const slots = books.filter(function (b) { return b.seriesNumber === null || Number.isInteger(b.seriesNumber); }).length;   // 2.5 doesn't fill a slot
+  // Slots filled: unnumbered books, plus each distinct whole number from 1 to the total (2.5, Book 0 or a second Book 2 doesn't fill one).
+  const filled = {};
+  let slots = 0;
+  books.forEach(function (b) {
+    const n = b.seriesNumber;
+    if (n === null) slots++;
+    else if (Number.isInteger(n) && n >= 1 && (sum.total === null || n <= sum.total) && !filled[n]) { filled[n] = true; slots++; }
+  });
   if (sum.total !== null && slots < sum.total) {
     for (let n = 1; n <= Math.min(sum.total, SERIES_MISSING_CAP); n++) if (!have[n]) missing.push(n);
   }
@@ -9070,10 +9174,10 @@ function leaveLibrary(mode) {
   RESTORE = { cloud: [], device: [] };
   keptGoing.clear(); lastForgotCheck = 0; snapFailedDay = '';
   NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; NEXT = null; SR_ADD = null; dropImport();
-  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi();
+  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi(); YEAR_UI.y = 0;
   resetSettingsDrafts();
   route = { name: 'home' };
-  afterHistory(function () { history.replaceState({ route: { name: 'home' } }, ''); });   // after a closing sheet's own Back
+  afterHistory(function () { histReplace({ route: { name: 'home' } }); });   // after a closing sheet's own Back
   GATE.mode = mode;
   updateNav();
   render();
@@ -9087,6 +9191,7 @@ function onStoreDenied() {
 
 <script id="boot">
 (function () {
+  if (history.state && Number.isInteger(history.state.idx)) histIdx = history.state.idx;   // a reload keeps its place in the stack
   const sp = new URLSearchParams(location.search), SHARE_KEYS = ['share_title', 'share_text', 'share_url'];
   if (SHARE_KEYS.some(function (k) { return sp.has(k); })) {
     const st = sp.get('share_title'), sx = sp.get('share_text'), su = sp.get('share_url');
@@ -9095,7 +9200,7 @@ function onStoreDenied() {
     const rest = sp.toString();
     history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);   // a reload must not re-share
   }
-  history.replaceState({ route: { name: 'home' } }, '');
+  histReplace({ route: { name: 'home' } });
   buildNav();
   render();   // TEST_MODE: Home; otherwise the gate until the first auth answer
   Store.onAuth(onUser);

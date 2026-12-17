@@ -227,3 +227,16 @@ test('cloudBackupKeep keeps 3 in TEST_MODE and 30 otherwise', () => {
   assert.deepEqual(C.backupPrune(heads, C.cloudBackupKeep(true)).sort(), ['2026-12-01', '2026-12-02']);   // oldest out
   assert.deepEqual(C.backupPrune(heads, C.cloudBackupKeep(false)), []);
 });
+
+// Polish 1: snapshots before tag changes are labelled as such.
+test('makeBackup keeps a known why in the head; backupNote names it', () => {
+  const st = { books: [], sessions: [], notes: [], settings: {} };
+  assert.equal(C.makeBackup('2026-12-17-pre-restore-143205', st, T(2026, 11, 17, 14), undefined, 'tags').head.why, 'tags');
+  assert.equal('why' in C.makeBackup('2026-12-17-pre-restore-143205', st, T(2026, 11, 17, 14)).head, false);
+  assert.equal('why' in C.makeBackup('2026-12-17', st, T(2026, 11, 17, 14), undefined, 'toString').head, false);
+  assert.equal(C.backupNote('2026-12-17-pre-restore-143205', 'tags'), ' · before tag changes at 14:32:05');
+  assert.equal(C.backupNote('2026-12-17-pre-restore-143205-2', 'restore'), ' · before a restore at 14:32:05');
+  assert.equal(C.backupNote('2026-12-17-pre-restore-1432'), ' · before a restore at 14:32');
+  assert.equal(C.backupNote('2026-12-17-pre-restore-1432', 'nope'), ' · before a restore at 14:32');
+  assert.equal(C.backupNote('2026-12-17', 'tags'), '');
+});

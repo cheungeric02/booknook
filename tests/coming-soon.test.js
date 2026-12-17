@@ -214,7 +214,7 @@ function shelf(page, name) {
   return i < 0 ? '' : page.slice(i, page.indexOf('</section>', i));
 }
 
-test('home: Coming soon shelf below Want to read, ribbons, not draggable; Want shelf and count without them', () => {
+test('home: Coming soon shelf below Want to read, ribbons, not draggable; Want shelf without them, See all counts the Library list it opens', () => {
   const page = ui([
     bk('w1', { title: 'Out already', publishedDate: '2020-09-15' }),
     bk('w2', { title: 'No date' }),
@@ -226,7 +226,7 @@ test('home: Coming soon shelf below Want to read, ribbons, not draggable; Want s
   order.forEach(function (i) { assert.ok(i >= 0); });
   assert.deepEqual(order.slice().sort(function (a, b) { return a - b; }), order);
   const want = shelf(page, 'Want to read'), next = shelf(page, 'Up next'), soon = shelf(page, 'Coming soon');
-  assert.match(want, /See all 2 →/);
+  assert.match(want, /See all 5 →/);   // the Library Want to read list it opens: w1, w2, s1, s2 and pin (polish 16)
   assert.match(want, /data-id="w1"/); assert.match(want, /data-id="w2"/);
   assert.doesNotMatch(want, /data-id="s1"|data-id="s2"|data-id="pin"/);
   assert.match(next, /data-id="pin" data-drag="1"/);                 // an old pin stays in Up next

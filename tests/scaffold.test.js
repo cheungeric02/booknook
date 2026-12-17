@@ -23,15 +23,16 @@ test('update banner: reload without a waiting worker, timeout fallback, hidden o
 // 1.3 / build 12: book page Up next button and visible description.
 test('1.3: version, top patch note, Up next button and About card wiring', () => {
   const html = fs.readFileSync('index.html','utf8');
-  // 2.3 / build 19 is now on top, then 2.2, 2.1, 2.0 and 1.4; the 1.3 note follows 1.4.
-  assert.match(html, /const APP_VERSION = 19;/);
-  assert.match(html, /const PATCH_NOTES = \[\n  \{v:19, ver:'2\.3', date:'2026-12-17', title:'Coming soon'/);
+  // 2.3 (build 20 since the small-fixes pass) is now on top, then 2.2, 2.1, 2.0 and 1.4; the 1.3 note follows 1.4.
+  assert.match(html, /const APP_VERSION = 20;/);
+  assert.match(html, /const PATCH_NOTES = \[\n  \{v:20, ver:'2\.3', date:'2026-12-17', title:'Coming soon'/);
+  assert.match(html, /'Pick a release date with the new calendar button\.','Lots of small fixes around tags, series, Up next and the year recap\.'\]\},\n  \{v:18,/);
   assert.match(html, /title:'Coming soon'[^\n]*\]\},\n  \{v:18, ver:'2\.2', date:'2026-12-16', title:'Tell Eric'/);
   assert.match(html, /title:'Tell Eric'[^\n]*\]\},\n  \{v:17, ver:'2\.1', date:'2026-12-15', title:'Year in Books'/);
   assert.match(html, /title:'Year in Books'[^\n]*\]\},\n  \{v:14, ver:'2\.0', date:'2026-12-14', title:'Series'/);
   assert.match(html, /title:'Series'[^\n]*\]\},\n  \{v:13, ver:'1\.4', date:'2026-12-14', title:'Smoother moves'/);
   assert.match(html, /title:'Smoother moves'[^\n]*\]\},\n  \{v:12, ver:'1\.3', date:'2026-12-14', title:'Tidier tags'/);
-  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v19';/);
+  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v20';/);
   assert.match(html, /data-act="book-pin" data-id="' \+ id \+ '"[^\n]*\n\s*\+ busyAttr\('book-pin:' \+ b\.id\)/);
   assert.match(html, /'book-pin': function \(el\) \{[\s\S]*?pinnedWantCount\(\) >= MAX_PINS\) \{ toast\('Up next holds ' \+ MAX_PINS \+ ' books\. Take one off first\.'\); return; \}/);
   assert.match(html, /const patch = pin \? \{ pinned: true, order: Core\.pinOrder\(S\.books, b\.id\) \} : \{ pinned: false \};\n\s*const p = Store\.update\('books', b\.id, patch\)/);
@@ -154,7 +155,7 @@ test('bulk writers: the four writers call writeBooksPlan; it backs up before run
     assert.doesNotMatch(src, /runPool\(|backupFirst\(|Store\.update\(/, name + ' does not write on its own');
   });
   const helper = uiFn(html.replace(/\nasync function /g, '\nfunction '), 'writeBooksPlan');
-  assert.match(helper, /await holdLibrary\([\s\S]*if \(!\(await backupFirst\(\)\)\) \{ outcome = 'nobackup'; return; \}[\s\S]*makePlan\(liveState\(\)\.books\)[\s\S]*renderEvery = 500;[\s\S]*await runPool\(ids, 8,[\s\S]*finally \{ renderEvery = 0; \}/);
+  assert.match(helper, /await holdLibrary\([\s\S]*if \(!\(await backupFirst\(why\)\)\) \{ outcome = 'nobackup'; return; \}[\s\S]*makePlan\(liveState\(\)\.books\)[\s\S]*renderEvery = 500;[\s\S]*await runPool\(ids, 8,[\s\S]*finally \{ renderEvery = 0; \}/);
   assert.match(uiFn(html.replace(/\nasync function /g, '\nfunction '), 'writeSeriesPlan'), /if \(!r\.failed\) afterAll\(\);/);
 });
 test('bulk writers: writeBooksPlan writes nothing without a backup and plans from the live books after it', async () => {
@@ -206,6 +207,10 @@ test('series page: a 2.5 novella does not hide a missing whole-number placeholde
   assert.equal(ctx.seriesListHtml(sum([1, null], 3)), '<div class="lib-list">[book 1][miss 2][miss 3][book null]</div>');
   assert.equal(ctx.seriesListHtml(sum([1, 2, null], 3)), '<div class="lib-list">[book 1][book 2][book null]</div>');
   assert.equal(ctx.seriesListHtml(sum([1, 2.5], null)), '<div class="lib-list">[book 1][book 2.5]</div>');
+  // Polish 10: only distinct whole numbers from 1 to the total fill a slot.
+  assert.equal(ctx.seriesListHtml(sum([0, 1, 2], 3)), '<div class="lib-list">[book 0][book 1][book 2][miss 3]</div>');
+  assert.equal(ctx.seriesListHtml(sum([1, 1, 2], 3)), '<div class="lib-list">[book 1][book 1][book 2][miss 3]</div>');
+  assert.equal(ctx.seriesListHtml(sum([1, 2, 4], 3)), '<div class="lib-list">[book 1][book 2][miss 3][book 4]</div>');
 });
 test('series counts: read is capped at the total, shared by the Series page and Library rows', () => {
   const html = fs.readFileSync('index.html', 'utf8');
@@ -324,19 +329,22 @@ test('2.1: maybeRecap waits for sheets, What\'s New and the timer; opens only on
   ctx.GATE.mode = 'signin'; ctx.due = 2026; ctx.maybeRecap(); assert.deepEqual(opened, []);
   ctx.GATE.mode = null; ctx.route = { name: 'stats' }; ctx.maybeRecap(); assert.deepEqual(opened, [2026]); assert.deepEqual(seen, [2026]);
 });
-test('2.1: markRecapSeen adds the year to recapSeen and only logs a failed save', async () => {
+test('2.1: markRecapSeen merges only this year into recapSeen and only logs a failed save', async () => {
   const html = fs.readFileSync('index.html', 'utf8');
   const { loadCore } = require('./load-core');
   const patches = [], errors = [];
   const ctx = {
     Core: loadCore(), S: { settings: { recapSeen: { 2025: true } } }, Promise: Promise,
-    Store: { updateSettings: function (p) { patches.push(JSON.parse(JSON.stringify(p))); return ctx.fail ? Promise.reject(new Error('offline')) : Promise.resolve(); } },
+    Store: {
+      updateSettings: function () { throw new Error('recapSeen must be merged, not replaced'); },
+      mergeSetting: function (k, sub, v) { patches.push([k, sub, v]); return ctx.fail ? Promise.reject(new Error('offline')) : Promise.resolve(); }
+    },
     console: { error: function (e) { errors.push(e); } }
   };
   require('vm').runInNewContext(uiFn(html, 'markRecapSeen') + 'this.markRecapSeen = markRecapSeen;', ctx);
   ctx.markRecapSeen(2026);
   await new Promise(function (r) { setTimeout(r, 0); });
-  assert.deepEqual(patches, [{ recapSeen: { 2025: true, 2026: true } }]);
+  assert.deepEqual(patches, [['recapSeen', '2026', true]]);
   assert.deepEqual(JSON.parse(JSON.stringify(ctx.S.settings.recapSeen)), { 2025: true, 2026: true });
   ctx.markRecapSeen(2026); assert.equal(patches.length, 1, 'already seen: no write');
   ctx.fail = true; ctx.markRecapSeen(2027);
@@ -385,4 +393,83 @@ test('series add: button on the Series page and series-add action', () => {
   assert.match(screen, /copyBtn \|\| addBtn \? '<div class="bk-actions sr-copy">' \+ copyBtn \+ addBtn \+ '<\/div>' : ''/);
   assert.match(html, /'series-add': function \(\) \{[\s\S]*?openSeriesAdd\(\{ series: sum\.name, ids: ids \}\)/);
   assert.match(html, /New: an Add books button on each Series page lists the author\\'s other books that aren\\'t in a series yet, so you can add them all at once\.'\]\},\n  \{v:14/);
+});
+// Polish pass (build 20).
+test('polish: Store.mergeSetting keeps the other entries of a map setting (LocalStore) and uses merge:true (FireStore)', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.match(html, /mergeSetting: function \(key, sub, value\) \{[\s\S]*?patch\[key\] = Object\.assign\(\{\}, isObj\(cur\[key\]\) \? cur\[key\] : \{\}\);\n\s*patch\[key\]\[sub\] = value;/);
+  assert.match(html, /const p = \{\}; p\[key\] = \{\}; p\[key\]\[sub\] = value;\n\s*issue\(fb\.F\.setDoc\(settingsRef\(\), p, \{ merge: true \}\)\);/);
+});
+test('polish: sign-out resets the Year page year', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.match(html, /resetTagsUi\(\); resetSeriesMgrUi\(\); YEAR_UI\.y = 0;/);
+});
+test('polish: tag changes are backed up as "before tag changes"', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.match(uiFn(html.replace(/\nasync function /g, '\nfunction '), 'writeTagChanges'), /return \{ tags: t \}; \}\); \}, 'tags'\);/);
+  assert.match(uiFn(html.replace(/\nasync function /g, '\nfunction '), 'backupFirst'), /makeSnapshot\(freshPreRestoreId, why\)/);
+  assert.match(uiFn(html.replace(/\nasync function /g, '\nfunction '), 'snapshotNow'), /Core\.makeBackup\(id, liveState\(\), now, undefined, why\)[\s\S]*why: b\.head\.why/);
+  assert.match(html, /title = dayLabel\(id, true\) \+ Core\.backupNote\(id, it\.b\.why\);/);
+  assert.match(html, /counts: r\.counts, why: r\.why \}/);
+});
+test('polish: a screen drawn on an earlier day is redrawn on return', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const ctx = { GATE: { mode: null }, S: { user: { uid: 'u' } }, today: '2026-12-17', renders: 0 };
+  ctx.todayKeyNow = function () { return ctx.today; };
+  ctx.requestRender = function () { ctx.renders++; };
+  require('vm').runInNewContext('let renderDay = "2026-12-17";' + uiFn(html, 'refreshIfNewDay')
+    + 'this.refreshIfNewDay = refreshIfNewDay; this.setDay = function (d) { renderDay = d; };', ctx);
+  ctx.refreshIfNewDay(); assert.equal(ctx.renders, 0, 'same day: nothing');
+  ctx.today = '2026-12-18'; ctx.refreshIfNewDay(); assert.equal(ctx.renders, 1);
+  ctx.GATE.mode = 'signin'; ctx.refreshIfNewDay(); assert.equal(ctx.renders, 1, 'sign-in screen: nothing');
+  ctx.GATE.mode = null; ctx.S.user = null; ctx.refreshIfNewDay(); assert.equal(ctx.renders, 1, 'signed out: nothing');
+  ctx.S.user = { uid: 'u' }; ctx.setDay(''); ctx.refreshIfNewDay(); assert.equal(ctx.renders, 1, 'never drawn: nothing');
+  assert.match(html, /app\.innerHTML = fn \? fn\(\) : header\(TITLES\[route\.name\] \|\| ''\);\n  renderDay = todayKeyNow\(\);/);
+  assert.match(html, /document\.addEventListener\('visibilitychange', function \(\) \{ if \(document\.visibilityState === 'visible'\) refreshIfNewDay\(\); \}\);\nwindow\.addEventListener\('focus', refreshIfNewDay\);/);
+});
+test('polish: Want to read See all counts the list it opens (coming-soon books included)', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const src = uiFn(html, 'homeShelves');
+  assert.match(src, /const nWant = Core\.filterBooks\(S\.books, \{ status: 'want' \}\)\.length;/);
+  assert.match(src, /if \(nOut\) out \+= '<section class="shelf want"/);
+  assert.match(html, /'home-see': function \(el\) \{[\s\S]*?LIB\.status = el\.getAttribute\('data-v'\)/);
+});
+test('polish: tags bar, delete confirm, chip tap, pin cap, resize, sheet and history wiring', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  // 5: only selected tags the search shows count, and the bar is repainted with the list.
+  assert.match(uiFn(html, 'tagsSelected'), /Core\.findTags\(counts, TAGS_UI\.q\)\.forEach/);
+  assert.match(uiFn(html, 'paintTags'), /tagsBarHtml\(tagsSelected\(counts\)\)[\s\S]*bar\.outerHTML = next[\s\S]*bar\.remove\(\)[\s\S]*insertAdjacentHTML\('afterend', next\)/);
+  // 6
+  assert.match(html, /const text = 'Remove ' \+ Core\.nameList\(sel\.map\(function \(c\) \{ return c\.tag; \}\)\) \+ ' from '/);
+  // 2
+  assert.match(html, /d\.tags = Core\.tagToggle\(d\.tags, el\.getAttribute\('data-v'\), allTags\(\)\);/);
+  // 3
+  assert.match(html, /v === 'want' \? Object\.assign\(Core\.markWant\(b\), Core\.wantPinPatch\(S\.books, b\.id, MAX_PINS\)\)/);
+  // 4
+  assert.match(html, /window\.addEventListener\('resize', function \(\) \{\n  clearTimeout\(descResizeTimer\);\n  descResizeTimer = setTimeout\(function \(\) \{ if \(route\.name === 'book'\) AFTER_RENDER\.book\(\); \}, 150\);/);
+  // 8
+  assert.match(uiFn(html, 'sheet'), /^function sheet\(html\) \{\n[^\n]*\n[^\n]*\n  if \(navVT\) \{ try \{ navVT\.skipTransition\(\); \} catch \(e\) \{\} \}/);
+  // 7: every history write goes through histPush/histReplace (bar the boot URL clean-up), popstate reads the idx.
+  assert.equal((html.match(/history\.pushState\(/g) || []).length, 1, 'only histPush pushes');
+  assert.equal((html.match(/history\.replaceState\(/g) || []).length, 2, 'histReplace + the boot URL clean-up');
+  assert.match(html, /history\.replaceState\(null, '', location\.pathname/);
+  assert.match(html, /const fwd = Core\.popForward\(e\.state, histIdx\);\n  if \(e\.state && Number\.isInteger\(e\.state\.idx\)\) histIdx = e\.state\.idx;/);
+  assert.match(html, /showRoute\(next, Core\.navKind\(route, next, !fwd\)\);/);
+  assert.match(html, /if \(history\.state && Number\.isInteger\(history\.state\.idx\)\) histIdx = history\.state\.idx;/);
+});
+test('polish: histPush numbers each entry one past the last; histReplace keeps the number', () => {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const calls = [];
+  const ctx = { history: {
+    pushState: function (s) { calls.push(['push', JSON.parse(JSON.stringify(s))]); },
+    replaceState: function (s) { calls.push(['replace', JSON.parse(JSON.stringify(s))]); }
+  } };
+  const line = (name) => html.match(new RegExp('^function ' + name + '\\(state\\) \\{[^\\n]*\\}$', 'm'))[0] + '\n';   // one-line functions
+  require('vm').runInNewContext('let histIdx = 0;' + line('histPush') + line('histReplace')
+    + 'this.histPush = histPush; this.histReplace = histReplace; this.idx = function () { return histIdx; };', ctx);
+  ctx.histPush({ route: { name: 'book', id: 'a' } });
+  ctx.histReplace({ route: { name: 'book', id: 'b' } });
+  ctx.histPush({ route: { name: 'notes' } });
+  assert.deepEqual(calls, [['push', { route: { name: 'book', id: 'a' }, idx: 1 }], ['replace', { route: { name: 'book', id: 'b' }, idx: 1 }], ['push', { route: { name: 'notes' }, idx: 2 }]]);
+  assert.equal(ctx.idx(), 2);
 });
