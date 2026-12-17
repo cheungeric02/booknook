@@ -23,14 +23,15 @@ test('update banner: reload without a waiting worker, timeout fallback, hidden o
 // 1.3 / build 12: book page Up next button and visible description.
 test('1.3: version, top patch note, Up next button and About card wiring', () => {
   const html = fs.readFileSync('index.html','utf8');
-  // 2.2 / build 18 is now on top, then 2.1, 2.0 and 1.4; the 1.3 note follows 1.4.
-  assert.match(html, /const APP_VERSION = 18;/);
-  assert.match(html, /const PATCH_NOTES = \[\n  \{v:18, ver:'2\.2', date:'2026-12-16', title:'Tell Eric'/);
+  // 2.3 / build 19 is now on top, then 2.2, 2.1, 2.0 and 1.4; the 1.3 note follows 1.4.
+  assert.match(html, /const APP_VERSION = 19;/);
+  assert.match(html, /const PATCH_NOTES = \[\n  \{v:19, ver:'2\.3', date:'2026-12-17', title:'Coming soon'/);
+  assert.match(html, /title:'Coming soon'[^\n]*\]\},\n  \{v:18, ver:'2\.2', date:'2026-12-16', title:'Tell Eric'/);
   assert.match(html, /title:'Tell Eric'[^\n]*\]\},\n  \{v:17, ver:'2\.1', date:'2026-12-15', title:'Year in Books'/);
   assert.match(html, /title:'Year in Books'[^\n]*\]\},\n  \{v:14, ver:'2\.0', date:'2026-12-14', title:'Series'/);
   assert.match(html, /title:'Series'[^\n]*\]\},\n  \{v:13, ver:'1\.4', date:'2026-12-14', title:'Smoother moves'/);
   assert.match(html, /title:'Smoother moves'[^\n]*\]\},\n  \{v:12, ver:'1\.3', date:'2026-12-14', title:'Tidier tags'/);
-  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v18';/);
+  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v19';/);
   assert.match(html, /data-act="book-pin" data-id="' \+ id \+ '"[^\n]*\n\s*\+ busyAttr\('book-pin:' \+ b\.id\)/);
   assert.match(html, /'book-pin': function \(el\) \{[\s\S]*?pinnedWantCount\(\) >= MAX_PINS\) \{ toast\('Up next holds ' \+ MAX_PINS \+ ' books\. Take one off first\.'\); return; \}/);
   assert.match(html, /const patch = pin \? \{ pinned: true, order: Core\.pinOrder\(S\.books, b\.id\) \} : \{ pinned: false \};\n\s*return Store\.update\('books', b\.id, patch\)/);
@@ -349,7 +350,7 @@ test('2.1: recap wiring: dialog, start-up call after What\'s New, Play button, s
   assert.match(html, /<div class="rc-live" aria-live="polite"><\/div>/);
   assert.match(html, /setTimeout\(maybeWhatsNew, 700\);[^\n]*\n\s*setTimeout\(function \(\) \{ maybeRecap\(\); \}, 1500\);/);
   assert.match(html, /if \(openRecap\(y, el\) && due === y\) markRecapSeen\(y\);/);
-  assert.doesNotMatch(html, /Coming soon/);
+  assert.doesNotMatch(html, /toast\('Coming soon'\)/);   // the old Play-button stub is gone (2.3 has a real Coming soon shelf)
   assert.match(uiFn(html, 'leaveLibrary'), /hideRecap\(\); recapEntry = false;/);
   assert.match(uiFn(html, 'maybeWhatsNew'), /wnDone = true;[\s\S]*\{ wnDone = false; setTimeout\(maybeWhatsNew, 2000\); \}/);
   assert.match(html, /\[data-theme=dark\],\.timer-screen,#sheet\.on-timer,\.recap\{/);

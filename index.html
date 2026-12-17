@@ -289,7 +289,7 @@ a.btn{text-decoration:none}
 /* home: one column (hero, tiles, shelves, highlights, today, picker) <700px; shelves left + side panel wider */
 .home-grid{display:flex;flex-direction:column}
 .home-main,.home-side{display:contents}
-.home-grid [data-o=hero]{order:1} .home-grid [data-o=tiles]{order:2} .home-grid [data-o=shelf]{order:3}
+.home-grid [data-o=outnow]{order:0} .home-grid [data-o=hero]{order:1} .home-grid [data-o=tiles]{order:2} .home-grid [data-o=shelf]{order:3}
 .home-grid [data-o=hl]{order:4} .home-grid [data-o=today]{order:5} .home-grid [data-o=picker]{order:6}
 .home-grid .week{display:none}
 @media (min-width:700px){
@@ -349,6 +349,34 @@ a.btn{text-decoration:none}
 .open-badge{position:absolute;left:-4px;top:6px;z-index:2;padding:2px 7px;border-radius:999px;background:var(--text);color:var(--bg);font-size:11px;font-weight:600;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.35);pointer-events:none}
 .bag{position:absolute;top:4px;right:4px;z-index:2;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:rgba(0,0,0,.55);color:#fff;pointer-events:none}
 .books:has(.sh-item) .sh-hint{display:none}
+/* 2.3 Coming soon: countdown ribbon across the lower cover, gold Out now! card, month-by-month page */
+.sh-item .ribbon{position:absolute;left:-2px;right:-2px;bottom:12px;z-index:2;pointer-events:none;padding:3px 2px;background:rgba(23,17,12,.85);color:#c9a45c;font:600 9px var(--sans);letter-spacing:.04em;text-align:center;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.outnow{position:relative;flex-direction:row;align-items:center;gap:14px;border-color:var(--brass);background:var(--surface);background:linear-gradient(135deg,color-mix(in srgb,var(--brass) 24%,var(--surface)),var(--surface))}
+.on-cover{flex:none;align-self:center;border-radius:4px 8px 8px 4px}
+.outnow .cover.s{width:72px}
+.on-body{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding-right:34px}
+.on-kick{font-size:13px;font-weight:600;color:var(--brass)}
+.on-body h2{font-size:22px;line-height:1.1;max-width:100%}
+.on-title{display:block;min-height:44px;padding:10px 0;margin:-10px 0;font:inherit;text-align:left;overflow-wrap:break-word;hyphens:auto}
+.on-pin{margin-top:6px}
+.on-x{position:absolute;top:8px;right:8px;background:transparent;border:0;color:var(--muted)}
+.tl-month{font-size:20px;margin:18px 0 4px;color:var(--muted)}
+.tl-list{list-style:none}
+.tl-row{display:flex;gap:12px;align-items:center;width:100%;min-height:56px;padding:10px 4px;border-bottom:1px solid var(--line);text-align:left}
+.tl-date{width:52px;flex:none;align-self:center;text-align:center;border-radius:12px;background:var(--surface2);padding:6px 0}
+.tl-date b{display:block;font-family:var(--serif);font-size:22px;line-height:1}
+.tl-date span{font-size:11px;color:var(--muted);text-transform:uppercase}
+.tl-row .meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.tl-row .t{font-family:var(--serif);font-size:18px;font-weight:600;line-height:1.15;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.tl-foot{margin:18px 0 8px;text-align:center}
+.lib-out{color:var(--brass);font-size:12px;font-weight:600;white-space:nowrap}
+.lib-item .lib-out{margin-top:-2px}
+.bk-soon{font-weight:600;color:var(--brass)}
+.date-field{position:relative;min-width:0}
+.date-field .input{padding-right:50px}
+.date-btn,.date-native{position:absolute;right:2px;bottom:2px;width:44px;height:44px}
+.date-btn{display:grid;place-items:center;border-radius:10px;color:var(--muted)}
+.date-native{opacity:0;pointer-events:none;border:0;padding:0}
 .pot{display:flex;align-items:flex-end;flex:none;margin-left:auto}
 .pot.back{position:absolute;right:6px;bottom:16px;z-index:0;margin:0;pointer-events:none}   /* behind the books: covers slide in front */
 .sh-item:not(:has(.sh-tag)){padding-bottom:0}
@@ -681,8 +709,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 18;
+const APP_VERSION = 19;
 const PATCH_NOTES = [
+  {v:19, ver:'2.3', date:'2026-12-17', title:'Coming soon', notes:['Books that aren\'t out yet get their own Coming soon shelf, with a countdown.','Tap See all to see them month by month.','On release day, an Out now! card lets you move it to Up next.','Pick a release date with the new calendar button.']},
   {v:18, ver:'2.2', date:'2026-12-16', title:'Tell Eric', notes:['A new speech-bubble button sits at the top right of every screen. Tap it to write Eric a note about something that\'s wrong, an idea, or something that looks off.','Notes are saved on your phone, along with the screen you were on. A small dot shows when some haven\'t been sent.','When you\'re ready, tap Send to Eric to send them all in one message by text, WhatsApp or email.','Settings is tidier: fewer cards, and the Bookmory tools are tucked away at the bottom.']},
   {v:17, ver:'2.1', date:'2026-12-15', title:'Year in Books', notes:['New Year in Books page: open it from the top of Stats. Pick any year to see your totals, your goal, every book you finished and your highlights.','Your year recap: tap through your year one screen at a time. It shows up once on its own around New Year, and you can replay it any time from the Year in Books page.','Small fix: when several months tie for most books, the recap no longer names one of them as your biggest month.','New: an Add books button on each Series page lists the author\'s other books that aren\'t in a series yet, so you can add them all at once.']},
   {v:14, ver:'2.0', date:'2026-12-14', title:'Series', notes:['Books can belong to a series. Tap the series on a book to see every book in order, how many you\'ve read and which one is next.','Set how many books a series has, and the ones you don\'t have yet show up with a Find button.','Typing a series on a book suggests the ones you already have. Then add the author\'s other books to it in one go.','Copy tags from one book to the rest of its series.','Finish a book in a series and Book Nook offers the next one: move it to Up next, or find it if you don\'t have it.','Library → Series lists all your series and how far you are in each.','Settings → Series lets you rename or merge series, and finds series written in titles, like "(Moon Court, #2)". You see the list first, and a backup is saved before anything changes.']},
@@ -801,7 +830,8 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
         return r && typeof r === 'object' && !Array.isArray(r) && typeof r.readId === 'string' && r.readId !== '';
       }).map(Core.normalizeRead) : [],
       createdAt: num(b.createdAt), updatedAt: num(b.updatedAt),
-      importedFrom: oneOf(b.importedFrom, IMPORTED_FROM)     // '' = added in Book Nook
+      importedFrom: oneOf(b.importedFrom, IMPORTED_FROM),    // '' = added in Book Nook
+      releaseSeen: str(b.releaseSeen)   // 2.3: the publishedDate whose Out now! card she dismissed ('' = none)
     };
   };
 
@@ -2831,6 +2861,101 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return base + 1;
   };
 
+  // ---- Coming soon (2.3): books whose publishedDate is after today ----
+  // publishedDate is free text. 'YYYY', 'YYYY-MM' and 'YYYY-MM-DD' (1-digit month/day allowed) are read;
+  // anything else is not a release date. A vague date counts as coming soon until its whole period is over.
+  const REL_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const REL_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const REL_MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const REL_RANK = { day: 0, month: 1, year: 2 };
+  function utcDn(y, m0, d) { return Math.round(Date.UTC(y, m0, d) / DAY_MS); }
+  // {kind, startKey, outKey, soon, daysUntil, daysOut, label, short, groupKey, groupLabel, ...} or null.
+  // outKey is the first day it counts as out. daysUntil = outKey - today, daysOut = today - outKey (both in days).
+  Core.releaseInfo = function (publishedDate, todayKey) {
+    const m = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(str(publishedDate).trim());
+    const todayDn = keyToDn(todayKey);
+    if (!m || todayDn === null) return null;
+    const y = +m[1], mo = m[2] === undefined ? 0 : +m[2], d = m[3] === undefined ? 0 : +m[3];
+    if (y < 1000 || (m[2] !== undefined && (mo < 1 || mo > 12))) return null;
+    const kind = m[3] !== undefined ? 'day' : m[2] !== undefined ? 'month' : 'year';
+    let startDn, outDn;
+    if (kind === 'day') {
+      const key = pad(y, 4) + '-' + pad(mo, 2) + '-' + pad(d, 2);
+      if (!isRealDate(key)) return null;
+      startDn = outDn = keyToDn(key);
+    } else if (kind === 'month') {
+      startDn = utcDn(y, mo - 1, 1); outDn = utcDn(y, mo, 1);
+    } else {
+      startDn = utcDn(y, 0, 1); outDn = utcDn(y + 1, 0, 1);
+    }
+    const daysUntil = outDn - todayDn, start = new Date(startDn * DAY_MS);
+    const mon = REL_MON[start.getUTCMonth()], dayN = start.getUTCDate();
+    const tY = +todayKey.slice(0, 4), tM = +todayKey.slice(5, 7), tD = +todayKey.slice(8, 10);
+    // Within the next 12 months: before the same calendar day next year.
+    const near = startDn < utcDn(tY + 1, tM - 1, tD);
+    const shortDate = mon + ' ' + dayN + (near ? '' : ', ' + y);
+    const out = {
+      kind: kind, startKey: dnToKey(startDn), outKey: dnToKey(outDn), soon: todayDn < outDn,
+      daysUntil: daysUntil, daysOut: -daysUntil, year: y,
+      day: kind === 'day' ? String(dayN) : '', mon: kind === 'day' ? mon : '',
+      groupKey: kind === 'year' ? pad(y, 4) + '-13' : pad(y, 4) + '-' + pad(start.getUTCMonth() + 1, 2),
+      groupLabel: kind === 'year' ? 'Sometime in ' + y : REL_MONTH[start.getUTCMonth()] + ' ' + y
+    };
+    if (kind === 'day') {
+      out.label = REL_WEEKDAYS[weekdayOf(startDn)] + ', ' + mon + ' ' + dayN + ', ' + y;
+      out.short = daysUntil === 1 ? 'Tomorrow' : daysUntil >= 2 && daysUntil <= 60 ? 'in ' + daysUntil + ' days' : shortDate;
+      out.outLabel = 'Out ' + shortDate;
+      out.cameLabel = 'Came out ' + REL_WEEKDAYS[weekdayOf(startDn)] + ', ' + mon + ' ' + dayN;
+      out.pageLine = 'Comes out ' + out.label + (daysUntil === 1 ? ' · tomorrow' : daysUntil > 1 ? ' · in ' + daysUntil + ' days' : '');
+    } else if (kind === 'month') {
+      out.label = REL_MONTH[mo - 1] + ' ' + y;
+      out.short = mon + ' ' + y;
+      out.outLabel = 'Out ' + mon + ' ' + y;
+      out.cameLabel = 'Should be out now';
+      out.pageLine = 'Comes out in ' + out.label;
+    } else {
+      out.label = 'Sometime in ' + y;
+      out.short = String(y);
+      out.outLabel = 'Out ' + y;
+      out.cameLabel = 'Should be out now';
+      out.pageLine = 'Comes out sometime in ' + y;
+    }
+    return out;
+  };
+  // True when the book is a want book that is not out yet.
+  Core.isComingSoon = function (book, todayKey) {
+    const b = Core.normalizeBook(book);
+    if (b.status !== 'want') return false;
+    const r = Core.releaseInfo(b.publishedDate, todayKey);
+    return !!r && r.soon;
+  };
+  function relCmp(ra, rb, a, b) {
+    if (ra.groupKey !== rb.groupKey) return ra.groupKey < rb.groupKey ? -1 : 1;   // a year-only book after that year's months
+    if (ra.kind !== rb.kind) return REL_RANK[ra.kind] - REL_RANK[rb.kind];   // a month-only book after that month's dates
+    if (ra.startKey !== rb.startKey) return ra.startKey < rb.startKey ? -1 : 1;
+    const at = a.title.toLowerCase(), bt = b.title.toLowerCase();
+    return at < bt ? -1 : at > bt ? 1 : idCmp(a, b);
+  }
+  // Want books that are not out yet, soonest first (by month, exact dates before a vague month or year, then day, then title).
+  Core.comingSoon = function (books, todayKey) {
+    return (Array.isArray(books) ? books : []).map(Core.normalizeBook).map(function (b) {
+      return { b: b, r: b.status === 'want' ? Core.releaseInfo(b.publishedDate, todayKey) : null };
+    }).filter(function (x) { return x.r && x.r.soon; }).sort(function (x, y) { return relCmp(x.r, y.r, x.b, y.b); })
+      .map(function (x) { return x.b; });
+  };
+  // Books for the Home "Out now!" card: want, not pinned, out for 0..13 days, not dismissed for this date.
+  // Earliest released first, at most 2.
+  Core.outNow = function (books, todayKey) {
+    return (Array.isArray(books) ? books : []).map(Core.normalizeBook).map(function (b) {
+      return { b: b, r: b.status === 'want' && !b.pinned ? Core.releaseInfo(b.publishedDate, todayKey) : null };
+    }).filter(function (x) {
+      return !!x.r && x.r.daysOut >= 0 && x.r.daysOut <= 13 && x.b.releaseSeen !== x.b.publishedDate;
+    }).sort(function (x, y) {
+      if (x.r.outKey !== y.r.outKey) return x.r.outKey < y.r.outKey ? -1 : 1;
+      return relCmp(x.r, y.r, x.b, y.b);
+    }).slice(0, 2).map(function (x) { return x.b; });
+  };
+
   // ---- navigation ----
   // How a move between two routes ({name, id?}) animates: the four tabs fade through each other,
   // the same screen does not move, Back (isPop) slides back and anything else slides forward.
@@ -3307,8 +3432,8 @@ const GATE = { mode: TEST_MODE ? null : 'loading' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'tags', 'series', 'seriesmgr', 'year'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', tags: 'Tags', series: 'Series', seriesmgr: 'Series', year: 'Year in Books' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'tags', 'series', 'seriesmgr', 'year', 'soon'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', tags: 'Tags', series: 'Series', seriesmgr: 'Series', year: 'Year in Books', soon: 'Coming soon' };
 let IMP = null;   // the pending Bookmory import: in memory only (a reload drops it)
 const NAV = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['calendar', '▦', 'Calendar'], ['stats', '◔', 'Stats']];
 const ICON_GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>';
@@ -3882,7 +4007,8 @@ const PATHS = {
   note: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
   feedback: 'M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H7l-5 4V5a2 2 0 0 1 2-2zm2 4v2h12V7H6zm0 4v2h8v-2H6z',
   search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
-  chevron: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z'
+  chevron: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z',
+  calendar: 'M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z'
 };
 function icon(name, size) {
   const s = size || 16;
@@ -3999,17 +4125,22 @@ function libListHtml() {
     return '<div class="empty"><h2>No books match</h2><p>Try a different search or filter.</p>'
       + '<button type="button" class="btn tonal" data-act="lib-clear">Clear filters</button></div>';
   }
+  const tk = todayKeyNow();
   if (LIB.view === 'list') {
     return '<div class="lib-list">' + list.map(function (b) {
-      return '<button type="button" class="lib-row" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b)) + '">' + coverEl(b, 's')
+      const rel = soonInfo(b, tk);
+      return '<button type="button" class="lib-row" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b) + (rel ? ', ' + rel.outLabel : '')) + '">' + coverEl(b, 's')
         + '<span class="meta"><span class="t">' + esc(b.title || 'Untitled') + '</span>'
         + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '')
-        + '<span class="line sub">' + formatIcons(b) + '<span>' + esc(STATUS_LABELS[b.status]) + '</span></span></span></button>';
+        + '<span class="line sub">' + formatIcons(b) + '<span>' + esc(STATUS_LABELS[b.status]) + '</span>'
+        + (rel ? '<span class="lib-out">' + esc(rel.outLabel) + '</span>' : '') + '</span></span></button>';
     }).join('') + '</div>';
   }
   return '<div class="lib-grid">' + list.map(function (b) {
-    return '<button type="button" class="lib-item" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b)) + '">' + coverEl(b, 'm')
-      + '<span class="lib-cap"><span class="t">' + esc(b.title || 'Untitled') + '</span>' + formatIcons(b) + '</span></button>';
+    const rel = soonInfo(b, tk);
+    return '<button type="button" class="lib-item" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b) + (rel ? ', ' + rel.outLabel : '')) + '">' + coverEl(b, 'm')
+      + '<span class="lib-cap"><span class="t">' + esc(b.title || 'Untitled') + '</span>' + formatIcons(b) + '</span>'
+      + (rel ? '<span class="lib-out">' + esc(rel.outLabel) + '</span>' : '') + '</button>';
   }).join('') + '</div>';
 }
 function paintLib() {
@@ -4127,13 +4258,17 @@ SCREENS.book = function () {
     + (pred && pred.msLeft > 0 ? '<p class="sub">' + esc(fmtDur(pred.msLeft)) + ' left · Finish around ' + esc(fmtDate(pred.finishDate)) + '</p>' : '')
     + '<div class="bk-actions">' + main
     + (done ? '' : '<button type="button" class="btn tonal" data-act="book-pos" data-id="' + id + '">Update progress</button>') + '</div></section>';
-  const status = '<section class="card"><h3 id="bk-st-l">Status</h3><div class="chips wrap" role="group" aria-labelledby="bk-st-l">'
+  const rel = soonInfo(b);
+  const status = '<section class="card"><h3 id="bk-st-l">Status</h3>'
+    + (rel ? '<p class="bk-soon">' + esc(rel.pageLine) + '</p>' : '')
+    + '<div class="chips wrap" role="group" aria-labelledby="bk-st-l">'
     + BOOK_STATUS_MENU.map(function (s) {
       const on = b.status === s;
       return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-act="book-status" data-id="' + id + '" data-v="' + s + '" aria-pressed="' + on + '"'
         + ' data-focus-key="book-status-' + s + '"' + busyAttr('book-status:' + b.id) + '>' + esc(STATUS_LABELS[s]) + '</button>';
     }).join('') + '</div>'
-    + (b.status === 'want' ? '<div class="bk-actions"><button type="button" class="btn tonal" data-act="book-pin" data-id="' + id + '" data-focus-key="book-pin"'
+    + (b.status === 'want' && rel && !b.pinned ? '<p class="sub">You can add it to Up next once it\'s out.</p>'
+      : b.status === 'want' ? '<div class="bk-actions"><button type="button" class="btn tonal" data-act="book-pin" data-id="' + id + '" data-focus-key="book-pin"'
       + busyAttr('book-pin:' + b.id) + '>' + (b.pinned ? 'Take off Up next' : 'Move to Up next') + '</button></div>' : '')
     + '</section>';
   // More shows only when the clamped text overflows (AFTER_RENDER.book measures it); an open one stays open across redraws.
@@ -5054,7 +5189,7 @@ SCREENS.edit = function () {
     + Object.keys(SOURCE_LABELS).map(function (s) { return '<option value="' + s + '"' + (EDIT.source === s ? ' selected' : '') + '>' + esc(SOURCE_LABELS[s]) + '</option>'; }).join('') + '</select></label>'
     + '<div class="toggle-row"><span id="e-own-l">I own this book</span><button type="button" class="switch" role="switch" aria-checked="' + EDIT.owned + '" aria-labelledby="e-own-l" data-act="edit-owned" data-focus-key="edit-owned"></button></div>'
     + '<div class="row2">' + f('isbn13', 'ISBN-13', ' inputmode="numeric" autocomplete="off"') + f('isbn10', 'ISBN-10', ' autocomplete="off"') + '</div>'
-    + '<div class="row2">' + f('publisher', 'Publisher', ' autocomplete="off"') + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + '</div>'
+    + '<div class="row2">' + f('publisher', 'Publisher', ' autocomplete="off"') + '<div class="date-field">' + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + dateBtn() + '</div>' + '</div>'
     + '<div class="row2">' + f('series', 'Series', ' autocomplete="off"') + f('seriesNumber', 'Number in series', ' type="number" inputmode="decimal" min="0" step="any"') + '</div>' + seriesSuggBox('edit', m.series)
     + f('language', 'Language', ' autocomplete="off" placeholder="en"')
     + '<label class="field"><span>Description</span><textarea class="input" id="e-description" data-draft="edit.description" rows="4">' + esc(m.description) + '</textarea></label>'
@@ -5187,6 +5322,7 @@ Object.assign(ACTIONS, {
   'book-pin': function (el) {
     const b = bookFromEl(el); if (!b || b.status !== 'want') return;
     const pin = !b.pinned;
+    if (pin && soonInfo(b)) { toast(NOT_OUT_MSG); return; }
     if (pin && pinnedWantCount() >= MAX_PINS) { toast('Up next holds ' + MAX_PINS + ' books. Take one off first.'); return; }
     haptic();
     const patch = pin ? { pinned: true, order: Core.pinOrder(S.books, b.id) } : { pinned: false };
@@ -5266,6 +5402,7 @@ Object.assign(ACTIONS, {
   'next-pin': function (el) {   // pins only, with the same limit, patch and toasts as 'book-pin'
     const b = bookFromEl(el);
     if (!NEXT || !b || b.status !== 'want' || b.pinned || NEXT.pinnedId === b.id) return;
+    if (soonInfo(b)) { toast(NOT_OUT_MSG); return; }
     if (pinnedWantCount() >= MAX_PINS) { toast('Up next holds ' + MAX_PINS + ' books. Take one off first.'); repaintNextInSeries(); return; }
     haptic(); el.disabled = true;
     return Store.update('books', b.id, { pinned: true, order: Core.pinOrder(S.books, b.id) })
@@ -5661,7 +5798,7 @@ function manualHtml() {
     + f('subtitle', 'Subtitle', ' autocomplete="off"')
     + f('authors', 'Authors (separate with commas)', ' autocomplete="off"')
     + '<div class="row2">' + f('isbn13', 'ISBN-13', ' inputmode="numeric" autocomplete="off"') + f('isbn10', 'ISBN-10', ' autocomplete="off"') + '</div>'
-    + '<div class="row2">' + f('publisher', 'Publisher', ' autocomplete="off"') + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + '</div>'
+    + '<div class="row2">' + f('publisher', 'Publisher', ' autocomplete="off"') + '<div class="date-field">' + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + dateBtn() + '</div>' + '</div>'
     + '<div class="row2">' + f('pageCount', 'Page count', num)
     + (S.settings.showLocations ? f('kindleLocations', 'Kindle locations', num) : '') + '</div>'
     + tagBlock('manual', f('tags', 'Genres / tags (separate with commas)', ' autocomplete="off"'), m.tags)
@@ -5839,6 +5976,28 @@ function readingByRecent() {
   });
 }
 function pinnedWantCount() { return S.books.filter(function (b) { return b.status === 'want' && b.pinned; }).length; }
+// 2.3 Coming soon: a want book whose publishedDate is after today (Core.releaseInfo reads the date).
+const NOT_OUT_MSG = 'It\'s not out yet. You can add it to Up next once it\'s out.';
+function todayKeyNow() { return Core.dayKey(Date.now(), S.settings.dayEndsHour); }
+function soonInfo(b, todayKey) {   // release info while the book is coming soon, else null
+  if (!b || b.status !== 'want') return null;
+  const r = Core.releaseInfo(b.publishedDate, todayKey || todayKeyNow());
+  return r && r.soon ? r : null;
+}
+// Gold "Out now!" cards (Core.outNow: up to 2, for 14 days from release, until pinned or dismissed).
+function homeOutNow(todayKey) {
+  return Core.outNow(S.books, todayKey).map(function (nb) {
+    const b = S.booksById[nb.id] || nb, id = esc(b.id), r = Core.releaseInfo(b.publishedDate, todayKey);
+    return '<section class="card outnow" data-o="outnow" aria-label="' + esc('Out now: ' + (b.title || 'Untitled')) + '">'
+      + '<button type="button" class="on-cover" data-go="book" data-id="' + id + '" aria-label="' + esc(bookLabel(b)) + '">' + coverEl(b, 's') + '</button>'
+      + '<div class="on-body"><p class="on-kick">Out now!</p>'
+      + '<h2><button type="button" class="on-title" data-go="book" data-id="' + id + '">' + esc(b.title || 'Untitled') + '</button></h2>'
+      + (b.authors.length ? '<p class="sub">' + esc(b.authors.join(', ')) + '</p>' : '')
+      + '<p class="sub">' + esc(r ? r.cameLabel : '') + '</p>'
+      + '<button type="button" class="btn on-pin" data-act="book-pin" data-id="' + id + '"' + busyAttr('book-pin:' + b.id) + '>Move to Up next</button></div>'
+      + '<button type="button" class="iconbtn on-x" data-act="out-dismiss" data-id="' + id + '" aria-label="Dismiss" title="Dismiss"' + busyAttr('out-dismiss:' + b.id) + '>✕\uFE0E</button></section>';
+  }).join('');
+}
 function homeHero(h, now) {
   if (h.mode === 'empty') {
     return '<section class="card hero hero-empty" data-o="hero"><div class="hero-pip">' + ART.pipRead + '</div>'
@@ -5906,9 +6065,9 @@ function shelfHead(title, extra, seeStatus, n) {
   return '<div class="shelf-h"><h3>' + esc(title) + (extra ? ' <span class="sub">' + esc(extra) + '</span>' : '') + '</h3>'
     + (seeStatus && n ? '<button type="button" class="see" data-act="home-see" data-v="' + seeStatus + '">See all ' + n + ' →</button>' : '') + '</div>';
 }
-function shelfItem(b, size, inner, tag, drag) {
+function shelfItem(b, size, inner, tag, drag, label) {
   return '<div class="sh-item ' + size + '" data-id="' + esc(b.id) + '"' + (drag ? ' data-drag="1"' : '') + '>'
-    + '<button type="button" class="sh-cover" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b)) + '">' + coverEl(b, 'm') + '</button>'
+    + '<button type="button" class="sh-cover" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(label || bookLabel(b)) + '">' + coverEl(b, 'm') + '</button>'
     + inner + (tag ? '<div class="sh-tag">' + tag + '</div>' : '') + '</div>';
 }
 function bagBadge(b) {
@@ -5928,7 +6087,10 @@ function homeShelves(h, now) {
         return shelfItem(b, 'r', badge + play, tag, false);
       }).join('') + '</div><div class="plank"></div></section>';
   }
-  const want = Core.upNext(S.books);
+  // Coming-soon books leave Want to read (and its count) for their own shelf; one already pinned stays in Up next.
+  const tk = todayKeyNow();
+  const want = Core.upNext(S.books).filter(function (b) { return b.pinned || !soonInfo(b, tk); });
+  const nWant = want.filter(function (b) { return !soonInfo(b, tk); }).length;
   if (want.length) {
     const pinned = want.filter(function (b) { return b.pinned; }), rest = want.filter(function (b) { return !b.pinned; });
     out += '<section class="shelf" data-o="shelf">' + shelfHead('Up next', '', '', 0)
@@ -5936,11 +6098,20 @@ function homeShelves(h, now) {
         return shelfItem(b, 'n', bagBadge(b), '', true);
       }).join('') + (pinned.length ? '' : '<p class="sh-hint sub">Hold a book in Want to read and drag it up here (up to ' + MAX_PINS + ').</p>')
       + '<div class="pot">' + ART.pipRead + '</div></div><div class="plank"></div></section>';
-    out += '<section class="shelf want" data-o="shelf">' + shelfHead('Want to read', '', 'want', want.length)
+    out += '<section class="shelf want" data-o="shelf">' + shelfHead('Want to read', '', 'want', nWant)
       + '<div class="pot back" aria-hidden="true">' + ART.pipWater + ART.plant + '</div>'
       + '<div class="books" data-list="want">' + rest.map(function (b) {
         return shelfItem(b, 'w', bagBadge(b), '', true);
       }).join('') + '<p class="sh-hint sub">Drag a book down here to take it off Up next.</p></div><div class="plank"></div></section>';
+  }
+  const soon = Core.comingSoon(S.books, tk);
+  if (soon.length) {
+    out += '<section class="shelf soon" data-o="shelf"><div class="shelf-h"><h3>Coming soon</h3>'
+      + '<button type="button" class="see" data-go="soon">See all ' + soon.length + ' →</button></div>'
+      + '<div class="books" data-list="soon">' + soon.map(function (nb) {
+        const b = S.booksById[nb.id] || nb, r = Core.releaseInfo(b.publishedDate, tk);
+        return shelfItem(b, 'w', bagBadge(b) + '<span class="ribbon" aria-hidden="true">' + esc(r.short) + '</span>', '', false, bookLabel(b) + ', ' + r.label);
+      }).join('') + '</div><div class="plank"></div></section>';
   }
   return out;
 }
@@ -5978,8 +6149,29 @@ SCREENS.home = function () {
     ? '<button type="button" class="btn tonal" disabled>✓ You read today</button>'
     : '<button type="button" class="btn tonal" data-act="home-tick"' + busyAttr('home-tick') + '>✓ I read today</button><span class="sub">for untimed reading</span>') + '</div>';
   const picker = '<button type="button" class="btn ghost picker-btn" data-act="home-picker" data-o="picker">What should I read next?</button>';
-  return top + homeReview() + homeNudge(now) + '<div class="home-grid"><div class="home-main">' + homeHero(h, now) + homeShelves(h, now) + today + picker + '</div>'
+  return top + homeReview() + homeNudge(now) + '<div class="home-grid"><div class="home-main">' + homeOutNow(todayKey) + homeHero(h, now) + homeShelves(h, now) + today + picker + '</div>'
     + '<aside class="home-side">' + homeTiles(now, todayKey, readSet) + homeWeek(todayKey, readSet, Core.streak(S.sessions, st, now).rest, st.weekStart) + homeHighlights(todayKey) + '</aside></div>';
+};
+
+// -- Coming soon page (2.3): month by month, soonest first; year-only books after that year's months --
+SCREENS.soon = function () {
+  const head = backHeader(TITLES.soon);
+  if (!S.user) return head + '<p class="status">Loading…</p>';
+  const tk = todayKeyNow(), list = Core.comingSoon(S.books, tk);
+  if (!list.length) return head + pipEmpty(ART.pipEdge, 'Nothing coming soon', 'Give a book on your Want to read list a release date after today and it shows up here.');
+  let html = '', group = '';
+  list.forEach(function (nb) {
+    const b = S.booksById[nb.id] || nb, r = Core.releaseInfo(b.publishedDate, tk);
+    if (r.groupKey !== group) {
+      html += (group ? '</ul>' : '') + '<h3 class="tl-month">' + esc(r.groupLabel) + '</h3><ul class="tl-list">';
+      group = r.groupKey;
+    }
+    html += '<li><button type="button" class="tl-row" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b) + ', ' + r.label) + '">'
+      + '<span class="tl-date" aria-hidden="true"><b>' + (r.day ? esc(r.day) : '—') + '</b>' + (r.mon ? '<span>' + esc(r.mon) + '</span>' : '') + '</span>'
+      + coverEl(b, 's') + '<span class="meta"><span class="t">' + esc(b.title || 'Untitled') + '</span>'
+      + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '') + '</span></button></li>';
+  });
+  return head + html + '</ul><p class="sub tl-foot">Books move to Want to read on the day they come out.</p>';
 };
 
 // -- "What should I read next?" sheet --
@@ -6044,7 +6236,7 @@ let DRAG = null;
 let suppressClickUntil = 0;
 function dragItems(list) { return Array.prototype.slice.call(list.querySelectorAll('.sh-item[data-drag]')); }
 function dragShelfBooks(kind) {
-  return Core.upNext(S.books).filter(function (b) { return kind === 'next' ? b.pinned : !b.pinned; });
+  return Core.upNext(S.books).filter(function (b) { return kind === 'next' ? b.pinned : !b.pinned && !soonInfo(b); });
 }
 function dragActivate() {
   const d = DRAG;
@@ -6082,7 +6274,9 @@ function dragMove(x, y) {
     const target = dragTargetList(y);
     if (target !== d.list) {
       const toNext = target.getAttribute('data-list') === 'next';
-      if (toNext && d.kind !== 'next' && pinnedWantCount() >= MAX_PINS) {
+      if (toNext && d.kind !== 'next' && soonInfo(S.booksById[d.id])) {
+        if (!d.warned) { d.warned = true; toast(NOT_OUT_MSG); }
+      } else if (toNext && d.kind !== 'next' && pinnedWantCount() >= MAX_PINS) {
         if (!d.warned) { d.warned = true; toast('Up next holds ' + MAX_PINS + ' books — move one down first'); }
       } else {
         d.list.classList.remove('drag-on');
@@ -6185,6 +6379,21 @@ AFTER_RENDER.home = function () {
 };
 
 Object.assign(ACTIONS, {
+  'out-dismiss': function (el) {   // remembers the date it was dismissed for, so a new date brings the card back
+    const b = bookFromEl(el); if (!b) return;
+    haptic();
+    return Store.update('books', b.id, { releaseSeen: b.publishedDate })
+      .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+  },
+  'pick-date': function (el) {   // opens the native date picker under the button; setPickedDate copies the pick in
+    const wrap = el.closest('.date-field');
+    const nat = wrap && wrap.querySelector('.date-native'), txt = wrap && wrap.querySelector('input.input');
+    if (!nat || !txt) return;
+    const r = Core.releaseInfo(txt.value, todayKeyNow());
+    nat.value = r && r.kind === 'day' ? r.startKey : '';
+    try { if (typeof nat.showPicker === 'function') { nat.showPicker(); return; } } catch (e) {}
+    nat.focus(); nat.click();
+  },
   'home-start': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
   'home-play': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
   'home-see': function (el) {
@@ -6886,9 +7095,21 @@ document.addEventListener('input', function (e) {
   if (d === 'edit.tags' || d === 'manual.tags') paintTagHints(d.slice(0, -5), t.value);
   if (d === 'edit.series' || d === 'manual.series') paintSeriesHints(d.slice(0, -7), t.value);
 });
+// The Published field's calendar button (≥44px) + a visually covered native date input it opens.
+function dateBtn() {
+  return '<button type="button" class="date-btn" data-act="pick-date" aria-label="Pick a date" title="Pick a date">' + icon('calendar', 20) + '</button>'
+    + '<input type="date" class="date-native" tabindex="-1" aria-hidden="true">';
+}
+function setPickedDate(nat) {
+  const wrap = nat.closest('.date-field'), txt = wrap && wrap.querySelector('input.input');
+  if (!txt || !/^\d{4}-\d{2}-\d{2}$/.test(nat.value)) return;
+  txt.value = nat.value;
+  txt.dispatchEvent(new Event('input', { bubbles: true }));   // the input handler saves it to the draft
+}
 document.addEventListener('change', function (e) {
   const t = e.target;
   if (!t || !t.getAttribute) return;
+  if (t.classList && t.classList.contains('date-native')) { setPickedDate(t); return; }
   if (t.id === 'note-photo-in') { const f = t.files && t.files[0]; t.value = ''; if (f) addNotePhoto(f); return; }
   if (t.id === 'set-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) restoreFromFile(f); return; }
   if (t.id === 'cover-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) useCoverPhoto(f); return; }
