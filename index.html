@@ -282,6 +282,7 @@ a.btn{text-decoration:none}
 .stars-bg{color:var(--line)}
 .stars-fg{position:absolute;left:0;top:0;overflow:hidden;color:var(--brass)}
 .stars.sm{font-size:16px}
+.stars.md{font-size:26px}
 .stars.big{font-size:52px;padding:4px 0;min-height:56px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
 .stars.big .stars-fg{top:4px}
 .rate-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -711,9 +712,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 20;
+const APP_VERSION = 21;
 const PATCH_NOTES = [
-  {v:20, ver:'2.3', date:'2026-12-17', title:'Coming soon', notes:['Books that aren\'t out yet get their own Coming soon shelf, with a countdown.','Tap See all to see them month by month.','On release day, an Out now! card lets you move it to Up next.','Pick a release date with the new calendar button.','Lots of small fixes around tags, series, Up next and the year recap.']},
+  {v:21, ver:'2.3', date:'2026-12-17', title:'Coming soon', notes:['Books that aren\'t out yet get their own Coming soon shelf, with a countdown.','Tap See all to see them month by month.','On release day, an Out now! card lets you move it to Up next.','Pick a release date with the new calendar button.','Lots of small fixes around tags, series, Up next and the year recap.','Bigger stars on the book page.','Editing a session can start from where your last session ended.']},
   {v:18, ver:'2.2', date:'2026-12-16', title:'Tell Eric', notes:['A new speech-bubble button sits at the top right of every screen. Tap it to write Eric a note about something that\'s wrong, an idea, or something that looks off.','Notes are saved on your phone, along with the screen you were on. A small dot shows when some haven\'t been sent.','When you\'re ready, tap Send to Eric to send them all in one message by text, WhatsApp or email.','Settings is tidier: fewer cards, and the Bookmory tools are tucked away at the bottom.']},
   {v:17, ver:'2.1', date:'2026-12-15', title:'Year in Books', notes:['New Year in Books page: open it from the top of Stats. Pick any year to see your totals, your goal, every book you finished and your highlights.','Your year recap: tap through your year one screen at a time. It shows up once on its own around New Year, and you can replay it any time from the Year in Books page.','Small fix: when several months tie for most books, the recap no longer names one of them as your biggest month.','New: an Add books button on each Series page lists the author\'s other books that aren\'t in a series yet, so you can add them all at once.']},
   {v:14, ver:'2.0', date:'2026-12-14', title:'Series', notes:['Books can belong to a series. Tap the series on a book to see every book in order, how many you\'ve read and which one is next.','Set how many books a series has, and the ones you don\'t have yet show up with a Find button.','Typing a series on a book suggests the ones you already have. Then add the author\'s other books to it in one go.','Copy tags from one book to the rest of its series.','Finish a book in a series and Book Nook offers the next one: move it to Up next, or find it if you don\'t have it.','Library → Series lists all your series and how far you are in each.','Settings → Series lets you rename or merge series, and finds series written in titles, like "(Moon Court, #2)". You see the list first, and a backup is saved before anything changes.']},
@@ -845,6 +846,18 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       fromPos: num(s.fromPos), toPos: num(s.toPos), unit: oneOf(s.unit, UNITS),
       device: str(s.device), source: oneOf(s.source, SESSION_SOURCES), needsReview: bFalse(s.needsReview)
     };
+  };
+
+  // The toPos of the latest same-book, same-unit session that started strictly before `session`; null if none or not > 0.
+  Core.prevSessionEnd = function (sessions, session) {
+    if (!Array.isArray(sessions) || !session) return null;
+    let best = null;
+    for (const s of sessions) {
+      if (!s || s.bookId !== session.bookId || s.unit !== session.unit) continue;
+      if (!(num(s.start) < num(session.start))) continue;
+      if (!best || num(s.start) > num(best.start)) best = s;
+    }
+    return best && num(best.toPos) > 0 ? num(best.toPos) : null;
   };
 
   Core.normalizeOpenSession = function (raw) {
@@ -4311,15 +4324,15 @@ function starsHtml(v) {
   const w = Math.max(0, Math.min(5, fin(v))) / 5 * 100;
   return '<span class="stars-bg" aria-hidden="true">★★★★★</span><span class="stars-fg" aria-hidden="true" style="width:' + w + '%">★★★★★</span>';
 }
-function starsStatic(v) {
-  return '<span class="stars sm" role="img" aria-label="' + fmtNum(v) + ' stars">' + starsHtml(v) + '</span>';
+function starsStatic(v, size) {
+  return '<span class="stars ' + (size === 'md' ? 'md' : 'sm') + '" role="img" aria-label="' + fmtNum(v) + ' stars">' + starsHtml(v) + '</span>';
 }
 function hasOpenTimer(id) { return S.opens.some(function (o) { return o.bookId === id; }); }
 function readRow(b, r) {
   const head = r.status === 'read' ? 'Finished' : STATUS_LABELS[r.status] || '';
   const dates = [r.start > 0 ? fmtDate(r.start) : '', r.status === 'read' || r.status === 'dnf' ? fmtDate(r.finish) : ''].filter(Boolean).join(' – ');
   return '<li class="row"><div class="row-main"><strong>' + esc(head) + '</strong>' + (dates ? '<span class="sub">' + esc(dates) + '</span>' : '') + '</div>'
-    + (r.status === 'read' && r.rating > 0 ? starsStatic(r.rating) : '')
+    + (r.status === 'read' && r.rating > 0 ? starsStatic(r.rating, 'md') : '')
     + (r.status === 'dnf' ? '<p class="sub">Stopped at ' + esc(posShort(b.unit, r.dnfPos)) + (r.dnfReason ? ' · ' + esc(r.dnfReason) : '') + '</p>' : '')
     + (r.review ? '<p class="review">' + esc(r.review) + '</p>' : '') + '</li>';
 }
@@ -4871,13 +4884,18 @@ function askOpen() {
 function sessById(id) { return S.sessions.find(function (s) { return s.id === id; }) || null; }
 function openSessSheet(s, mode) {
   const b = Object.assign({}, S.booksById[s.bookId] || {}, { unit: s.unit });
-  TD = { kind: mode, sessionId: s.id, mins: String(Math.max(1, Math.round(s.durationMs / 60000))), from: posStr(s.fromPos), to: posStr(s.toPos) };
+  const prevEnd = mode === 'edit' ? Core.prevSessionEnd(S.sessions, s) : null;
+  const from = !(s.fromPos > 0) && prevEnd !== null ? prevEnd : s.fromPos;
+  TD = { kind: mode, sessionId: s.id, mins: String(Math.max(1, Math.round(s.durationMs / 60000))), from: posStr(from), to: posStr(s.toPos), prevEnd: prevEnd };
+  const startChip = prevEnd !== null && readPos(TD.from) !== readPos(posStr(prevEnd))
+    ? '<button type="button" class="btn tonal small" id="td-from-prev" data-act="sess-from-prev">Start at ' + esc(posShort(s.unit, prevEnd)) + ' (where the last session ended)</button>' : '';
   const when = '<p class="sub">' + esc(fmtDate(s.start) + ', ' + clockTime(s.start)) + '</p>';
   sheet(mode === 'trim'
     ? '<h3>Trim session</h3>' + when + '<p class="sub">The timer ran ' + esc(fmtDur(s.durationMs)) + '. How long did you actually read?</p>' + minsInput('Minutes you read', 'sess-save')
       + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button><button type="button" class="btn" data-act="sess-save">Save</button></div>'
     : '<h3>Edit session</h3>' + when + minsInput('Minutes', 'sess-save')
       + '<div class="row2">' + posInput(b, 'from', TD.from, 'sess-save', 'td-from', 'From') + posInput(b, 'to', TD.to, 'sess-save', 'td-to', 'To') + '</div>'
+      + startChip
       + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button><button type="button" class="btn" data-act="sess-save">Save</button></div>');
 }
 function openManualSheet(b) {
@@ -5021,6 +5039,12 @@ Object.assign(ACTIONS, {
     if (!ok) return;
     try { await Store.remove('sessions', id); } catch (err) { console.error(err); toast('Couldn\'t delete. Try again.'); return; }
     toast('Session deleted');
+  },
+  'sess-from-prev': function () {
+    if (!TD || TD.kind !== 'edit' || TD.prevEnd === null || TD.prevEnd === undefined) return;
+    TD.from = posStr(TD.prevEnd);
+    const el = document.getElementById('td-from'); if (el) el.value = TD.from;
+    const chip = document.getElementById('td-from-prev'); if (chip) chip.hidden = true;
   },
   'sess-save': function () {
     if (!TD || (TD.kind !== 'edit' && TD.kind !== 'trim')) return;
