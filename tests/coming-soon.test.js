@@ -245,7 +245,7 @@ test('home: Out now! card, Move to Up next uses book-pin, Dismiss button; dismis
   assert.match(page, /A\. Writer/);
   assert.match(page, /Came out [A-Z][a-z]{2}, [A-Z][a-z]{2} \d+/);
   assert.match(page, /data-act="book-pin" data-id="o1"[^>]*>Move to Up next</);
-  assert.match(page, /data-act="out-dismiss" data-id="o1" aria-label="Dismiss"/);
+  assert.match(page, /data-act="out-dismiss" data-id="o1" data-focus-key="out-x-o1" aria-label="Dismiss"/);
   assert.doesNotMatch(page, /data-id="seen"|data-id="pinned"/);
   assert.ok((page.match(/class="card outnow"/g) || []).length <= 2);
 });
@@ -285,7 +285,7 @@ test('wiring: route, pin guards, book page line, date picker, library', () => {
   assert.match(uiFn('dateBtn'), /class="date-btn" data-act="pick-date" aria-label="Pick a date"/);
   assert.match(uiFn('dateBtn'), /<input type="date" class="date-native" tabindex="-1" aria-hidden="true">/);
   assert.match(html, /\.date-btn,\.date-native\{position:absolute;right:2px;bottom:2px;width:44px;height:44px\}/);
-  assert.match(html, /if \(t\.classList && t\.classList\.contains\('date-native'\)\) \{ setPickedDate\(t\); return; \}/);
+  assert.match(html, /if \(t\.classList && t\.classList\.contains\('date-native'\)\) \{ setPickedDate\(t\); leaveDateNative\(t\); return; \}/);
   assert.match(uiFn('libListHtml'), /'<span class="lib-out">' \+ esc\(rel\.outLabel\) \+ '<\/span>'/);
   assert.match(html, /\+ homeOutNow\(todayKey\) \+ homeHero\(h, now\)/);
 });
@@ -304,4 +304,96 @@ test('every inline <script> block parses', () => {
   const blocks = [...html.matchAll(/<script id="([^"]+)">([\s\S]*?)<\/script>/g)];
   assert.ok(blocks.length >= 6);
   blocks.forEach(function (m) { assert.doesNotThrow(function () { new vm.Script(m[2], { filename: m[1] }); }, m[1]); });
+});
+
+// ---- review fixes ----
+test('outNow: only books added before their release day (createdAt as a day key with dayEndsHour)', () => {
+  const at = function (iso) { return Date.parse(iso); };
+  const day = '2027-01-12';
+  const before = bk('before', { publishedDate: '2027-01-08', createdAt: at('2027-01-07T12:00:00Z') });
+  const onDay = bk('onday', { publishedDate: '2027-01-08', createdAt: at('2027-01-08T12:00:00Z') });
+  const after = bk('after', { publishedDate: '2027-01-08', createdAt: at('2027-01-10T12:00:00Z') });
+  assert.deepEqual(ids(Core.outNow([before, onDay, after], day, 0)), ['before']);
+  // A missing or 0 createdAt counts as added before, so older books still get the card.
+  const none = bk('none', { publishedDate: '2027-01-08' }); delete none.createdAt;
+  const zero = bk('zero', { publishedDate: '2027-01-09', createdAt: 0 });
+  assert.deepEqual(ids(Core.outNow([none, zero], day, 0)), ['none', 'zero']);
+  // 2 a.m. on release day still belongs to the day before when the day ends at 3.
+  const late = bk('late', { publishedDate: '2027-01-08', createdAt: at('2027-01-08T02:00:00Z') });
+  assert.deepEqual(ids(Core.outNow([late], day, 3)), ['late']);
+  assert.deepEqual(ids(Core.outNow([late], day, 0)), []);
+  // A vague date: added inside the month it came out is not "before".
+  const m = bk('m', { publishedDate: '2027-05', createdAt: at('2027-05-20T12:00:00Z') });
+  assert.deepEqual(ids(Core.outNow([m], '2027-06-01', 0)), ['m']);
+  const m2 = bk('m2', { publishedDate: '2027-05', createdAt: at('2027-06-01T12:00:00Z') });
+  assert.deepEqual(ids(Core.outNow([m2], '2027-06-02', 0)), []);
+});
+function nextCtx(books) {
+  const byId = {};
+  books.forEach(function (b) { byId[b.id] = Core.normalizeBook(b); });
+  const ctx = {
+    Core: Core, S: { books: Object.keys(byId).map(function (k) { return byId[k]; }), booksById: byId, settings: { dayEndsHour: 3 } },
+    NEXT_PICK: { maxPages: 0, format: '', tag: '', resultId: '' }, FORMAT_ORDER: [], FORMAT_LABELS: {},
+    chip: function () { return ''; }, coverEl: function () { return ''; }, icon: function () { return ''; }, fmtNum: String
+  };
+  vm.runInNewContext(['esc', 'todayKeyNow', 'soonInfo', 'nextSheetHtml', 'runNextPick'].map(uiFn).join('\n'), ctx);
+  return ctx;
+}
+test('What should I read next? never offers a coming-soon book', () => {
+  const ctx = nextCtx([bk('out', { publishedDate: '2020-09-15' }), bk('soon1', { publishedDate: addDays(TODAY, 3) }), bk('soon2', { publishedDate: String(+TODAY.slice(0, 4) + 1) })]);
+  for (let i = 0; i < 30; i++) { ctx.NEXT_PICK.resultId = ''; ctx.runNextPick(); assert.equal(ctx.NEXT_PICK.resultId, 'out'); }
+  const only = nextCtx([bk('soon1', { publishedDate: addDays(TODAY, 3) })]);
+  only.runNextPick(); assert.equal(only.NEXT_PICK.resultId, '-');
+  only.NEXT_PICK.resultId = '';
+  const sheetHtml = only.nextSheetHtml();
+  assert.match(sheetHtml, /Add books to Want to read first/);
+  assert.doesNotMatch(sheetHtml, /data-act="nxt-go"/);
+});
+test('series: a coming-soon next book shows "Comes out" instead of Move to Up next (Series page and Finished sheet)', () => {
+  const y = +TODAY.slice(0, 4) + 1;
+  function run(book, code, extra) {
+    const b = Core.normalizeBook(book), ctx = Object.assign({
+      Core: Core, S: { books: [b], booksById: { [b.id]: b }, settings: { dayEndsHour: 3 } }, MAX_PINS: 2,
+      STATUS_LABELS: { want: 'Want to read' }, busyAttr: function () { return ''; }, pinnedWantCount: function () { return 0; }
+    }, extra || {});
+    vm.runInNewContext(['esc', 'todayKeyNow', 'soonInfo', 'comesOutText', 'seriesNextHtml', 'nextInSeriesHtml'].map(uiFn).join('\n') + '\nthis.out = (' + code + ')();', ctx);
+    return ctx.out;
+  }
+  const soon = bk('s', { title: 'Book 3', publishedDate: y + '-05' });
+  const page = run(soon, 'function () { return seriesNextHtml({ next: { number: 3, book: S.books[0] } }); }');
+  assert.match(page, /<span class="sub">Comes out May \d{4}<\/span>/);
+  assert.doesNotMatch(page, /series-pin/);
+  const sh = run(soon, 'function () { return nextInSeriesHtml(); }', { NEXT: { bookId: 's', number: 3, name: 'Saga', stopped: false } });
+  assert.match(sh, /<p class="sub">Comes out May \d{4}<\/p>/);
+  assert.doesNotMatch(sh, /next-pin/);
+  const yr = run(bk('y', { publishedDate: String(y) }), 'function () { return seriesNextHtml({ next: { number: 3, book: S.books[0] } }); }');
+  assert.match(yr, /Comes out sometime in \d{4}/);
+  const pinned = run(bk('p', { publishedDate: y + '-05', pinned: true }), 'function () { return seriesNextHtml({ next: { number: 3, book: S.books[0] } }); }');
+  assert.match(pinned, /In Up next/);
+  const out = run(bk('o', { publishedDate: '2020-09-15' }), 'function () { return seriesNextHtml({ next: { number: 3, book: S.books[0] } }); }');
+  assert.match(out, /data-act="series-pin"/);
+});
+test('home: only pinned coming-soon want books -> Up next shows, no empty Want to read shelf', () => {
+  const page = ui([bk('pin', { publishedDate: addDays(TODAY, 5), pinned: true, order: 1 })], 'function () { return homeShelves({ book: null }, Date.now()); }');
+  assert.match(page, /<h3>Up next/);
+  assert.doesNotMatch(page, /<h3>Want to read/);
+  const mixed = ui([bk('pin', { publishedDate: addDays(TODAY, 5), pinned: true, order: 1 }), bk('w')], 'function () { return homeShelves({ book: null }, Date.now()); }');
+  assert.match(mixed, /<h3>Want to read/);
+});
+test('wiring: Out now focus keys, narrow Published row, picker fallback', () => {
+  const page = ui([bk('o1', { publishedDate: addDays(TODAY, -2) })], 'function () { return homeOutNow(todayKeyNow()); }');
+  assert.match(page, /data-act="book-pin" data-id="o1" data-focus-key="out-pin-o1"/);
+  assert.match(page, /data-act="out-dismiss" data-id="o1" data-focus-key="out-x-o1"/);
+  assert.match(uiFn('homeHero'), /data-act="home-picker" data-v="now" data-focus-key="hero-main"/);
+  assert.match(uiFn('homeHero'), /data-act="home-start" data-id="' \+ id \+ '" data-focus-key="hero-main"/);
+  assert.match(uiFn('outNowFocus'), /holdFocus\(btn \? btn\.getAttribute\('data-focus-key'\) : 'hero-main', p\)/);
+  assert.match(html, /'out-dismiss': function \(el\) \{[\s\S]*?outNowFocus\(el, p\);\n\s*return p;/);
+  assert.match(html, /'book-pin': function \(el\) \{[\s\S]*?outNowFocus\(el, p\);\n\s*return p;/);
+  assert.match(uiFn('render'), /restoreHeldFocus\(app\);/);
+  assert.equal(html.split('\'<div class="row2 pub-row">\' + f(\'publisher\'').length - 1, 2);
+  assert.match(html, /@media \(max-width:399\.98px\)\{ \.row2\.pub-row\{grid-template-columns:1fr\} \}/);
+  const pick = html.slice(html.indexOf("'pick-date': function"), html.indexOf("'home-start': function"));
+  assert.match(pick, /txt\.focus\(\);/);
+  assert.doesNotMatch(pick, /nat\.focus\(\)|nat\.click\(\)/);
+  assert.match(html, /setPickedDate\(t\); leaveDateNative\(t\); return;/);
 });

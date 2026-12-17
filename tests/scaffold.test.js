@@ -34,7 +34,7 @@ test('1.3: version, top patch note, Up next button and About card wiring', () =>
   assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v19';/);
   assert.match(html, /data-act="book-pin" data-id="' \+ id \+ '"[^\n]*\n\s*\+ busyAttr\('book-pin:' \+ b\.id\)/);
   assert.match(html, /'book-pin': function \(el\) \{[\s\S]*?pinnedWantCount\(\) >= MAX_PINS\) \{ toast\('Up next holds ' \+ MAX_PINS \+ ' books\. Take one off first\.'\); return; \}/);
-  assert.match(html, /const patch = pin \? \{ pinned: true, order: Core\.pinOrder\(S\.books, b\.id\) \} : \{ pinned: false \};\n\s*return Store\.update\('books', b\.id, patch\)/);
+  assert.match(html, /const patch = pin \? \{ pinned: true, order: Core\.pinOrder\(S\.books, b\.id\) \} : \{ pinned: false \};\n\s*const p = Store\.update\('books', b\.id, patch\)/);
   assert.match(html, /<section class="card about"><h3>About this book<\/h3><p class="desc' \+ \(descOpen \? '' : ' clamp'\) \+ '" id="bk-desc">/);
   assert.doesNotMatch(html, /description\.length > 240/);
   // More starts hidden; AFTER_RENDER.book shows it only when the clamped text overflows.

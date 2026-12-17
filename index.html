@@ -377,6 +377,7 @@ a.btn{text-decoration:none}
 .date-btn,.date-native{position:absolute;right:2px;bottom:2px;width:44px;height:44px}
 .date-btn{display:grid;place-items:center;border-radius:10px;color:var(--muted)}
 .date-native{opacity:0;pointer-events:none;border:0;padding:0}
+@media (max-width:399.98px){ .row2.pub-row{grid-template-columns:1fr} }   /* Publisher above Published: room for a full date + the calendar button */
 .pot{display:flex;align-items:flex-end;flex:none;margin-left:auto}
 .pot.back{position:absolute;right:6px;bottom:16px;z-index:0;margin:0;pointer-events:none}   /* behind the books: covers slide in front */
 .sh-item:not(:has(.sh-tag)){padding-bottom:0}
@@ -2943,13 +2944,16 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     }).filter(function (x) { return x.r && x.r.soon; }).sort(function (x, y) { return relCmp(x.r, y.r, x.b, y.b); })
       .map(function (x) { return x.b; });
   };
-  // Books for the Home "Out now!" card: want, not pinned, out for 0..13 days, not dismissed for this date.
+  // Books for the Home "Out now!" card: want, not pinned, out for 0..13 days, not dismissed for this date,
+  // and added before its release day (createdAt as a day key with dayEndsHour; a missing createdAt counts as before).
   // Earliest released first, at most 2.
-  Core.outNow = function (books, todayKey) {
+  Core.outNow = function (books, todayKey, dayEndsHour) {
     return (Array.isArray(books) ? books : []).map(Core.normalizeBook).map(function (b) {
       return { b: b, r: b.status === 'want' && !b.pinned ? Core.releaseInfo(b.publishedDate, todayKey) : null };
     }).filter(function (x) {
-      return !!x.r && x.r.daysOut >= 0 && x.r.daysOut <= 13 && x.b.releaseSeen !== x.b.publishedDate;
+      if (!x.r || x.r.daysOut < 0 || x.r.daysOut > 13 || x.b.releaseSeen === x.b.publishedDate) return false;
+      const added = x.b.createdAt > 0 ? Core.dayKey(x.b.createdAt, dayEndsHour) : '';
+      return !added || added < x.r.outKey;
     }).sort(function (x, y) {
       if (x.r.outKey !== y.r.outKey) return x.r.outKey < y.r.outKey ? -1 : 1;
       return relCmp(x.r, y.r, x.b, y.b);
@@ -3857,6 +3861,7 @@ function render() {
   const fn = SCREENS[route.name];
   app.innerHTML = fn ? fn() : header(TITLES[route.name] || '');
   if (AFTER_RENDER[route.name]) AFTER_RENDER[route.name]();
+  restoreHeldFocus(app);
   startTick();
 }
 const AFTER_RENDER = {};   // per-screen hooks that need the fresh DOM (e.g. re-attaching the camera)
@@ -4043,6 +4048,29 @@ function renderKeep() {
   render();
   const n = id ? document.getElementById(id) : fk ? document.querySelector('#app [data-focus-key="' + CSS.escape(fk) + '"]') : null;
   if (n) n.focus({ preventScroll: true });
+}
+// A control (by data-focus-key) that render() puts focus on while an action settles, when focus fell to <body>.
+let FOCUS_HOLD = '';
+function holdFocus(fk, p) {
+  FOCUS_HOLD = fk;
+  Promise.resolve(p).then(function () { setTimeout(function () { if (FOCUS_HOLD === fk) FOCUS_HOLD = ''; }, 0); });
+}
+function restoreHeldFocus(app) {
+  if (!FOCUS_HOLD) return;
+  const a = document.activeElement;
+  if (a && a !== document.body && document.contains(a)) return;   // focus is somewhere real: leave it
+  const n = app.querySelector('[data-focus-key="' + CSS.escape(FOCUS_HOLD) + '"]');
+  if (n) n.focus({ preventScroll: true });
+}
+// After Move to Up next / Dismiss on an Out now card (the card goes away): the next card's same button, else the hero's main button.
+function outNowFocus(el, p) {
+  const card = el && el.closest && el.closest('.outnow');
+  if (!card) return;
+  const others = Array.prototype.slice.call(document.querySelectorAll('#app .outnow')).filter(function (c) { return c !== card; });
+  const after = others.filter(function (c) { return card.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING; });
+  const next = after[0] || others[0];
+  const btn = next && next.querySelector(el.classList.contains('on-x') ? '.on-x' : '.on-pin');
+  holdFocus(btn ? btn.getAttribute('data-focus-key') : 'hero-main', p);
 }
 // A broken cover image falls back to the generated cover.
 document.addEventListener('error', function (e) {
@@ -5017,6 +5045,7 @@ function nextInSeriesHtml() {
   let note = '', main = '';
   if (!b) main = '<button type="button" class="btn" data-act="next-find">Find Book ' + n.number + '</button>';
   else if (b.status === 'want' && (b.pinned || b.id === n.pinnedId)) note = 'Already in Up next';
+  else if (b.status === 'want' && soonInfo(b)) note = comesOutText(soonInfo(b));
   else if (b.status === 'want' && pinnedWantCount() >= MAX_PINS) note = 'Up next is full';
   else if (b.status === 'want') main = '<button type="button" class="btn" data-act="next-pin" data-id="' + esc(b.id) + '">Move to Up next</button>';
   else if (b.status === 'reading' || b.status === 'paused') note = 'Reading now';
@@ -5189,7 +5218,7 @@ SCREENS.edit = function () {
     + Object.keys(SOURCE_LABELS).map(function (s) { return '<option value="' + s + '"' + (EDIT.source === s ? ' selected' : '') + '>' + esc(SOURCE_LABELS[s]) + '</option>'; }).join('') + '</select></label>'
     + '<div class="toggle-row"><span id="e-own-l">I own this book</span><button type="button" class="switch" role="switch" aria-checked="' + EDIT.owned + '" aria-labelledby="e-own-l" data-act="edit-owned" data-focus-key="edit-owned"></button></div>'
     + '<div class="row2">' + f('isbn13', 'ISBN-13', ' inputmode="numeric" autocomplete="off"') + f('isbn10', 'ISBN-10', ' autocomplete="off"') + '</div>'
-    + '<div class="row2">' + f('publisher', 'Publisher', ' autocomplete="off"') + '<div class="date-field">' + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + dateBtn() + '</div>' + '</div>'
+    + '<div class="row2 pub-row">' + f('publisher', 'Publisher', ' autocomplete="off"') + '<div class="date-field">' + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + dateBtn() + '</div>' + '</div>'
     + '<div class="row2">' + f('series', 'Series', ' autocomplete="off"') + f('seriesNumber', 'Number in series', ' type="number" inputmode="decimal" min="0" step="any"') + '</div>' + seriesSuggBox('edit', m.series)
     + f('language', 'Language', ' autocomplete="off" placeholder="en"')
     + '<label class="field"><span>Description</span><textarea class="input" id="e-description" data-draft="edit.description" rows="4">' + esc(m.description) + '</textarea></label>'
@@ -5326,8 +5355,10 @@ Object.assign(ACTIONS, {
     if (pin && pinnedWantCount() >= MAX_PINS) { toast('Up next holds ' + MAX_PINS + ' books. Take one off first.'); return; }
     haptic();
     const patch = pin ? { pinned: true, order: Core.pinOrder(S.books, b.id) } : { pinned: false };
-    return Store.update('books', b.id, patch).then(function () { toast(pin ? 'Moved to Up next' : 'Taken off Up next'); })
+    const p = Store.update('books', b.id, patch).then(function () { toast(pin ? 'Moved to Up next' : 'Taken off Up next'); })
       .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+    outNowFocus(el, p);
+    return p;
   },
   'desc-more': function (el) {
     const p = document.getElementById('bk-desc'); if (!p) return;
@@ -5798,7 +5829,7 @@ function manualHtml() {
     + f('subtitle', 'Subtitle', ' autocomplete="off"')
     + f('authors', 'Authors (separate with commas)', ' autocomplete="off"')
     + '<div class="row2">' + f('isbn13', 'ISBN-13', ' inputmode="numeric" autocomplete="off"') + f('isbn10', 'ISBN-10', ' autocomplete="off"') + '</div>'
-    + '<div class="row2">' + f('publisher', 'Publisher', ' autocomplete="off"') + '<div class="date-field">' + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + dateBtn() + '</div>' + '</div>'
+    + '<div class="row2 pub-row">' + f('publisher', 'Publisher', ' autocomplete="off"') + '<div class="date-field">' + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + dateBtn() + '</div>' + '</div>'
     + '<div class="row2">' + f('pageCount', 'Page count', num)
     + (S.settings.showLocations ? f('kindleLocations', 'Kindle locations', num) : '') + '</div>'
     + tagBlock('manual', f('tags', 'Genres / tags (separate with commas)', ' autocomplete="off"'), m.tags)
@@ -5984,9 +6015,10 @@ function soonInfo(b, todayKey) {   // release info while the book is coming soon
   const r = Core.releaseInfo(b.publishedDate, todayKey || todayKeyNow());
   return r && r.soon ? r : null;
 }
+function comesOutText(r) { return 'Comes out ' + r.label.replace(/^Sometime/, 'sometime'); }
 // Gold "Out now!" cards (Core.outNow: up to 2, for 14 days from release, until pinned or dismissed).
 function homeOutNow(todayKey) {
-  return Core.outNow(S.books, todayKey).map(function (nb) {
+  return Core.outNow(S.books, todayKey, S.settings.dayEndsHour).map(function (nb) {
     const b = S.booksById[nb.id] || nb, id = esc(b.id), r = Core.releaseInfo(b.publishedDate, todayKey);
     return '<section class="card outnow" data-o="outnow" aria-label="' + esc('Out now: ' + (b.title || 'Untitled')) + '">'
       + '<button type="button" class="on-cover" data-go="book" data-id="' + id + '" aria-label="' + esc(bookLabel(b)) + '">' + coverEl(b, 's') + '</button>'
@@ -5994,15 +6026,15 @@ function homeOutNow(todayKey) {
       + '<h2><button type="button" class="on-title" data-go="book" data-id="' + id + '">' + esc(b.title || 'Untitled') + '</button></h2>'
       + (b.authors.length ? '<p class="sub">' + esc(b.authors.join(', ')) + '</p>' : '')
       + '<p class="sub">' + esc(r ? r.cameLabel : '') + '</p>'
-      + '<button type="button" class="btn on-pin" data-act="book-pin" data-id="' + id + '"' + busyAttr('book-pin:' + b.id) + '>Move to Up next</button></div>'
-      + '<button type="button" class="iconbtn on-x" data-act="out-dismiss" data-id="' + id + '" aria-label="Dismiss" title="Dismiss"' + busyAttr('out-dismiss:' + b.id) + '>✕\uFE0E</button></section>';
+      + '<button type="button" class="btn on-pin" data-act="book-pin" data-id="' + id + '" data-focus-key="out-pin-' + id + '"' + busyAttr('book-pin:' + b.id) + '>Move to Up next</button></div>'
+      + '<button type="button" class="iconbtn on-x" data-act="out-dismiss" data-id="' + id + '" data-focus-key="out-x-' + id + '" aria-label="Dismiss" title="Dismiss"' + busyAttr('out-dismiss:' + b.id) + '>✕\uFE0E</button></section>';
   }).join('');
 }
 function homeHero(h, now) {
   if (h.mode === 'empty') {
     return '<section class="card hero hero-empty" data-o="hero"><div class="hero-pip">' + ART.pipRead + '</div>'
       + '<div class="hero-body"><h2>What\'s next?</h2><p class="sub">' + (S.books.length ? 'Nothing on the go right now.' : 'Your shelves are empty. Add a book to get started.') + '</p>'
-      + '<div class="hero-acts"><button type="button" class="btn" data-act="home-picker" data-v="now">Pick for me</button>'
+      + '<div class="hero-acts"><button type="button" class="btn" data-act="home-picker" data-v="now" data-focus-key="hero-main">Pick for me</button>'
       + '<button type="button" class="btn tonal" data-go="add">' + icon('plus', 18) + 'Add a book</button></div></div></section>';
   }
   const b = S.booksById[h.book.id] || h.book, id = esc(b.id);
@@ -6022,7 +6054,7 @@ function homeHero(h, now) {
     + (reading ? '<p class="hero-line">' + esc(progressText(b)) + '</p>' : (b.pageCount > 0 ? '<p class="hero-line">' + esc(fmtNum(b.pageCount)) + ' pages</p>' : ''))
     + (showPred ? '<p class="sub">' + esc(fmtDur(pred.msLeft)) + ' left · done ~' + esc(shortDate(pred.finishDate)) + '</p>' : '')
     + '</div>'
-    + '<button type="button" class="btn hero-go" data-act="home-start" data-id="' + id + '">' + icon('play', 20) + (hasOpenTimer(b.id) ? 'Resume' : 'Start reading') + '</button></section>';
+    + '<button type="button" class="btn hero-go" data-act="home-start" data-id="' + id + '" data-focus-key="hero-main">' + icon('play', 20) + (hasOpenTimer(b.id) ? 'Resume' : 'Start reading') + '</button></section>';
 }
 function homeTiles(now, todayKey, readSet) {
   const st = S.settings, s = Core.streak(S.sessions, st, now), lit = readSet.has(todayKey);
@@ -6098,7 +6130,7 @@ function homeShelves(h, now) {
         return shelfItem(b, 'n', bagBadge(b), '', true);
       }).join('') + (pinned.length ? '' : '<p class="sh-hint sub">Hold a book in Want to read and drag it up here (up to ' + MAX_PINS + ').</p>')
       + '<div class="pot">' + ART.pipRead + '</div></div><div class="plank"></div></section>';
-    out += '<section class="shelf want" data-o="shelf">' + shelfHead('Want to read', '', 'want', nWant)
+    if (nWant) out += '<section class="shelf want" data-o="shelf">' + shelfHead('Want to read', '', 'want', nWant)
       + '<div class="pot back" aria-hidden="true">' + ART.pipWater + ART.plant + '</div>'
       + '<div class="books" data-list="want">' + rest.map(function (b) {
         return shelfItem(b, 'w', bagBadge(b), '', true);
@@ -6176,7 +6208,8 @@ SCREENS.soon = function () {
 
 // -- "What should I read next?" sheet --
 function nextSheetHtml() {
-  const want = S.books.filter(function (b) { return b.status === 'want'; });
+  const tk = todayKeyNow();
+  const want = S.books.filter(function (b) { return b.status === 'want' && !soonInfo(b, tk); });   // never a book that isn't out yet
   const fmts = FORMAT_ORDER.filter(function (f) { return want.some(function (b) { return b.formats.indexOf(f) >= 0; }); });
   const tags = {};
   want.forEach(function (b) { b.tags.forEach(function (t) { tags[t] = true; }); });
@@ -6208,9 +6241,10 @@ function nextSheetHtml() {
 }
 function runNextPick() {
   const filter = { maxPages: NEXT_PICK.maxPages, format: NEXT_PICK.format, tag: NEXT_PICK.tag };
-  const prev = NEXT_PICK.resultId;
-  let b = Core.pickNext(S.books, filter);
-  for (let i = 0; i < 5 && b && b.id === prev; i++) b = Core.pickNext(S.books, filter);   // a different book when there is one
+  const prev = NEXT_PICK.resultId, tk = todayKeyNow();
+  const books = S.books.filter(function (x) { return !soonInfo(x, tk); });   // never a book that isn't out yet
+  let b = Core.pickNext(books, filter);
+  for (let i = 0; i < 5 && b && b.id === prev; i++) b = Core.pickNext(books, filter);   // a different book when there is one
   NEXT_PICK.resultId = b ? b.id : '-';
 }
 function openNextSheet(now) {
@@ -6382,8 +6416,10 @@ Object.assign(ACTIONS, {
   'out-dismiss': function (el) {   // remembers the date it was dismissed for, so a new date brings the card back
     const b = bookFromEl(el); if (!b) return;
     haptic();
-    return Store.update('books', b.id, { releaseSeen: b.publishedDate })
+    const p = Store.update('books', b.id, { releaseSeen: b.publishedDate })
       .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+    outNowFocus(el, p);
+    return p;
   },
   'pick-date': function (el) {   // opens the native date picker under the button; setPickedDate copies the pick in
     const wrap = el.closest('.date-field');
@@ -6392,7 +6428,7 @@ Object.assign(ACTIONS, {
     const r = Core.releaseInfo(txt.value, todayKeyNow());
     nat.value = r && r.kind === 'day' ? r.startKey : '';
     try { if (typeof nat.showPicker === 'function') { nat.showPicker(); return; } } catch (e) {}
-    nat.focus(); nat.click();
+    txt.focus();   // no picker here: type the date instead
   },
   'home-start': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
   'home-play': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
@@ -7100,6 +7136,16 @@ function dateBtn() {
   return '<button type="button" class="date-btn" data-act="pick-date" aria-label="Pick a date" title="Pick a date">' + icon('calendar', 20) + '</button>'
     + '<input type="date" class="date-native" tabindex="-1" aria-hidden="true">';
 }
+// The covered date input never keeps focus: once its picker closes (picked or cancelled) focus goes to the Published text field.
+function leaveDateNative(nat) {
+  if (document.activeElement !== nat) return;
+  const wrap = nat.closest('.date-field'), txt = wrap && wrap.querySelector('input.input');
+  if (txt) txt.focus(); else nat.blur();
+}
+document.addEventListener('cancel', function (e) {
+  const t = e.target;
+  if (t && t.classList && t.classList.contains('date-native')) leaveDateNative(t);
+}, true);
 function setPickedDate(nat) {
   const wrap = nat.closest('.date-field'), txt = wrap && wrap.querySelector('input.input');
   if (!txt || !/^\d{4}-\d{2}-\d{2}$/.test(nat.value)) return;
@@ -7109,7 +7155,7 @@ function setPickedDate(nat) {
 document.addEventListener('change', function (e) {
   const t = e.target;
   if (!t || !t.getAttribute) return;
-  if (t.classList && t.classList.contains('date-native')) { setPickedDate(t); return; }
+  if (t.classList && t.classList.contains('date-native')) { setPickedDate(t); leaveDateNative(t); return; }
   if (t.id === 'note-photo-in') { const f = t.files && t.files[0]; t.value = ''; if (f) addNotePhoto(f); return; }
   if (t.id === 'set-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) restoreFromFile(f); return; }
   if (t.id === 'cover-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) useCoverPhoto(f); return; }
@@ -8511,6 +8557,7 @@ function seriesNextHtml(sum) {
   const b = nx.book;
   let act = '';
   if (!b) act = '<button type="button" class="btn small tonal" data-act="series-find" data-v="' + nx.number + '">Find Book ' + nx.number + '</button>';
+  else if (b.status === 'want' && !b.pinned && soonInfo(b)) act = '<span class="sub">' + esc(comesOutText(soonInfo(b))) + '</span>';
   else if (b.status === 'want' && !b.pinned) {
     act = '<button type="button" class="btn small tonal" data-act="series-pin" data-id="' + esc(b.id) + '" data-focus-key="series-pin"' + busyAttr('series-pin:' + b.id) + '>Move to Up next</button>';
   } else if (b.status === 'want') act = '<span class="sub">In Up next</span>';
