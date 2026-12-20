@@ -712,9 +712,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 21;
+const APP_VERSION = 22;
 const PATCH_NOTES = [
-  {v:21, ver:'2.3', date:'2026-12-17', title:'Coming soon', notes:['Books that aren\'t out yet get their own Coming soon shelf, with a countdown.','Tap See all to see them month by month.','On release day, an Out now! card lets you move it to Up next.','Pick a release date with the new calendar button.','Lots of small fixes around tags, series, Up next and the year recap.','Bigger stars on the book page.','Editing a session can start from where your last session ended.']},
+  {v:22, ver:'2.3', date:'2026-12-19', title:'Coming soon', notes:['Books that aren\'t out yet get their own Coming soon shelf, with a countdown.','Tap See all to see them month by month.','On release day, an Out now! card lets you move it to Up next.','Pick a release date with the new calendar button.','Lots of small fixes around tags, series, Up next and the year recap.','Bigger stars on the book page.','Editing a session can start from where your last session ended.','Stopping the timer starts with a blank page box.']},
   {v:18, ver:'2.2', date:'2026-12-16', title:'Tell Eric', notes:['A new speech-bubble button sits at the top right of every screen. Tap it to write Eric a note about something that\'s wrong, an idea, or something that looks off.','Notes are saved on your phone, along with the screen you were on. A small dot shows when some haven\'t been sent.','When you\'re ready, tap Send to Eric to send them all in one message by text, WhatsApp or email.','Settings is tidier: fewer cards, and the Bookmory tools are tucked away at the bottom.']},
   {v:17, ver:'2.1', date:'2026-12-15', title:'Year in Books', notes:['New Year in Books page: open it from the top of Stats. Pick any year to see your totals, your goal, every book you finished and your highlights.','Your year recap: tap through your year one screen at a time. It shows up once on its own around New Year, and you can replay it any time from the Year in Books page.','Small fix: when several months tie for most books, the recap no longer names one of them as your biggest month.','New: an Add books button on each Series page lists the author\'s other books that aren\'t in a series yet, so you can add them all at once.']},
   {v:14, ver:'2.0', date:'2026-12-14', title:'Series', notes:['Books can belong to a series. Tap the series on a book to see every book in order, how many you\'ve read and which one is next.','Set how many books a series has, and the ones you don\'t have yet show up with a Find button.','Typing a series on a book suggests the ones you already have. Then add the author\'s other books to it in one go.','Copy tags from one book to the rest of its series.','Finish a book in a series and Book Nook offers the next one: move it to Up next, or find it if you don\'t have it.','Library → Series lists all your series and how far you are in each.','Settings → Series lets you rename or merge series, and finds series written in titles, like "(Moon Court, #2)". You see the list first, and a backup is saved before anything changes.']},
@@ -4779,12 +4779,14 @@ function compactTimer(b) {
 
 // -- timer sheets: Stop, pace check, Still reading?, session edit/trim, past session --
 let TD = null;   // the open timer sheet's draft; text fields write into it via data-draft="td.<key>"
-function posInput(b, key, val, enter, elId, label) {
+function posInput(b, key, val, enter, elId, label, placeholder) {
   const total = Core.total(b);
   return '<label class="field"><span>' + esc(label) + (total > 0 ? ' (of ' + fmtNum(total) + ')' : '') + '</span>'
     + '<input class="input" id="' + elId + '" type="number" inputmode="decimal" min="0"' + (total > 0 ? ' max="' + total + '"' : '') + ' step="any"'
-    + ' data-draft="td.' + key + '"' + (enter ? ' data-enter="' + enter + '"' : '') + ' value="' + esc(val) + '"></label>';
+    + ' data-draft="td.' + key + '"' + (enter ? ' data-enter="' + enter + '"' : '') + (placeholder ? ' placeholder="' + esc(placeholder) + '"' : '') + ' value="' + esc(val) + '"></label>';
 }
+// Hint for a blank stop box: the last known position, or none at the start of a book.
+function lastPosHint(b) { return b.currentPos > 0 ? 'Last: ' + posShort(b.unit, b.currentPos) : ''; }
 function minsInput(label, enter) {
   return '<label class="field"><span>' + esc(label) + '</span><input class="input" id="td-mins" type="number" inputmode="numeric" min="1" step="1"'
     + ' data-draft="td.mins"' + (enter ? ' data-enter="' + enter + '"' : '') + ' value="' + esc(TD.mins) + '"></label>';
@@ -4793,9 +4795,9 @@ function openStopSheet(bookId) {
   const b = S.booksById[bookId], o = openFor(bookId);
   if (!b || !o) return;
   const now = Date.now();
-  TD = { kind: 'stop', bookId: b.id, start: o.start, endAt: now, v: posStr(b.currentPos), mins: '', session: null, pos: 0 };
+  TD = { kind: 'stop', bookId: b.id, start: o.start, endAt: now, v: '', mins: '', session: null, pos: 0 };
   sheet('<h3>Where did you stop?</h3><p class="sub">' + esc(fmtDur(Core.elapsedMs(o, now))) + ' this session · started at ' + esc(startedAt(o.start)) + '</p>'
-    + posInput(b, 'v', TD.v, 'stop-save', 'td-v', UNIT_WORD[b.unit])
+    + posInput(b, 'v', TD.v, 'stop-save', 'td-v', UNIT_WORD[b.unit], lastPosHint(b))
     + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Keep reading</button>'
     + '<button type="button" class="btn" data-act="stop-save">Save</button></div>');
   focusSheetField('td-v');
@@ -4868,7 +4870,7 @@ function checkForgotten() {
 function openAskSheet(o) {
   const b = S.booksById[o.bookId];
   if (!b) return;
-  TD = { kind: 'ask', bookId: o.bookId, start: o.start, v: posStr(b.currentPos), time: '' };
+  TD = { kind: 'ask', bookId: o.bookId, start: o.start, v: '', time: '' };
   sheet('<h3>Still reading?</h3><p>' + esc(b.title || 'Untitled') + '</p>'
     + '<p class="sub">You started at ' + esc(startedAt(o.start)) + '. The timer has run for ' + esc(fmtDur(Core.elapsedMs(o, Date.now()))) + '.</p>'
     + '<div class="sheet-actions stack"><button type="button" class="btn" data-act="ask-keep">Keep going</button>'
@@ -4955,7 +4957,7 @@ Object.assign(ACTIONS, {
     const b = S.booksById[TD.bookId], o = openFor(TD.bookId);
     if (!b || !o || o.start !== TD.start) { TD = null; closeSheet(); toast('This timer was already stopped'); return; }
     const n = readPos(TD.v);
-    if (n === null) { toast('Type a number'); return; }
+    if (n === null) { toast('Type a number'); focusSheetField('td-v'); return; }
     const session = Core.closeSession(o, b, n, TD.endAt, { endAt: TD.endAt });
     const usual = Core.pagesPerHour(S.sessions, S.booksById, b.id);
     // Gate on the BOOK having a known length (pages are computable), not on pages moved: 0 pages in 2 h is the forgotten case.
@@ -4993,7 +4995,7 @@ Object.assign(ACTIONS, {
     TD.time = hhmm(Math.min(o.start + 3600000, Date.now()));
     sheet('<h3>When did you stop?</h3><p class="sub">' + esc(b.title || 'Untitled') + ' · started at ' + esc(startedAt(o.start)) + '</p>'
       + '<label class="field"><span>Stopped at</span><input class="input" id="td-time" type="time" data-draft="td.time" value="' + esc(TD.time) + '"></label>'
-      + posInput(b, 'v', TD.v, 'stopat-save', 'td-v', 'Where did you stop? ' + UNIT_WORD[b.unit])
+      + posInput(b, 'v', TD.v, 'stopat-save', 'td-v', 'Where did you stop? ' + UNIT_WORD[b.unit], lastPosHint(b))
       + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="ask-back">Back</button>'
       + '<button type="button" class="btn" data-act="stopat-save">Save</button></div>');
   },
@@ -5005,7 +5007,7 @@ Object.assign(ACTIONS, {
     const endAt = Core.clockTimeIn(TD.time, o.start, Date.now());
     if (endAt === null) { toast('Pick a time between ' + clockTime(o.start) + ' and now'); return; }
     const n = readPos(TD.v);
-    if (n === null) { toast('Type a number'); return; }
+    if (n === null) { toast('Type a number'); focusSheetField('td-v'); return; }
     return commitStop(b.id, Core.closeSession(o, b, n, endAt, { endAt: endAt }), n);
   },
   'ask-discard': async function () {
