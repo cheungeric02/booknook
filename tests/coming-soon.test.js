@@ -29,7 +29,7 @@ test('releaseInfo: YYYY-MM is a month, YYYY a year', () => {
   assert.equal(y.kind, 'year'); assert.equal(y.startKey, '2027-01-01'); assert.equal(y.outKey, '2027-01-01'); assert.equal(y.label, 'Sometime in 2027');
 });
 test('releaseInfo: junk and impossible dates are ignored', () => {
-  ['Sept 2020', '', '   ', '2027-13-01', '2027-02-30', '2027-00', '2027-1-', '27-01-08', '2027/01/08', 'soon', null, undefined, 2027].forEach(function (v) {
+  ['Spring 2020', '', '   ', '2027-13-01', '2027-02-30', '2027-00', '2027-1-', '27-13-08', '2027/01/32', 'soon', null, undefined, 2027].forEach(function (v) {
     assert.equal(rel(v), null, String(v));
   });
   assert.equal(Core.releaseInfo('2027-01-08', 'not-a-key'), null);
@@ -294,7 +294,7 @@ test('wiring: route, pin guards, book page line, date picker, library', () => {
   assert.match(uiFn('dragMove'), /soonInfo\(S\.booksById\[d\.id\]\)\) \{\n\s*if \(!d\.warned\) \{ d\.warned = true; toast\(NOT_OUT_MSG\); \}/);
   assert.match(html, /\(rel \? '<p class="bk-soon">' \+ esc\(rel\.pageLine\) \+ '<\/p>' : ''\)\n\s*\+ '<div class="chips wrap"/);
   assert.match(html, /b\.status === 'want' && rel && !b\.pinned \? '<p class="sub">You can add it to Up next once it\\'s out\.<\/p>'/);
-  assert.equal(html.split("'<div class=\"date-field\">' + f('publishedDate', 'Published', ' autocomplete=\"off\" placeholder=\"2020-09-15\"') + dateBtn() + '</div>'").length - 1, 2);
+  assert.equal(html.split("'<div class=\"date-field\">' + f('publishedDate', 'Published', ' autocomplete=\"off\" placeholder=\"Oct 16, 2026\"') + dateBtn() + '</div>'").length - 1, 2);
   assert.match(uiFn('dateBtn'), /class="date-btn" data-act="pick-date" aria-label="Pick a date"/);
   assert.match(uiFn('dateBtn'), /<input type="date" class="date-native" tabindex="-1" aria-hidden="true">/);
   assert.match(html, /\.date-btn,\.date-native\{position:absolute;right:2px;bottom:2px;width:44px;height:44px\}/);
@@ -306,9 +306,9 @@ test('date picker: the picked date goes into the text field and its draft', () =
   const fired = [];
   const txt = { value: '2027', dispatchEvent: function (e) { fired.push(e.type); } };
   const nat = { value: '2027-03-04', closest: function () { return { querySelector: function () { return txt; } }; } };
-  const ctx = { Event: function (type) { this.type = type; } };
+  const ctx = { Event: function (type) { this.type = type; }, Core: Core };
   vm.runInNewContext(uiFn('setPickedDate') + '\nsetPickedDate(nat);', Object.assign(ctx, { nat: nat }));
-  assert.equal(txt.value, '2027-03-04'); assert.deepEqual(fired, ['input']);
+  assert.equal(txt.value, 'Mar 4, 2027'); assert.deepEqual(fired, ['input']);
   nat.value = ''; txt.value = '2027';
   vm.runInNewContext(uiFn('setPickedDate') + '\nsetPickedDate(nat);', Object.assign(ctx, { nat: nat }));
   assert.equal(txt.value, '2027');

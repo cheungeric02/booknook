@@ -165,6 +165,8 @@ html[data-nav=back]::view-transition-old(hero-cover):only-child{animation:vt-her
 .sheet{background:var(--surface);width:100%;max-width:560px;max-height:90vh;max-height:90%;overflow:auto;border-radius:28px 28px 0 0;padding:16px 18px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;transform:translateY(100%);transition:transform var(--dur-2) var(--ease-exit)}
 #sheet.open .sheet{transform:none;transition-timing-function:var(--ease-emph)}   /* slides up on open, back down on close (hideSheet waits --dur-2) */
 .handle{width:40px;height:4px;border-radius:4px;background:var(--line);margin:0 auto 4px}
+@keyframes sheet-nudge{0%,100%{transform:none} 40%{transform:translateY(-6px)} 70%{transform:translateY(2px)}}
+@media (prefers-reduced-motion:no-preference){#sheet.open .sheet.nudge{animation:sheet-nudge 260ms var(--ease-emph)}}   /* a tap outside: "use a button to close" */
 .confirm-text{font-size:16px}
 .sheet-actions{display:flex;gap:10px;justify-content:flex-end}
 .toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));max-width:calc(100% - 32px);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:80;font-size:14px;opacity:0;pointer-events:none;transform:translateX(-50%) translateY(12px);transition:opacity var(--dur-2) var(--ease-emph),transform var(--dur-2) var(--ease-emph)}
@@ -712,8 +714,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 22;
+const APP_VERSION = 23;
 const PATCH_NOTES = [
+  {v:23, ver:'2.4', date:'2026-12-21', title:'Tidier dates', notes:['Type a book\'s published date any way you like: Oct 16 2026, 16/10/2026, 2026-10-16 or just 2026. It tidies itself up when you leave the box.','Every book now shows its date the same way, like Oct 16, 2026.','Tapping outside a pop-up no longer closes it. Use its buttons, or your phone\'s Back, to close it.']},
   {v:22, ver:'2.3', date:'2026-12-19', title:'Coming soon', notes:['Books that aren\'t out yet get their own Coming soon shelf, with a countdown.','Tap See all to see them month by month.','On release day, an Out now! card lets you move it to Up next.','Pick a release date with the new calendar button.','Lots of small fixes around tags, series, Up next and the year recap.','Bigger stars on the book page.','Editing a session can start from where your last session ended.','Stopping the timer starts with a blank page box.']},
   {v:18, ver:'2.2', date:'2026-12-16', title:'Tell Eric', notes:['A new speech-bubble button sits at the top right of every screen. Tap it to write Eric a note about something that\'s wrong, an idea, or something that looks off.','Notes are saved on your phone, along with the screen you were on. A small dot shows when some haven\'t been sent.','When you\'re ready, tap Send to Eric to send them all in one message by text, WhatsApp or email.','Settings is tidier: fewer cards, and the Bookmory tools are tucked away at the bottom.']},
   {v:17, ver:'2.1', date:'2026-12-15', title:'Year in Books', notes:['New Year in Books page: open it from the top of Stats. Pick any year to see your totals, your goal, every book you finished and your highlights.','Your year recap: tap through your year one screen at a time. It shows up once on its own around New Year, and you can replay it any time from the Year in Books page.','Small fix: when several months tie for most books, the recap no longer names one of them as your biggest month.','New: an Add books button on each Series page lists the author\'s other books that aren\'t in a series yet, so you can add them all at once.']},
@@ -2933,8 +2936,54 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   function utcDn(y, m0, d) { return Math.round(Date.UTC(y, m0, d) / DAY_MS); }
   // {kind, startKey, outKey, soon, daysUntil, daysOut, label, short, groupKey, groupLabel, ...} or null.
   // outKey is the first day it counts as out. daysUntil = outKey - today, daysOut = today - outKey (both in days).
+  // 4.0 (feedback): a publication date typed any way ('Oct 16, 2026', '16 October 2026', '10/16/2026',
+  // '2026/10/16', 'Oct 2026', '2026') → 'YYYY-MM-DD' / 'YYYY-MM' / 'YYYY'. Text it can't read comes back trimmed, unchanged.
+  // All-number dates are month first (10/16/2026) unless the first number can't be a month (16/10/2026).
+  function pubYear(t) { const n = +t; return t.length === 4 ? n : t.length === 2 ? (n < 50 ? 2000 + n : 1900 + n) : NaN; }
+  function pubKey(y, mo, d) {
+    if (!(y >= 1000 && y <= 9999)) return null;
+    if (mo === undefined) return pad(y, 4);
+    if (!(mo >= 1 && mo <= 12)) return null;
+    if (d === undefined) return pad(y, 4) + '-' + pad(mo, 2);
+    const key = pad(y, 4) + '-' + pad(mo, 2) + '-' + pad(d, 2);
+    return isRealDate(key) ? key : null;
+  }
+  Core.normPubDate = function (text) {
+    const raw = str(text).trim();
+    const s = raw.toLowerCase().replace(/(\d)(st|nd|rd|th)\b/g, '$1').replace(/[.,]+$/, '');
+    let m;
+    if ((m = /^(\d{4})(?:[-\/. ](\d{1,2})(?:[-\/. ](\d{1,2}))?)?$/.exec(s))) {
+      return pubKey(+m[1], m[2] === undefined ? undefined : +m[2], m[3] === undefined ? undefined : +m[3]) || raw;
+    }
+    if ((m = /^(\d{1,2})[-\/. ](\d{1,2})[-\/. ](\d{4}|\d{2})$/.exec(s))) {
+      const a = +m[1], b = +m[2], y = pubYear(m[3]);
+      return (a > 12 ? pubKey(y, b, a) : pubKey(y, a, b)) || raw;
+    }
+    if ((m = /^(\d{1,2})[-\/. ](\d{4})$/.exec(s))) return pubKey(+m[2], +m[1]) || raw;
+    const parts = s.split(/[\s,.\/-]+/).filter(Boolean);
+    let mo, y, d, bad = false;
+    parts.forEach(function (t) {
+      if (/^[a-z]+$/.test(t)) {
+        const w = t === 'sept' ? 'sep' : t;   // 'oct', 'october', 'sept'
+        const i = w.length < 3 ? -1 : REL_MONTH.findIndex(function (n) { return n.toLowerCase().indexOf(w) === 0; });
+        if (i < 0 || mo !== undefined) { bad = true; return; }
+        mo = i + 1;
+      } else if (/^\d{4}$/.test(t)) { if (y !== undefined) bad = true; y = +t; }
+      else if (/^\d{1,2}$/.test(t)) { if (d !== undefined) bad = true; d = +t; }
+      else bad = true;
+    });
+    if (bad || mo === undefined || y === undefined) return raw;
+    return pubKey(y, mo, d) || raw;
+  };
+  // How a publication date shows everywhere: 'Oct 16, 2026', 'Oct 2026' or '2026' (unreadable text as typed).
+  Core.fmtPubDate = function (text) {
+    const k = Core.normPubDate(text), m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(k);
+    if (!m) return k;
+    if (!m[2]) return m[1];
+    return REL_MON[+m[2] - 1] + (m[3] ? ' ' + (+m[3]) + ',' : '') + ' ' + m[1];
+  };
   Core.releaseInfo = function (publishedDate, todayKey) {
-    const m = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(str(publishedDate).trim());
+    const m = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(Core.normPubDate(publishedDate));
     const todayDn = keyToDn(todayKey);
     if (!m || todayDn === null) return null;
     const y = +m[1], mo = m[2] === undefined ? 0 : +m[2], d = m[3] === undefined ? 0 : +m[3];
@@ -3012,7 +3061,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return (Array.isArray(books) ? books : []).map(Core.normalizeBook).map(function (b) {
       return { b: b, r: b.status === 'want' && !b.pinned ? Core.releaseInfo(b.publishedDate, todayKey) : null };
     }).filter(function (x) {
-      if (!x.r || x.r.daysOut < 0 || x.r.daysOut > 13 || x.b.releaseSeen === x.b.publishedDate) return false;
+      if (!x.r || x.r.daysOut < 0 || x.r.daysOut > 13 || Core.normPubDate(x.b.releaseSeen) === Core.normPubDate(x.b.publishedDate)) return false;
       const added = x.b.createdAt > 0 ? Core.dayKey(x.b.createdAt, dayEndsHour) : '';
       return !added || added < x.r.outKey;
     }).sort(function (x, y) {
@@ -4059,7 +4108,12 @@ function runAction(name, el, e) {
     .then(function () { busy.delete(key); render(); });
 }
 const ACTIONS = {
-  scrim: function (el, e) { if (e.target === el) closeSheet(); },
+  scrim: function (el, e) {   // a tap outside the box no longer closes it (feedback): it gives a small nudge instead
+    if (e.target !== el) return;
+    const sh = el.querySelector('.sheet');
+    if (!sh) return;
+    sh.classList.remove('nudge'); void sh.offsetWidth; sh.classList.add('nudge');
+  },
   'confirm-yes': function () { settleConfirm(true); },
   'confirm-no': function () { settleConfirm(false); },
   theme: function (el) { haptic(); setTheme(el.getAttribute('data-theme-pref')); },
@@ -4416,7 +4470,7 @@ SCREENS.book = function () {
     + '<dl class="kv"><dt>Source</dt><dd>' + esc(SOURCE_LABELS[b.source]) + '</dd><dt>Owned</dt><dd>' + (b.owned ? 'Yes' : 'Not yet') + '</dd>'
     + '<dt>Pages</dt><dd>' + (b.pageCount > 0 ? fmtNum(b.pageCount) : '–') + '</dd>'
     + (b.isbn13 || b.isbn10 ? '<dt>ISBN</dt><dd>' + esc(b.isbn13 || b.isbn10) + '</dd>' : '')
-    + (b.publisher || b.publishedDate ? '<dt>Published</dt><dd>' + esc([b.publisher, b.publishedDate].filter(Boolean).join(', ')) + '</dd>' : '') + '</dl>'
+    + (b.publisher || b.publishedDate ? '<dt>Published</dt><dd>' + esc([b.publisher, Core.fmtPubDate(b.publishedDate)].filter(Boolean).join(', ')) + '</dd>' : '') + '</dl>'
     + '<div class="bk-actions"><a class="btn tonal" href="' + esc(urls.goodreads) + '" target="_blank" rel="noopener">Look up on Goodreads</a>'
     + '<a class="btn tonal" href="' + esc(urls.amazon) + '" target="_blank" rel="noopener">Look up on Amazon</a></div></section>';
   const n = Core.timesRead(b), reads = b.reads.slice().reverse();
@@ -5234,7 +5288,7 @@ function initEdit(b) {
   return {
     id: b.id,
     f: { title: b.title, subtitle: b.subtitle, authors: b.authors.join(', '), isbn13: b.isbn13, isbn10: b.isbn10,
-      publisher: b.publisher, publishedDate: b.publishedDate, pageCount: b.pageCount ? String(b.pageCount) : '',
+      publisher: b.publisher, publishedDate: Core.fmtPubDate(b.publishedDate), pageCount: b.pageCount ? String(b.pageCount) : '',
       kindleLocations: b.kindleLocations ? String(b.kindleLocations) : '', tags: b.tags.join(', '), language: b.language,
       description: b.description, series: b.series, seriesNumber: b.seriesNumber === null ? '' : String(b.seriesNumber) },
     formats: b.formats.slice(), unit: b.unit, source: b.source, owned: b.owned, cover: b.cover, cover0: b.cover
@@ -5337,7 +5391,7 @@ SCREENS.edit = function () {
     + Object.keys(SOURCE_LABELS).map(function (s) { return '<option value="' + s + '"' + (EDIT.source === s ? ' selected' : '') + '>' + esc(SOURCE_LABELS[s]) + '</option>'; }).join('') + '</select></label>'
     + '<div class="toggle-row"><span id="e-own-l">I own this book</span><button type="button" class="switch" role="switch" aria-checked="' + EDIT.owned + '" aria-labelledby="e-own-l" data-act="edit-owned" data-focus-key="edit-owned"></button></div>'
     + '<div class="row2">' + f('isbn13', 'ISBN-13', ' inputmode="numeric" autocomplete="off"') + f('isbn10', 'ISBN-10', ' autocomplete="off"') + '</div>'
-    + '<div class="row2 pub-row">' + f('publisher', 'Publisher', ' autocomplete="off"') + '<div class="date-field">' + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + dateBtn() + '</div>' + '</div>'
+    + '<div class="row2 pub-row">' + f('publisher', 'Publisher', ' autocomplete="off"') + '<div class="date-field">' + f('publishedDate', 'Published', ' autocomplete="off" placeholder="Oct 16, 2026"') + dateBtn() + '</div>' + '</div>'
     + '<div class="row2">' + f('series', 'Series', ' autocomplete="off"') + f('seriesNumber', 'Number in series', ' type="number" inputmode="decimal" min="0" step="any"') + '</div>' + seriesSuggBox('edit', m.series)
     + f('language', 'Language', ' autocomplete="off" placeholder="en"')
     + '<label class="field"><span>Description</span><textarea class="input" id="e-description" data-draft="edit.description" rows="4">' + esc(m.description) + '</textarea></label>'
@@ -5354,7 +5408,7 @@ function editPatch(b) {
   const sn = String(m.seriesNumber).trim(), snv = Number(sn);
   const patch = {
     title: m.title.trim(), subtitle: m.subtitle.trim(), authors: splitList(m.authors), isbn13: i13, isbn10: i10,
-    publisher: m.publisher.trim(), publishedDate: m.publishedDate.trim(), pageCount: Math.round(posNum(m.pageCount)),
+    publisher: m.publisher.trim(), publishedDate: Core.normPubDate(m.publishedDate), pageCount: Math.round(posNum(m.pageCount)),
     kindleLocations: Math.round(posNum(m.kindleLocations)), tags: splitList(m.tags), language: m.language.trim(),
     description: m.description.trim(), series: Core.seriesSpelling(S.books, m.series, b.id), seriesNumber: sn !== '' && isFinite(snv) && snv >= 0 ? snv : null,
     formats: FORMAT_ORDER.filter(function (x) { return EDIT.formats.indexOf(x) >= 0; }),
@@ -5796,7 +5850,7 @@ function resultsHtml() {
   if (ADD.state === 'done' && !ADD.results.length) return '<div class="msg"><p>No books found.</p>' + toManualBtn() + '</div>';
   if (ADD.state !== 'done') return '<p class="status">Search by title, author or ISBN.</p>';
   return '<div class="lib-list">' + ADD.results.map(function (b, i) {
-    const year = (b.publishedDate || '').slice(0, 4), bits = [];
+    const year = (/^\d{4}/.exec(Core.normPubDate(b.publishedDate)) || [''])[0], bits = [];
     if (year) bits.push(year);
     if (b.pageCount) bits.push(b.pageCount + ' pages');
     return '<button type="button" class="lib-row" data-act="pick" data-i="' + i + '" data-seq="' + ADD.seq + '">' + coverEl(b, 's')
@@ -5945,7 +5999,7 @@ function manualHtml() {
     + f('subtitle', 'Subtitle', ' autocomplete="off"')
     + f('authors', 'Authors (separate with commas)', ' autocomplete="off"')
     + '<div class="row2">' + f('isbn13', 'ISBN-13', ' inputmode="numeric" autocomplete="off"') + f('isbn10', 'ISBN-10', ' autocomplete="off"') + '</div>'
-    + '<div class="row2 pub-row">' + f('publisher', 'Publisher', ' autocomplete="off"') + '<div class="date-field">' + f('publishedDate', 'Published', ' autocomplete="off" placeholder="2020-09-15"') + dateBtn() + '</div>' + '</div>'
+    + '<div class="row2 pub-row">' + f('publisher', 'Publisher', ' autocomplete="off"') + '<div class="date-field">' + f('publishedDate', 'Published', ' autocomplete="off" placeholder="Oct 16, 2026"') + dateBtn() + '</div>' + '</div>'
     + '<div class="row2">' + f('pageCount', 'Page count', num)
     + (S.settings.showLocations ? f('kindleLocations', 'Kindle locations', num) : '') + '</div>'
     + tagBlock('manual', f('tags', 'Genres / tags (separate with commas)', ' autocomplete="off"'), m.tags)
@@ -6011,7 +6065,7 @@ function manualCandidate() {
   const sn = String(m.seriesNumber).trim(), snv = Number(sn);
   return {
     title: m.title.trim(), subtitle: m.subtitle.trim(), authors: splitList(m.authors), isbn13: i13, isbn10: i10,
-    publisher: m.publisher.trim(), publishedDate: m.publishedDate.trim(), pageCount: Math.round(posNum(m.pageCount)),
+    publisher: m.publisher.trim(), publishedDate: Core.normPubDate(m.publishedDate), pageCount: Math.round(posNum(m.pageCount)),
     kindleLocations: Math.round(posNum(m.kindleLocations)), tags: splitList(m.tags), language: m.language.trim(),
     description: m.description.trim(), series: Core.seriesSpelling(S.books, m.series), seriesNumber: sn !== '' && isFinite(snv) && snv >= 0 ? snv : null,
     cover: ''
@@ -7267,13 +7321,18 @@ document.addEventListener('cancel', function (e) {
 function setPickedDate(nat) {
   const wrap = nat.closest('.date-field'), txt = wrap && wrap.querySelector('input.input');
   if (!txt || !/^\d{4}-\d{2}-\d{2}$/.test(nat.value)) return;
-  txt.value = nat.value;
+  txt.value = Core.fmtPubDate(nat.value);
   txt.dispatchEvent(new Event('input', { bubbles: true }));   // the input handler saves it to the draft
 }
 document.addEventListener('change', function (e) {
   const t = e.target;
   if (!t || !t.getAttribute) return;
   if (t.classList && t.classList.contains('date-native')) { setPickedDate(t); leaveDateNative(t); return; }
+  if (/-publishedDate$/.test(t.id || '') && t.closest('.date-field')) {   // a typed date tidies itself up once she leaves the box
+    const v = Core.fmtPubDate(t.value);
+    if (v !== t.value) { t.value = v; t.dispatchEvent(new Event('input', { bubbles: true })); }
+    return;
+  }
   if (t.id === 'note-photo-in') { const f = t.files && t.files[0]; t.value = ''; if (f) addNotePhoto(f); return; }
   if (t.id === 'set-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) restoreFromFile(f); return; }
   if (t.id === 'cover-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) useCoverPhoto(f); return; }
