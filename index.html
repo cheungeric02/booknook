@@ -2205,6 +2205,23 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     }));
     return { book: book, sessions: sessions };
   }
+  // Rows with the same title + first author are one book: the most progressed row wins, tags/collections are unioned.
+  // → {groups: {key: the winning row, its `others` = the rows it beat}, order: keys as first seen, merged: rows beaten}
+  function bmMerge(list) {
+    const groups = {}, order = [];
+    let merged = 0;
+    list.forEach(function (e) {
+      const key = bookKey(e);
+      if (!hasOwn(groups, key)) { groups[key] = e; order.push(key); return; }
+      merged++;
+      const g = groups[key], win = BM_RANK[e.status] > BM_RANK[g.status] ? e : g, lose = win === e ? g : e;
+      win.tags = noteTags(win.tags.concat(lose.tags));
+      win.collections = noteTags(win.collections.concat(lose.collections));
+      win.others = arr(win.others).concat(arr(lose.others), lose);
+      groups[key] = win;
+    });
+    return { groups: groups, order: order, merged: merged };
+  }
   // Excel sheet names drop : \ / ? * [ ] and are cut to 31 characters (losing the closing ')').
   function bmSheetStem(title) { return 'Notes (' + title.replace(/[:\\\/?*\[\]]/g, ''); }
   function bmNotesBook(name, books) {
@@ -2224,23 +2241,10 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const logCols = colsNamed(head, BM_LOG.period).map(function (p, k) {
       return { period: p, rating: colsNamed(head, BM_LOG.rating)[k], comment: colsNamed(head, BM_LOG.comment)[k], time: colsNamed(head, BM_LOG.time)[k] };
     });
-    // Rows with the same title + first author are one book: the most progressed row wins, tags/collections are unioned.
-    const groups = {}, order = [];
-    let merged = 0;
-    rows.slice(hi + 1).forEach(function (row) {
-      const e = bmRow(row, col, logCols);
-      if (!e) return;
-      const key = bookKey(e);
-      if (!hasOwn(groups, key)) { groups[key] = e; order.push(key); return; }
-      merged++;
-      const g = groups[key], win = BM_RANK[e.status] > BM_RANK[g.status] ? e : g, lose = win === e ? g : e;
-      win.tags = noteTags(win.tags.concat(lose.tags));
-      win.collections = noteTags(win.collections.concat(lose.collections));
-      groups[key] = win;
-    });
+    const m = bmMerge(rows.slice(hi + 1).map(function (row) { return bmRow(row, col, logCols); }).filter(Boolean));
     const books = [], sessions = [], notes = [], unmatched = [];
-    order.forEach(function (key) {
-      const r = bmBook(key, groups[key]);
+    m.order.forEach(function (key) {
+      const r = bmBook(key, m.groups[key]);
       books.push(r.book);
       Array.prototype.push.apply(sessions, r.sessions);
     });
@@ -2263,7 +2267,211 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
         }));
       }
     });
-    return { books: books, sessions: sessions, notes: notes, unmatched: unmatched, merged: merged };
+    return { books: books, sessions: sessions, notes: notes, unmatched: unmatched, merged: m.merged };
+  };
+
+  // ---- Bookmory backup (.bookmory): a ZIP holding an SQLite database ----
+  // The files in a ZIP: [{name, method, csize, usize, offset}], offset = where the file's own bytes start.
+  // Throws an Error whose kind is 'notbackup' (not a ZIP at all) or 'damaged' (a ZIP that can't be read).
+  Core.zipEntries = function (bytes) {
+    const b = bytes || [], n = num(b.length);
+    const fail = function (kind) { const e = new Error('ZIP: ' + kind); e.kind = kind; throw e; };
+    const u16 = function (i) { return b[i] | b[i + 1] << 8; };
+    const u32 = function (i) { return (u16(i) | u16(i + 2) << 16) >>> 0; };
+    const text = function (from, len) {                  // UTF-8, or one character per byte if it isn't
+      let hex = '', raw = '';
+      for (let i = from; i < from + len; i++) { hex += '%' + pad(b[i].toString(16), 2); raw += String.fromCharCode(b[i]); }
+      try { return decodeURIComponent(hex); } catch (e) { return raw; }
+    };
+    if (n < 4 || (u32(0) !== 0x04034b50 && u32(0) !== 0x06054b50)) fail('notbackup');
+    // The end record is last in the file, followed only by a comment of up to 65,535 bytes.
+    let end = n - 22;
+    while (end >= 0 && end >= n - 22 - 65535 && !(u32(end) === 0x06054b50 && end + 22 + u16(end + 20) <= n)) end--;
+    if (end < 0 || end < n - 22 - 65535) fail('damaged');
+    const count = u16(end + 10), dir = u32(end + 16), out = [];
+    let p = dir;
+    for (let k = 0; k < count; k++) {
+      if (p + 46 > end || u32(p) !== 0x02014b50) fail('damaged');
+      const method = u16(p + 10), csize = u32(p + 20), nameLen = u16(p + 28), at = u32(p + 42);
+      const next = p + 46 + nameLen + u16(p + 30) + u16(p + 32);
+      if (next > end || (method !== 0 && method !== 8) || at + 30 > dir || u32(at) !== 0x04034b50) fail('damaged');
+      const offset = at + 30 + u16(at + 26) + u16(at + 28);   // the local header has name and extra lengths of its own
+      if (offset + csize > dir) fail('damaged');
+      out.push({ name: text(p + 46, nameLen), method: method, csize: csize, usize: u32(p + 24), offset: offset });
+      p = next;
+    }
+    return out;
+  };
+
+  const BK_READ = { DONE: 'read', GIVE_UP: 'dnf', READING: 'reading', PAUSE: 'paused' };
+  const BK_FORMAT = { eBook: 'kindle', paperBook: 'paperback' };
+  const BK_STORE = { books: 'Book', notes: 'Note', series: 'Series', collections: 'Collection' };
+  const BK_NEAR = 15 * 60000;                            // a page typed this long before or after a session's end is its end page
+
+  function bkText(v) { return typeof v === 'number' && isFinite(v) ? String(v) : str(v).trim(); }
+  function bkUnit(v, d) { return v === 'PERCENT' ? 'percent' : v === 'PAGE' ? 'page' : d; }
+  function bkJson(s) { try { return JSON.parse(s); } catch (e) { return null; } }
+  function bkKeyOrder(a, b) { return a.key.length - b.key.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0); }
+  // A row's reads, oldest first, each with a number of its own (a missing or repeated nth gets the next free one).
+  function bkReads(list, unit) {
+    const reads = [], late = [], used = {};
+    let top = 0;
+    arr(list).map(obj).forEach(function (r) {
+      const timers = arr(r.read_timer_list).map(obj).map(function (t) {
+        return { start: num(t.read_started_at), ms: Math.round(num(t.elapsed_sec) * 1000) };
+      }).filter(function (t) { return t.start && t.ms; });
+      const known = typeof r.status === 'string' && hasOwn(BK_READ, r.status);
+      const status = known ? BK_READ[r.status] : num(r.end) ? 'read' : num(r.start) || timers.length ? 'reading' : '';
+      if (!status) return;                               // not started
+      const read = {
+        n: r.nth, status: status, start: num(r.start), end: num(r.end), star: num(r.star), comment: bkText(r.comment),
+        page: num(r.page), unit: bkUnit(r.page_type, unit), total: num(r.total_page), timers: timers,
+        log: arr(r.page_log_list).map(obj).filter(function (e) { return num(e.created_at) && typeof e.page === 'number' && e.page >= 0; })
+          .map(function (e) { return { at: e.created_at, page: e.page }; }).sort(function (a, b) { return a.at - b.at || a.page - b.page; })
+      };
+      if (Number.isInteger(r.nth) && r.nth > 0 && !hasOwn(used, String(r.nth))) { used[r.nth] = 1; top = Math.max(top, r.nth); reads.push(read); }
+      else late.push(read);
+    });
+    reads.sort(function (a, b) { return a.n - b.n; });
+    late.forEach(function (r) { r.n = ++top; reads.push(r); });
+    return reads;
+  }
+  // One "books" row → the same shape bmRow gives, with its reads; null without a title.
+  function bkRow(key, v, series, collections) {
+    const title = bkText(v.title);
+    if (!title) return null;
+    const unit = bkUnit(v.page_type, 'page'), reads = bkReads(v.reads, unit), isbn = digits(bkText(v.isbn));
+    const lang = bkText(v.language), states = arr(v.status_list), image = str(v.image).trim();
+    const names = noteTags(arr(v.collection_keys).map(function (k) { return pick(collections, String(k)) || ''; }));
+    const again = states.indexOf('DONE') >= 0 && states.indexOf('NOT_STARTED') >= 0;
+    // The first author must be the one the spreadsheet gives (its authors are one comma-separated cell), or the ids differ.
+    const authors = bmList(strArr(v.authors).join(','), ','), sname = pick(series, bkText(v.series_key)) || '';
+    const snum = Math.round((num(v.series_number) + num(v.series_number_decimal)) * 100) / 100;
+    const file = /^https?:/i.test(image) ? null : /(?:^|\/)images\/books\/([^\/\\]+)$/.exec(image);
+    return {
+      key: key, status: reads.length ? reads[reads.length - 1].status : 'want', title: title,
+      authors: authors.length ? authors : bmList(bkText(v.author), ','),
+      tags: noteTags(bmList(str(v.tags), '#').concat(names, again ? ['Read again'] : [])), collections: names,
+      fields: {
+        publisher: bkText(v.publisher), publishedDate: bmPubDate(bkText(v.publication_date)), description: str(v.description).trim(),
+        language: hasOwn(BM_LANG, lang.toLowerCase()) ? BM_LANG[lang.toLowerCase()] : lang,
+        isbn13: /^\d{13}$/.test(isbn) ? isbn : '', isbn10: /^\d{9}[\dX]$/.test(isbn) ? isbn : '',
+        series: sname, seriesNumber: sname && snum ? snum : null, unit: unit,
+        // a percent book's total_page is not a page count
+        pageCount: Math.round(unit === 'percent' ? num(v.real_total_page) : num(v.total_page) || num(v.real_total_page)),
+        formats: typeof v.book_type === 'string' && hasOwn(BK_FORMAT, v.book_type) ? [BK_FORMAT[v.book_type]] : [],
+        cover: /^https:\/\//i.test(image) ? image : ''
+      },
+      curPage: num(v.cur_page), file: file ? file[1] : '', reads: reads
+    };
+  }
+  // Which page entry ends which session: nearest to its end first, each entry used once. → {timer index: entry index}
+  // An entry from before the session began is where it started, so it can't be its end.
+  function bkEnds(timers, log) {
+    const pairs = [], tUsed = {}, eUsed = {}, out = {};
+    timers.forEach(function (t, i) {
+      log.forEach(function (e, j) {
+        const d = Math.abs(e.at - t.start - t.ms);
+        if (d <= BK_NEAR && e.at > t.start) pairs.push({ i: i, j: j, d: d });
+      });
+    });
+    pairs.sort(function (a, b) { return a.d - b.d || a.i - b.i || b.j - a.j; });
+    pairs.forEach(function (p) { if (!tUsed[p.i] && !eUsed[p.j]) tUsed[p.i] = eUsed[p.j] = true; });
+    // Hand the chosen entries out in time order, so an earlier session never gets a later page than the next one.
+    const ends = Object.keys(eUsed).map(Number).sort(function (a, b) { return a - b; });
+    Object.keys(tUsed).map(Number).sort(function (a, b) {
+      return timers[a].start + timers[a].ms - timers[b].start - timers[b].ms || a - b;
+    }).forEach(function (i, k) { out[i] = ends[k]; });
+    return out;
+  }
+  // A merged row → the book (reads included) and one session per timer.
+  function bkBook(key, e) {
+    const id = 'bm-' + key, sessions = [], longest = {};
+    // The other rows' reads take the next free numbers, but go first in the list: the last read is the latest one.
+    let top = e.reads.reduce(function (m, r) { return Math.max(m, r.n); }, 0);
+    const extra = [];
+    arr(e.others).forEach(function (o) { o.reads.forEach(function (r) { extra.push(Object.assign({}, r, { n: ++top })); }); });
+    const reads = extra.concat(e.reads);
+    const book = Core.normalizeBook(Object.assign({}, e.fields, {
+      id: id, title: e.title, authors: e.authors, tags: e.tags, collections: e.collections, status: e.status,
+      owned: false, source: e.fields.formats.indexOf('kindle') >= 0 ? 'ku' : 'owned', importedFrom: 'bookmory'
+    }));
+    book.currentPos = Core.clampPos(book, e.curPage);
+    // Two timers with one start time would share an id: the longer one is kept.
+    reads.forEach(function (r) {
+      r.timers.forEach(function (t) { if (!(hasOwn(longest, String(t.start)) && longest[t.start].ms >= t.ms)) longest[t.start] = t; });
+    });
+    book.reads = reads.map(function (r) {
+      const readId = id + '-' + r.n;
+      const place = function (p) {                       // a position of this read, in the book's unit
+        if (r.unit !== book.unit) return Core.convertPos({ unit: r.unit, currentPos: p, pageCount: r.unit === 'page' && r.total || book.pageCount }, book);
+        return r.unit === 'percent' ? Math.min(100, p) : p;
+      };
+      const timers = r.timers.filter(function (t) { return longest[t.start] === t; }).sort(function (a, b) { return a.start - b.start; });
+      const ends = bkEnds(timers, r.log), done = {};
+      timers.forEach(function (t, i) {
+        // It starts at the last page typed before it, counting a page an earlier session ended on.
+        let from = 0;
+        r.log.forEach(function (x, j) { if (x.at <= t.start || done[j]) from = place(x.page); });
+        const j = ends[i], to = j === undefined ? from : Math.max(from, place(r.log[j].page));   // a lower page counts none...
+        if (j !== undefined) done[j] = true;                                                    // ...but the next session starts there
+        sessions.push(Core.normalizeSession({
+          id: id + '-t' + t.start, bookId: id, readId: readId, start: t.start, end: t.start + t.ms, pausedMs: 0, durationMs: t.ms,
+          fromPos: from, toPos: to, unit: book.unit, device: '', source: 'import', needsReview: false
+        }));
+      });
+      return Core.normalizeRead({
+        readId: readId, start: r.start, finish: r.status === 'read' || r.status === 'dnf' ? r.end : 0, status: r.status,
+        rating: r.star, review: r.comment, dnfReason: '', dnfPos: r.status === 'dnf' ? place(r.page) : 0
+      });
+    });
+    book.lastReadAt = sessions.reduce(function (m, s) { return Math.max(m, s.start); }, 0);
+    return { book: book, sessions: sessions };
+  }
+  // A note's text from Bookmory's list of text operations; null if it can't be read.
+  function bkNoteText(v) {
+    const q = typeof v === 'string' ? bkJson(v) : v, ops = Array.isArray(q) ? q : obj(q).ops;
+    return Array.isArray(ops) ? ops.map(function (o) { return str(obj(o).insert); }).join('').trim() : null;
+  }
+
+  // The backup's rows [{store, key, value: JSON text, deleted}] → what mapBookmory gives, plus
+  // images: {book id: name of its picture file inside the backup}.
+  Core.mapBackup = function (rows) {
+    const by = { books: [], notes: [], series: [], collections: [] }, unmatched = [], series = {}, collections = {};
+    // By key, so the order the rows come in never changes the result.
+    arr(rows).map(obj).filter(function (r) { return typeof r.store === 'string' && hasOwn(BK_STORE, r.store) && r.deleted !== 1; }).map(function (r) {
+      return { store: r.store, key: String(r.key), value: bkJson(r.value) };
+    }).sort(bkKeyOrder).forEach(function (r) { by[r.store].push(r); });
+    const lost = function (r) { unmatched.push(BK_STORE[r.store] + ' ' + r.key); };
+    const each = function (store, fn) {
+      by[store].forEach(function (r) { if (!r.value || obj(r.value) !== r.value || fn(r) === false) lost(r); });
+    };
+    each('series', function (r) { series[r.key] = bkText(r.value.name); });
+    each('collections', function (r) { collections[r.key] = bkText(r.value.name); });
+    const parsed = [], bookOf = {}, books = [], sessions = [], notes = [], images = {};
+    each('books', function (r) {
+      const e = bkRow(r.key, r.value, series, collections);
+      if (!e) return false;
+      parsed.push(e);
+    });
+    const m = bmMerge(parsed);
+    m.order.forEach(function (key) {
+      const e = m.groups[key], r = bkBook(key, e);
+      books.push(r.book);
+      Array.prototype.push.apply(sessions, r.sessions);
+      if (e.file) images[r.book.id] = e.file;
+      [e].concat(arr(e.others)).forEach(function (x) { bookOf[x.key] = r.book; });
+    });
+    each('notes', function (r) {
+      const v = r.value, book = pick(bookOf, String(v.bid)), text = bkNoteText(v.content_quill);
+      if (!book || text === null) return false;
+      if (!text) return;
+      notes.push(Core.normalizeNote({
+        id: book.id + '-n' + r.key, bookId: book.id, type: v.type === 'BOOK_CONTENT' ? 'quote' : 'note', text: text,
+        createdAt: num(v.created_at), editedAt: 0, position: num(v.page) || null, unit: book.unit, tags: [], photo: '', source: 'bookmory'
+      }));
+    });
+    return { backup: true, books: books, sessions: sessions, notes: notes, unmatched: unmatched, merged: m.merged, images: images };
   };
 
   // What an import would write. An incoming book that matches one of hers (same id, ISBN-13, ISBN-10, then
