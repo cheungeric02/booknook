@@ -5923,20 +5923,24 @@ const COVER_MSG = {
 // attribute, so Android offers both the camera and the gallery.
 const COVER_PHOTO_BTN = '<label class="btn small tonal" for="cover-file-in">Use a photo</label>';
 const COVER_PHOTO_MAX = 150000;   // a cover photo's JPEG data URL, in characters: keeps the book document small
-// Shrinks the photo to a JPEG data URL (600 px, then 400 px if still over COVER_PHOTO_MAX) and puts it in the
-// Edit draft like a picked cover: nothing is saved until Save, and Cancel discards it.
+// A picture file as a JPEG data URL: 600 px, then 400 px if still over COVER_PHOTO_MAX. It can still be over at 400 px:
+// the caller checks. Rejects if the file can't be opened as a picture.
+async function shrinkCover(file) {
+  if (file.type && !/^image\//i.test(file.type)) throw new Error('Not an image');
+  const img = await loadPhoto(file);
+  let url = photoJpeg(img, 600);
+  if (url.length > COVER_PHOTO_MAX) url = photoJpeg(img, 400);
+  if (typeof img.close === 'function') img.close();
+  if (!/^data:image\/jpeg/.test(url)) throw new Error('Not drawn');
+  return url;
+}
+// Puts the shrunk photo in the Edit draft like a picked cover: nothing is saved until Save, and Cancel discards it.
 async function useCoverPhoto(file) {
   const draft = EDIT;
   if (!draft) return;
   let url = '';
-  try {
-    if (file.type && !/^image\//i.test(file.type)) throw new Error('Not an image');
-    const img = await loadPhoto(file);
-    url = photoJpeg(img, 600);
-    if (url.length > COVER_PHOTO_MAX) url = photoJpeg(img, 400);
-    if (typeof img.close === 'function') img.close();
-    if (!/^data:image\/jpeg/.test(url)) throw new Error('Not drawn');
-  } catch (err) { console.error(err); toast('Couldn\'t open that photo. Try another one.'); return; }
+  try { url = await shrinkCover(file); }
+  catch (err) { console.error(err); toast('Couldn\'t open that photo. Try another one.'); return; }
   if (url.length > COVER_PHOTO_MAX) { toast('That photo is too big. Try another one.'); return; }
   if (EDIT !== draft) return;   // the Edit screen was left meanwhile
   if (sheetOpen() && COVER_PICK) { abortCoverSearch(); closeSheet(); }   // chosen from the chooser sheet: close it only once the photo worked
@@ -7829,6 +7833,7 @@ document.addEventListener('change', function (e) {
   if (t.id === 'set-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) restoreFromFile(f); return; }
   if (t.id === 'cover-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) useCoverPhoto(f); return; }
   if (t.id === 'bm-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) importFromFile(f); return; }
+  if (t.id === 'bmb-file-in') { const f = t.files && t.files[0]; t.value = ''; if (f) importFromBackup(f); return; }
   if (t.id === 'sr-total') { saveSeriesTotal(t.validity && t.validity.badInput ? '?' : t.value); return; }   // badInput: a number field reads '' for text it can't parse
   if (t.id && t.id.indexOf('set-') === 0) { saveSetting(t.id.slice(4), t.value); return; }
   if (t.id === 'st-from' || t.id === 'st-to') {
@@ -7962,6 +7967,9 @@ function settingsScreen() {
       '<p class="set-intro">Moving over from Bookmory? Bring your books, reading days and notes. You see everything before anything is added.</p>'
       + setRow('Import', 'From a Bookmory export (.xlsx)', '<label class="btn small tonal" for="bm-file-in">Choose file</label>'
         + '<input type="file" id="bm-file-in" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>')
+      // No accept: Android doesn't know the .bookmory type and would grey the file out.
+      + setRow('Import', 'From a Bookmory backup (.bookmory)', '<label class="btn small tonal" for="bmb-file-in">Choose file</label>'
+        + '<input type="file" id="bmb-file-in" hidden>')
       + missingCoversRow()
       + (kuIds.length ? setRow('Kindle Unlimited', 'Set ' + nounCount(kuIds.length, 'imported Kindle book', 'imported Kindle books') + ' from Bought to Kindle Unlimited.',
           '<button type="button" class="btn small tonal" data-act="bm-ku"' + busyAttr('bm-ku') + '>Set</button>') : '')
@@ -8387,9 +8395,98 @@ async function readBookmoryFile(file) {
     return { name: n, rows: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' }) };
   });
 }
+// ---- the backup (.bookmory): a ZIP holding an SQLite database and the cover pictures ----
+const SQLJS_URL = 'https://cdn.jsdelivr.net/npm/sql.js@1.17.0/dist/sql-wasm.js';
+const SQLJS_HASH = 'sha384-o9sSRwR4Uvda2Zu4YdRBgsSybZmTPOsq8vagmU5DPs+UOjuqhOnaUwUfH0sTimHM';
+const SQLJS_WASM_URL = 'https://cdn.jsdelivr.net/npm/sql.js@1.17.0/dist/sql-wasm.wasm';
+const SQLJS_WASM_HASH = 'sha384-b2P1OTthx4V8B5/OadI7Wk+QdOLiRywJNk5VedSNeaBpiJXpD9iYRLyagv3EKH8i';
+let sqlJsLoad = null;
+// The SQLite reader. Both files are checked against their hashes, so the browser refuses a changed one.
+function loadSqlJs() {
+  if (!sqlJsLoad) {
+    const script = new Promise(function (resolve, reject) {
+      const s = document.createElement('script');
+      s.src = SQLJS_URL; s.integrity = SQLJS_HASH; s.async = true; s.crossOrigin = 'anonymous'; s.referrerPolicy = 'no-referrer';
+      s.onload = function () { if (window.initSqlJs) resolve(); else reject(new Error('sql.js missing')); };
+      s.onerror = function () { s.remove(); reject(new Error('sql.js failed to load')); };
+      document.head.appendChild(s);
+    });
+    const wasm = fetch(SQLJS_WASM_URL, { integrity: SQLJS_WASM_HASH, credentials: 'omit', referrerPolicy: 'no-referrer' }).then(function (res) {
+      if (!res.ok) throw new Error('sql.js wasm: ' + res.status);
+      return res.arrayBuffer();
+    });
+    sqlJsLoad = Promise.all([wasm, script]).then(function (got) { return window.initSqlJs({ wasmBinary: got[0] }); })
+      .catch(function (e) { sqlJsLoad = null; window.initSqlJs = undefined; throw e; });   // it remembers a failed start: a retry needs a fresh script
+  }
+  return sqlJsLoad;
+}
+const BACKUP_FILE_MAX = 50 * 1024 * 1024;
+const BACKUP_OPEN_MAX = 200 * 1024 * 1024;   // everything unpacked from it
+const BACKUP_MSG = {
+  notbackup: 'That doesn\'t look like a Bookmory backup. Pick the file ending in .bookmory.',
+  offline: 'Book Nook needs the internet to open this file. Connect and try again.',
+  damaged: 'That file couldn\'t be read. Make a new backup in Bookmory and try again.'
+};
+function backupError(kind, cause) { const e = new Error('Backup: ' + kind + (cause ? ' (' + (cause.message || cause) + ')' : '')); e.kind = kind; return e; }
+// One file out of the ZIP. room.left = the bytes that may still be unpacked: counted as they come out, because the
+// size written in the ZIP can be wrong.
+async function unpackEntry(bytes, entry, room) {
+  const packed = bytes.subarray(entry.offset, entry.offset + entry.csize), parts = [];
+  let size = 0;
+  const take = function (part) {
+    size += part.length; room.left -= part.length;
+    if (room.left < 0) throw new Error('Too big unpacked');
+    parts.push(part);
+  };
+  if (entry.method === 0) take(packed);
+  else {
+    const reader = new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+    try { for (let r = await reader.read(); !r.done; r = await reader.read()) take(r.value); }
+    catch (err) { reader.cancel().catch(function () {}); throw err; }
+  }
+  if (size !== entry.usize) throw new Error('Wrong size: ' + entry.name);
+  const out = new Uint8Array(size);
+  let at = 0;
+  parts.forEach(function (part) { out.set(part, at); at += part.length; });
+  return out;
+}
+// → {rows: the entry table, images: {picture file name: Blob}}. Rejects with an Error whose kind is a BACKUP_MSG key.
+// The file is checked before the reader is fetched, so a wrong file gets the right message offline too.
+async function readBackupFile(file) {
+  if (file.size > BACKUP_FILE_MAX) throw backupError('notbackup', 'over 50 MB');
+  const images = Object.create(null);
+  let data = null;
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer()), entries = Core.zipEntries(bytes), room = { left: BACKUP_OPEN_MAX };
+    const dbEntry = entries.find(function (e) { return /(^|\/)new_bookmory\.db$/.test(e.name); });
+    if (!dbEntry) throw backupError('notbackup', 'no database inside');
+    data = await unpackEntry(bytes, dbEntry, room);
+    for (const e of entries) {
+      const m = /(?:^|\/)images\/books\/([^\/]+)$/.exec(e.name);
+      if (m) images[m[1]] = new Blob([await unpackEntry(bytes, e, room)]);
+    }
+  } catch (err) { throw err && err.kind ? err : backupError('damaged', err); }
+  let SQL = null;
+  try { SQL = await loadSqlJs(); } catch (err) { throw backupError('offline', err); }
+  let db = null;
+  try {
+    db = new SQL.Database(data);
+    const got = db.exec('SELECT store, key, value, deleted FROM entry');   // no rows at all: an empty list
+    const rows = (got.length ? got[0].values : []).map(function (v) { return { store: v[0], key: v[1], value: v[2], deleted: v[3] }; });
+    return { rows: rows, images: images };
+  } catch (err) { throw backupError('damaged', err); }
+  finally { if (db) db.close(); }
+}
 function nounCount(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+// One import at a time: a file picked while another is being read or added only brings that one back up.
+function importBusy() {
+  if (!IMP || (IMP.phase !== 'reading' && IMP.phase !== 'covers' && IMP.phase !== 'writing')) return false;
+  go({ name: 'import' });
+  return true;
+}
+// pages: what's typed in the "Where you're up to" boxes; filled: what the import put there itself. bad: why the file wasn't read.
 function openImport() {
-  IMP = { phase: 'reading', mapped: null, plan: null, pages: {}, ctl: null, coverDone: 0, coverTotal: 0, coversFound: 0,
+  IMP = { phase: 'reading', mapped: null, plan: null, pages: {}, filled: {}, bad: '', ctl: null, coverDone: 0, coverTotal: 0, coversFound: 0,
     lookedUp: false, msg: '', back: route.name === 'settings' && !sheetEntry };   // back: Settings is the entry below
   if (route.name === 'import') render(); else go({ name: 'import' });
   return IMP;
@@ -8407,7 +8504,7 @@ function leaveImport(to) {
   });
 }
 async function importFromFile(file) {
-  if (IMP && IMP.phase === 'writing') { go({ name: 'import' }); return; }   // one import at a time: show the running one
+  if (importBusy()) return;
   const imp = openImport();
   try { await loadSheetJS(); }
   catch (err) {
@@ -8430,15 +8527,68 @@ async function startBookmoryImport(sheets) {
   if (!mapped || !mapped.books.length) { imp.phase = 'notbm'; render(); return; }
   let plan = Core.planImport(liveState(), mapped);
   if (plan.create.books.length) {
-    Object.assign(imp, { phase: 'covers', lookedUp: true, coverTotal: plan.create.books.length, coverDone: 0, coversFound: 0 });
-    render();
-    const found = await findCovers(imp, plan.create.books);
+    mapped = await lookUpCovers(imp, mapped, plan.create.books);
     if (IMP !== imp) return;
-    mapped = Object.assign({}, mapped, { books: mapped.books.map(function (b) { return found[b.id] || b; }) });
     plan = Core.planImport(liveState(), mapped);
   }
   Object.assign(imp, { mapped: mapped, plan: plan, phase: 'preview' });
   render();
+}
+// mapped again, with what the online lookup found for `books`. The screen shows the progress meanwhile.
+async function lookUpCovers(imp, mapped, books) {
+  Object.assign(imp, { phase: 'covers', lookedUp: true, coverTotal: books.length, coverDone: 0, coversFound: 0 });
+  render();
+  const found = await findCovers(imp, books);
+  return Object.assign({}, mapped, { books: mapped.books.map(function (b) { return found[b.id] || b; }) });
+}
+async function importFromBackup(file) {
+  if (importBusy()) return;
+  const imp = openImport();
+  let got = null;
+  try { got = await readBackupFile(file); }
+  catch (err) {
+    console.error(err);
+    if (IMP === imp) { imp.phase = 'notbm'; imp.bad = BACKUP_MSG[err.kind] || BACKUP_MSG.damaged; render(); }
+    return;
+  }
+  if (IMP !== imp) return;
+  return startBackupImport(got);
+}
+// got: {rows, images} as readBackupFile gives them. Opens the import screen if it isn't showing (tests call this directly).
+async function startBackupImport(got) {
+  const imp = IMP && route.name === 'import' && IMP.phase === 'reading' ? IMP : openImport();
+  let mapped = null;
+  try { mapped = Core.mapBackup(got.rows); } catch (err) { console.error(err); }
+  if (!mapped) { imp.phase = 'notbm'; imp.bad = BACKUP_MSG.damaged; render(); return; }
+  mapped = await embeddedCovers(imp, mapped, got.images);
+  if (IMP !== imp) return;
+  let plan = Core.planImport(liveState(), mapped);
+  const bare = plan.create.books.filter(function (b) { return !b.cover; });
+  if (bare.length) {
+    mapped = await lookUpCovers(imp, mapped, bare);
+    if (IMP !== imp) return;
+    plan = Core.planImport(liveState(), mapped);
+  }
+  plan.create.books.forEach(function (b) {
+    if (b.status === 'reading' || b.status === 'paused') imp.pages[b.id] = imp.filled[b.id] = Math.round(b.currentPos) ? String(Math.round(b.currentPos)) : '';
+  });
+  Object.assign(imp, { mapped: mapped, plan: plan, phase: 'preview' });
+  render();
+}
+// mapped again, with the backup's own pictures shrunk into covers. One that can't be used is left out; a book that
+// already has a cover here keeps it. One at a time: the pictures are large on a phone.
+async function embeddedCovers(imp, mapped, images) {
+  const covers = {};
+  for (const b of mapped.books) {
+    const name = mapped.images[b.id], mine = S.booksById[b.id];
+    if (!name || !images[name] || b.cover || (mine && mine.cover)) continue;
+    try {
+      const url = await shrinkCover(images[name]);
+      if (url.length <= COVER_PHOTO_MAX) covers[b.id] = url;
+    } catch (err) { console.error('Cover left out', err); }
+    if (IMP !== imp) break;
+  }
+  return Object.assign({}, mapped, { books: mapped.books.map(function (b) { return covers[b.id] ? Object.assign({}, b, { cover: covers[b.id] }) : b; }) });
 }
 // fn over items, n at a time. The first failure stops new work and is thrown once the running ones settle.
 async function runPool(items, n, fn) {
@@ -8656,43 +8806,107 @@ async function writeBooksPlan(makePlan, why) {
   finally { renderEvery = 0; }
   return { outcome: outcome, done: done, failed: failed, todo: todo };
 }
+// After the writes: the import planned again from the live library, once nothing in it is left to add or fill in.
+// The library on screen can be a moment behind what was written, so it is given about 5 seconds; null if it never gets there.
+async function importCaughtUp(imp, check) {
+  for (let i = 0; i < 20; i++) {
+    check();
+    const plan = Core.planImport(liveState(), imp.mapped), c = plan.create;
+    if (!c.books.length && !c.sessions.length && !c.notes.length && !plan.bookPatches.length) return plan;
+    await new Promise(function (resolve) { setTimeout(resolve, 250); });
+  }
+  return null;
+}
+// The estimates to remove, in lists of up to 500 ids: what one Store.removeMany deletes all at once or not at all. One
+// read's estimates stay together (only a read with more than 500 is cut): half of them gone would count its time wrong.
+function estimateBatches(ids, sessions) {
+  const readOf = {}, reads = {}, order = [], out = [];
+  sessions.forEach(function (s) { readOf[s.id] = s.bookId + '|' + s.readId; });
+  ids.forEach(function (id) {
+    const k = '=' + (readOf[id] || id);
+    if (!reads[k]) { reads[k] = []; order.push(k); }
+    reads[k].push(id);
+  });
+  order.forEach(function (k) {
+    const last = out[out.length - 1];
+    if (last && last.length + reads[k].length <= 500) last.push.apply(last, reads[k]); else out.push(reads[k]);
+  });
+  return out;
+}
+function importDoneText(backup, c) {
+  if (!backup) return 'Added ' + nounCount(c.books.length, 'book', 'books') + ' from Bookmory';
+  const parts = [];
+  if (c.books.length) parts.push(nounCount(c.books.length, 'book', 'books'));
+  if (c.sessions.length) parts.push(nounCount(c.sessions.length, 'reading session', 'reading sessions'));
+  if (c.notes.length) parts.push(nounCount(c.notes.length, 'note', 'notes'));
+  return parts.length ? 'Added ' + parts.join(', ') + ' from Bookmory' : 'Import finished';
+}
+// Backup → books, fills, sessions, notes → and only once all of that is confirmed saved online, the estimates that the
+// real sessions replace are removed. Anything that goes wrong before then leaves the estimates where they are.
 async function confirmImport() {
   const imp = IMP;
   if (!imp || imp.phase !== 'preview' || !imp.mapped) return;
+  const who = S.user, backup = !!imp.mapped.backup;
+  // Asked before every write and removal: another account's library, or one that hasn't loaded, is never touched.
+  const check = function () {
+    if (S.user !== who) throw new Error('The account changed');
+    if (backup && !allLoaded) throw new Error('The library has not loaded');
+  };
   imp.phase = 'writing'; imp.msg = 'Saving a backup first…';
   render();
-  let outcome = 'error', added = 0;
+  let outcome = 'error', added = null;
   try {
     await holdLibrary(async function () {
       if (!(await backupFirst())) { outcome = 'nobackup'; return; }
+      check();
       const plan = Core.planImport(liveState(), imp.mapped);   // fresh: anything added since the preview is skipped, not doubled
       const c = plan.create, now = Date.now(), lastRead = {};
       c.sessions.forEach(function (s) { if (s.start > (lastRead[s.bookId] || 0)) lastRead[s.bookId] = s.start; });
       const total = c.books.length + plan.bookPatches.length + c.sessions.length + c.notes.length;
       let done = 0;
       const step = function () { done++; imp.msg = 'Adding… ' + done + ' / ' + total; paintImportMsg(imp); };
-      imp.msg = 'Adding… 0 / ' + total; paintImportMsg(imp);
+      if (total) { imp.msg = 'Adding… 0 / ' + total; paintImportMsg(imp); }
       renderEvery = 500;
+      const mark = Store.saveMark();
       await runPool(c.books, 8, async function (b, i) {
         const text = String(imp.pages[b.id] == null ? '' : imp.pages[b.id]).trim(), page = Number(text);
-        const pos = text !== '' && isFinite(page) ? Core.clampPos(b, Math.round(page)) : b.currentPos;
+        // A box left as the backup filled it keeps the exact place (the box shows it rounded); cleared, it's page 0.
+        const kept = hasProp(imp.filled, b.id) && text === imp.filled[b.id];
+        const pos = kept ? b.currentPos : text !== '' && isFinite(page) ? Core.clampPos(b, Math.round(page)) : hasProp(imp.filled, b.id) ? 0 : b.currentPos;
+        check();
         await Store.set('books', b.id, Object.assign({}, b, { createdAt: now + i, updatedAt: now + i, currentPos: pos, lastReadAt: lastRead[b.id] || 0 }));
         step();
       });
-      await runPool(plan.bookPatches, 8, async function (p) { await Store.update('books', p.id, { reads: p.reads }); step(); });
-      await runPool(c.sessions, 8, async function (s) { await Store.set('sessions', s.id, s); step(); });
-      await runPool(c.notes, 8, async function (n) { await Store.set('notes', n.id, n); step(); });
-      added = c.books.length; outcome = 'done';
+      await runPool(plan.bookPatches, 8, async function (p) {
+        const patch = {};
+        Object.keys(p).forEach(function (k) { if (k !== 'id' && p[k] !== undefined) patch[k] = p[k]; });
+        check(); await Store.update('books', p.id, patch); step();
+      });
+      await runPool(c.sessions, 8, async function (s) { check(); await Store.set('sessions', s.id, s); step(); });
+      await runPool(c.notes, 8, async function (n) { check(); await Store.set('notes', n.id, n); step(); });
+      if (plan.remove.length) {
+        imp.msg = 'Waiting until it\'s all saved…'; paintImportMsg(imp);
+        check();
+        if (!(await Store.settled(mark, 60000))) throw new Error('Not confirmed saved');
+        const last = await importCaughtUp(imp, check);
+        if (!last) throw new Error('The library did not catch up');
+        const lists = estimateBatches(last.remove, S.sessions), removing = Store.saveMark();
+        for (const ids of lists) { check(); await Store.removeMany('sessions', ids); }
+        check();
+        if (lists.length && !(await Store.settled(removing, 60000))) throw new Error('Removals not confirmed');
+      }
+      added = c; outcome = 'done';
     });
   } catch (err) { console.error('Import failed', err); }
   finally { renderEvery = 0; }
+  if (S.user !== who) return;   // signed out or another account: the import went with the library it was for
   if (outcome === 'nobackup') {
     toast('Couldn\'t save a backup, so nothing was imported.');
     if (IMP === imp && route.name === 'import') { imp.phase = 'preview'; imp.msg = ''; render(); }   // still there to try again
     else if (IMP === imp) IMP = null;
     return;
   }
-  if (outcome === 'done') { toast('Added ' + nounCount(added, 'book', 'books') + ' from Bookmory'); leaveImport('library'); return; }
+  if (outcome === 'done') { toast(importDoneText(backup, added)); leaveImport('library'); return; }
   toast('Import stopped partway. Run it again to finish — nothing gets added twice.');
   leaveImport('settings');
 }
@@ -8815,7 +9029,7 @@ SCREENS.import = function () {
   const head = backHeader(TITLES.import);
   if (imp.phase === 'reading') return head + '<p class="status" role="status">Reading your file…</p>';
   if (imp.phase === 'notbm') {
-    return head + '<div class="msg"><p>This doesn\'t look like a Bookmory export.</p>'
+    return head + '<div class="msg"><p>' + (imp.bad ? esc(imp.bad) : 'This doesn\'t look like a Bookmory export.') + '</p>'
       + '<button type="button" class="btn tonal" data-act="imp-exit">Back to Settings</button></div>';
   }
   if (imp.phase === 'covers') {
@@ -8827,30 +9041,35 @@ SCREENS.import = function () {
   if (!imp.plan || imp.phase === 'closed') return head;
   const p = imp.plan, c = p.create, writing = imp.phase === 'writing', dis = writing ? ' disabled' : '';
   const tile = function (n, one, many) { return '<div class="st-n"><b>' + n + '</b><span class="sub">' + (n === 1 ? one : many) + '</span></div>'; };
-  let html = head + '<section class="card"><h3>Ready to add</h3><div class="st-nums imp-nums">'
-    + tile(c.books.length, 'book', 'books') + tile(c.sessions.length, 'reading day', 'reading days') + tile(c.notes.length, 'note', 'notes') + '</div>'
-    + (p.skip.books.length ? '<p class="sub">Already in Book Nook: ' + nounCount(p.skip.books.length, 'book', 'books') + ' (their new reads, days and notes are still added)</p>' : '')
+  const backup = !!imp.mapped.backup, line = function (t) { return '<p class="sub">' + esc(t) + '</p>'; };
+  let html = head + '<section class="card"><h3>Ready to add</h3><div class="st-nums ' + (backup ? 'two' : 'imp-nums') + '">'
+    + tile(c.books.length, 'book', 'books') + (backup ? '' : tile(c.sessions.length, 'reading day', 'reading days')) + tile(c.notes.length, 'note', 'notes') + '</div>'
+    + (backup && c.sessions.length ? line(nounCount(c.sessions.length, 'reading session', 'reading sessions')) : '')
+    + (p.remove.length ? line(nounCount(p.remove.length, 'estimated session', 'estimated sessions') + ' swapped for real ones') : '')
+    + (backup && (p.time.before || p.time.after) ? line('Reading time: ' + fmtDur(p.time.before) + ' before, ' + fmtDur(p.time.after) + ' after') : '')
+    + (p.skip.books.length ? '<p class="sub">Already in Book Nook: ' + nounCount(p.skip.books.length, 'book', 'books')
+      + ' (their new reads, ' + (backup ? 'sessions' : 'days') + ' and notes are still added)</p>' : '')
     + (imp.lookedUp ? '<p class="sub">Covers found for ' + imp.coversFound + ' of ' + imp.coverTotal + '</p>' : '')
     + '</section>';
   const current = c.books.filter(function (b) { return b.status === 'reading' || b.status === 'paused'; });
   if (current.length) {
     html += '<section class="card"><h3>Where you\'re up to</h3><p class="set-intro">Type the page you\'re on in each. Leave it blank to start at page 0.</p>'
       + '<div class="imp-list">' + current.map(function (b) {
-        const t = b.pageCount > 0 ? b.pageCount : 0, title = b.title || 'Untitled';
+        const pct = b.unit === 'percent', t = pct ? 100 : b.pageCount > 0 ? b.pageCount : 0, title = b.title || 'Untitled';
         return '<div class="lib-row imp-row">' + coverEl(b, 's')
           + '<span class="meta"><span class="t">' + esc(title) + '</span>'
           + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '')
           + '<span class="line"><span class="chip tag">' + esc(STATUS_LABELS[b.status]) + '</span></span></span>'
-          + '<label class="imp-pg">page <input class="input" type="number" min="0"' + (t ? ' max="' + t + '"' : '') + ' step="1" inputmode="numeric"'
-          + ' data-imp-pos="' + esc(b.id) + '" value="' + esc(imp.pages[b.id] || '') + '" aria-label="' + esc('Page you\'re on in ' + title) + '"' + dis + '>'
-          + (t ? ' of ' + t : '') + '</label></div>';
+          + '<label class="imp-pg">' + (pct ? '' : 'page ') + '<input class="input" type="number" min="0"' + (t ? ' max="' + t + '"' : '') + ' step="1" inputmode="numeric"'
+          + ' data-imp-pos="' + esc(b.id) + '" value="' + esc(imp.pages[b.id] || '') + '" aria-label="' + esc((pct ? 'Percent you\'re at in ' : 'Page you\'re on in ') + title) + '"' + dis + '>'
+          + (pct ? ' %' : t ? ' of ' + t : '') + '</label></div>';
       }).join('') + '</div></section>';
   }
   if (p.unmatched.length) {
-    html += '<section class="card"><h3>Not added</h3><p>These notes pages didn\'t match a book:</p><ul class="imp-un">'
+    html += '<section class="card"><h3>Not added</h3>' + (backup ? '' : '<p>These notes pages didn\'t match a book:</p>') + '<ul class="imp-un">'
       + p.unmatched.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></section>';
   }
-  const any = c.books.length + c.sessions.length + c.notes.length + p.bookPatches.length;
+  const any = c.books.length + c.sessions.length + c.notes.length + p.bookPatches.length + p.remove.length;
   return html + '<div class="imp-bar"><span class="status" id="imp-msg" role="status">' + esc(imp.msg) + '</span>'
     + '<button type="button" class="btn ghost" data-act="imp-cancel"' + dis + '>Cancel</button>'
     + '<button type="button" class="btn" data-act="imp-add"' + (writing || !any ? ' disabled' : '') + '>'
