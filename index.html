@@ -3548,6 +3548,31 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     }).join('');
   };
 
+  // ---- "is it really saved?": which writes are still under way, and how many were refused ----
+  // add(promise): a write. mark(): this moment, for refusedSince(mark): refusals that arrived after it, also
+  // of writes added before it (the safe reading). idle(): resolves once no write is under way, whichever way
+  // they ended; writes added while it waits are waited for too. No time limit here: the caller sets one.
+  // Only counts are kept, so finished promises are free to go.
+  Core.saveTracker = function () {
+    let open = 0, refused = 0;
+    let idle = null, wake = null;   // one promise shared by everyone waiting
+    function done() {
+      open--;
+      if (open || !wake) return;
+      const w = wake; idle = wake = null; w();
+    }
+    return {
+      add: function (p) { open++; p.then(done, function () { refused++; done(); }); },
+      mark: function () { return refused; },
+      refusedSince: function (mark) { return refused - mark; },
+      idle: function () {
+        if (!open) return Promise.resolve();
+        if (!idle) idle = new Promise(function (resolve) { wake = resolve; });
+        return idle;
+      }
+    };
+  };
+
   globalThis.Core = Core;
 })();
 </script>
@@ -3634,6 +3659,12 @@ const ART = (function () {
 //                               same day; a cloud copy whose parts aren't cached fails to restore with the
 //                               offline message.)
 //   set(col, id, doc) · update(col, id, patch) · remove(col, id)
+//   removeMany(col, ids)       deletes all the ids together. FireStore: whole batches of up to 500, in order;
+//                               each batch lands whole or not at all
+//   saveMark() -> number · settled(mark, limitMs) -> Promise<boolean>   (is it really saved? true only if every
+//                               write since the mark reached the server and none was refused. Offline, signed
+//                               out, an account change or limitMs passing: false. Never rejects.
+//                               LocalStore: 0, and true at once)
 //   watchSettings(cb) -> unsubscribe   (cb(settings, info); info.pending: the doc is missing in the cache
 //                               and the server hasn't answered yet, so the defaults may not be the real ones)
 //   updateSettings(patch) · mergeSetting(key, sub, value)
@@ -3750,6 +3781,18 @@ const LocalStore = (function () {
         emit(col);
       });
     },
+    removeMany: function (col, ids) {
+      return Promise.resolve().then(function () {
+        checkCol(col); ids.forEach(checkId);
+        const map = readKey(col), gone = ids.filter(function (id) { return id in map; });
+        if (!gone.length) return;
+        gone.forEach(function (id) { delete map[id]; });
+        writeKey(col, map);
+        emit(col);
+      });
+    },
+    saveMark: function () { return 0; },
+    settled: function () { return Promise.resolve(true); },
     watchSettings: function (cb) { return subscribe('settings', cb); },
     updateSettings: function (patch) {
       return Promise.resolve().then(function () {
@@ -3780,6 +3823,8 @@ const FireStore = (function () {
   let fb = null;                   // {auth, db, A: auth module, F: firestore module}
   let user = null;                 // Firebase user
   let initRun = null, authCb = null, deniedCb = null;
+  const BATCH_MAX = 500;           // Firestore's limit for one writeBatch
+  const saves = Core.saveTracker();
 
   function pub(u) { return u ? { uid: u.uid, name: u.displayName || '' } : null; }
   function load() {
@@ -3797,11 +3842,18 @@ const FireStore = (function () {
   function docRef(col, id) { return fb.F.doc(fb.db, 'users', uidNow(), col, id); }
   function settingsRef() { return fb.F.doc(fb.db, 'users', uidNow(), 'meta', 'settings'); }
   function issue(p, missingOk) {
-    p.catch(function (err) {
+    saves.add(p.catch(function (err) {
       if (missingOk && err && err.code === 'not-found') return;   // update of a missing doc: a no-op, as in LocalStore
       console.error('Store write failed', err);
       toast('Could not save — try again');
-    });
+      throw err;                                                  // so the tracker counts it as refused
+    }));
+  }
+  // An account change counts as a refused write (without a toast): nothing marked under the old account can
+  // be confirmed under the new one.
+  function setUser(u) {
+    if ((u ? u.uid : null) !== (user ? user.uid : null)) saves.add(Promise.reject(new Error('Account changed')));
+    user = u;
   }
   function listenFailed(what, err) {
     console.error('Store listener failed: ' + what, err);
@@ -3823,7 +3875,7 @@ const FireStore = (function () {
           let first = true;
           fb.A.onAuthStateChanged(fb.auth, function (u) {
             const was = user ? user.uid : null;
-            user = u || null;
+            setUser(u || null);
             if (first) { first = false; resolve(pub(user)); return; }
             if ((user ? user.uid : null) !== was && authCb) authCb(pub(user));
           });
@@ -3844,7 +3896,7 @@ const FireStore = (function () {
         const A = fb.A, provider = new A.GoogleAuthProvider();
         const redirect = function () { return A.signInWithRedirect(fb.auth, provider).then(function () { return null; }); };
         if (standalone()) return redirect();   // installed app: popups are unreliable
-        return A.signInWithPopup(fb.auth, provider).then(function (cred) { user = cred.user; return pub(user); }, function (err) {
+        return A.signInWithPopup(fb.auth, provider).then(function (cred) { setUser(cred.user); return pub(user); }, function (err) {
           const code = err && err.code;
           if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-environment') return redirect();
           throw err;
@@ -3853,7 +3905,7 @@ const FireStore = (function () {
     },
     signOut: function () {
       if (!fb) { user = null; return Promise.resolve(); }
-      return fb.A.signOut(fb.auth).then(function () { user = null; });   // cloud data and the local cache stay
+      return fb.A.signOut(fb.auth).then(function () { setUser(null); });   // cloud data and the local cache stay
     },
     onAuth: function (cb) { authCb = cb; },
     onDenied: function (cb) { deniedCb = cb; },
@@ -3896,6 +3948,31 @@ const FireStore = (function () {
       return Promise.resolve().then(function () {
         storeCheckCol(col); storeCheckId(id);
         issue(fb.F.deleteDoc(docRef(col, id)));
+      });
+    },
+    removeMany: function (col, ids) {
+      return Promise.resolve().then(function () {
+        storeCheckCol(col); ids.forEach(storeCheckId);
+        const refs = ids.map(function (id) { return docRef(col, id); });   // all made first: a bad id stops everything
+        for (let i = 0; i < refs.length; i += BATCH_MAX) {
+          const batch = fb.F.writeBatch(fb.db);
+          refs.slice(i, i + BATCH_MAX).forEach(function (ref) { batch.delete(ref); });
+          issue(batch.commit());
+        }
+      });
+    },
+    saveMark: function () { return saves.mark(); },
+    settled: function (mark, limitMs) {
+      return new Promise(function (resolve) {
+        let timer = null;
+        const finish = function (ok) { clearTimeout(timer); resolve(ok); };
+        timer = setTimeout(function () { finish(false); }, limitMs);   // offline, the promises below never settle
+        Promise.resolve().then(function () {
+          uidNow();                                                    // signed out: throws, so false
+          return fb.F.waitForPendingWrites(fb.db);                     // also writes left over from before a reload
+        }).then(function () { return saves.idle(); }).then(function () {
+          finish(!!user && saves.refusedSince(mark) === 0);
+        }).catch(function () { finish(false); });
       });
     },
     watchSettings: function (cb) {
