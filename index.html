@@ -2474,54 +2474,261 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return { backup: true, books: books, sessions: sessions, notes: notes, unmatched: unmatched, merged: m.merged, images: images };
   };
 
+  // ---- planning an import ----
+  // A day of reading the spreadsheet import made up: '<readId>-YYYYMMDD'. A backup's real sessions end in -t<start>.
+  Core.isEstimate = function (session) {
+    const s = obj(session);
+    return s.source === 'import' && /-\d{8}$/.test(str(s.id));
+  };
+  function isOver(r) { return r.status === 'read' || r.status === 'dnf'; }
+  function dayOf(ts) { return ts > 0 ? Core.dayKey(ts, 0) : ''; }        // the calendar day, whatever her day-end hour is
+  function sameMinute(a, b) { return Math.abs(a - b) <= 60000; }
+  function hasPages(s) { return s.fromPos > 0 || s.toPos > 0; }
+  function sumMs(list) { return list.reduce(function (n, s) { return n + s.durationMs; }, 0); }
+  function overlaps(a, b) {
+    const end = function (s) { return Math.max(s.end, s.start + s.pausedMs + s.durationMs); };
+    return Math.min(end(a), end(b)) > Math.max(a.start, b.start);
+  }
+  function spanDays(r) {                                 // first to last day of a finished read; 0 when a date is missing
+    return isOver(r) && r.start > 0 && r.finish > 0 ? Math.max(1, keyToDn(dayOf(r.finish)) - keyToDn(dayOf(r.start)) + 1) : 0;
+  }
+  // Was this read of hers still open in the spreadsheet? Then it got one estimate, not one a day. A read finished in
+  // the app has prevPos; one given up in the app has a time of day, where the spreadsheet only has dates.
+  function openInSheet(r) {
+    return !r || !isOver(r) || r.prevPos !== null || (r.status === 'dnf' && new Date(r.finish).setHours(0, 0, 0, 0) !== r.finish);
+  }
+  function coversDay(r, ts) {
+    const day = dayOf(ts), from = dayOf(r.start), to = isOver(r) ? dayOf(r.finish) : '';
+    if (!from && !to) return false;
+    return (!from || from <= day) && (isOver(r) ? !!to && day <= to : true);
+  }
+  // Which of one read's estimates she edited → {id: true}. The import made them all one length, so one with pages, or
+  // over a minute from the most common length, is hers; with no most common length they all are.
+  // `gone` = how many an earlier run may have removed already. Those were not hers, so they had the most common
+  // length: it is settled only if no other length could have been it. When it isn't, `madeUp` must vouch for each
+  // estimate. Keeping one too many is the safe mistake.
+  function editedEstimates(list, gone, madeUp) {
+    const n = {}, out = {};
+    list.forEach(function (s) { n[s.durationMs] = (n[s.durationMs] || 0) + 1; });
+    const lens = Object.keys(n).map(Number), top = lens.reduce(function (m, a) { return Math.max(m, n[a]); }, 0);
+    let could = lens.filter(function (a) {
+      return n[a] + gone >= top && lens.every(function (b) { return sameMinute(a, b) || n[a] + gone > n[b]; });
+    });
+    let sure = gone <= top && could.every(function (a) { return could.every(function (b) { return sameMinute(a, b); }); });
+    // An edit can't set 0 minutes: a 0 means the spreadsheet had no time for this read.
+    if (list.some(function (s) { return !s.durationMs && !hasPages(s); })) { could = [0]; sure = true; }
+    list.forEach(function (s) {
+      const fits = could.length && could[sure ? 'every' : 'some'](function (a) { return sameMinute(a, s.durationMs); });
+      if (hasPages(s) || !fits || !(sure || madeUp(s))) out[s.id] = true;
+    });
+    return out;
+  }
+  // The same for a read the backup has sessions for (`mine`, see planImport; `hers` is the read in her library, if any).
+  function editedOf(list, hers, mine) {
+    const open = openInSheet(hers), theirs = mine.map(function (it) { return it.from.read; });
+    const spans = (open ? [] : [hers]).concat(theirs).map(spanDays).filter(Boolean);
+    const starts = (hers ? [hers] : []).concat(theirs).map(function (r) { return dayOf(r.start); }).filter(Boolean).sort();
+    const days = list.map(function (s) { return dayOf(s.start); }).filter(Boolean).sort();
+    let made = list.length;                              // how many there were at most
+    if (spans.length) {
+      made = Math.max.apply(null, spans.concat(made));
+      if (starts.length && days.length) made = Math.max(made, keyToDn(days[days.length - 1]) - keyToDn(starts[0]) + 1);
+    }
+    const real = mine.map(function (it) { return it.s; }).sort(function (a, b) { return a.start - b.start; }), total = sumMs(real);
+    const single = open && list.length === 1 && starts.indexOf(days[0]) >= 0;
+    const started = mine.some(function (it) { return it.there; });
+    return editedEstimates(list, started ? made - list.length : 0, function (s) {
+      // A real session never goes on the day of an edited estimate, so one saved there says it was not edited then.
+      // It could have been since: the length must also be the backup's time spread over the read.
+      const that = mine.filter(function (it) { return dayOf(it.d.start) === dayOf(s.start); }), saved = that.some(function (it) { return it.saved; });
+      if (!single) return saved && spans.some(function (d) { return sameMinute(total / d, s.durationMs); });
+      // An open read's one estimate is all the time read until the spreadsheet was saved.
+      let sum = 0;
+      return saved || (that.every(function (it) { return it.there; }) && real.some(function (r) { sum += r.durationMs; return sameMinute(sum, s.durationMs); }));
+    });
+  }
+
   // What an import would write. An incoming book that matches one of hers (same id, ISBN-13, ISBN-10, then
-  // title + first author) is skipped: her book only gains the finished ('read'/'dnf') imported reads it lacks,
-  // put BEFORE hers, oldest first, so her last read stays the current one (bookPatches; in-progress imported
-  // reads are dropped since she tracks that book here). The incoming sessions/notes are re-pointed to it. A session already there (same id, or same book and start)
-  // or a note already there (same id, or same book, createdAt and text) is skipped.
+  // title + first author) is skipped: her book only gains the finished ('read'/'dnf') imported reads it lacks
+  // (same id, or finished the same day), put BEFORE hers, oldest first, so her last read stays the current one
+  // (in-progress imported reads are dropped since she tracks that book here). The incoming sessions/notes are
+  // re-pointed to it. A session already there (same id, or same book and start) or a note already there (same id, or
+  // same book and words within a day) is skipped, and so is an estimate for a read that has real sessions.
+  // A backup (incoming.backup) also fills a blank series and cover, skips real sessions during her own ones, and swaps
+  // the estimates of every read it has real sessions for. bookPatches hold only the fields to change. `remove` = the
+  // estimates to take out, LAST and only once the rest is saved: stopping in between then never loses time, and the
+  // next plan finishes the job. Sessions must be written in plan order. time = all reading time, before and after.
   Core.planImport = function (existingState, incoming) {
-    const ex = obj(existingState), inc = obj(incoming);
+    const ex = obj(existingState), inc = obj(incoming), backup = inc.backup === true;
     const plan = { create: { books: [], sessions: [], notes: [] }, skip: { books: [], sessions: [], notes: [] },
-      unmatched: strArr(inc.unmatched), bookPatches: [] };
-    const byId = {}, by13 = {}, by10 = {}, byKey = {};
+      unmatched: strArr(inc.unmatched), bookPatches: [], remove: [], time: { before: 0, after: 0 } };
+    const books = arr(ex.books).map(Core.normalizeBook), sessions = arr(ex.sessions).map(Core.normalizeSession);
+    const incBooks = arr(inc.books).map(Core.normalizeBook), incSessions = arr(inc.sessions).map(Core.normalizeSession);
+
+    // Books and reads.
+    const byId = {}, by13 = {}, by10 = {}, byKey = {}, incIds = {};
     function keep(map, k, b) { if (k && !hasOwn(map, k)) map[k] = b; }
-    arr(ex.books).map(Core.normalizeBook).forEach(function (b) {
-      keep(byId, b.id, b); keep(by13, digits(b.isbn13), b); keep(by10, digits(b.isbn10), b);
+    incBooks.forEach(function (b) { incIds[b.id] = true; });
+    books.forEach(function (b) {
+      keep(byId, b.id, b);
+      // Two backup books can share an ISBN: once the first is saved, the second must still become its own book.
+      if (backup && hasOwn(incIds, b.id)) return;
+      keep(by13, digits(b.isbn13), b); keep(by10, digits(b.isbn10), b);
       if (normKey(b.title)) keep(byKey, bookKey(b), b);
     });
-    const target = {}, patches = {}, patchOrder = [];
-    arr(inc.books).map(Core.normalizeBook).forEach(function (b) {
+    const target = {};                                   // incoming book id → {theirs, hers: her book or null}
+    const reads = {};                                    // incoming read id → {read, bookId, same: her read or null, to: the read id its sessions get}
+    const patches = {}, patchOrder = [], shelf = books.slice();
+    function patchOf(hit) {
+      if (!hasOwn(patches, hit.id)) patches[hit.id] = { hers: hit, add: [], fill: {}, taken: {} };
+      return patches[hit.id];
+    }
+    function changed(id) { if (patchOrder.indexOf(id) < 0) patchOrder.push(id); }
+    incBooks.forEach(function (b) {
       const hit = pick(byId, b.id) || pick(by13, digits(b.isbn13)) || pick(by10, digits(b.isbn10)) ||
         (normKey(b.title) ? pick(byKey, bookKey(b)) : null);
-      if (!hit) { target[b.id] = b.id; plan.create.books.push(b); return; }
-      target[b.id] = hit.id; plan.skip.books.push(b);
-      if (!hasOwn(patches, hit.id)) patches[hit.id] = { hers: hit.reads, add: [] };
-      const pt = patches[hit.id];
+      target[b.id] = { theirs: b, hers: hit };
+      if (!hit) {
+        b.reads.forEach(function (r) { reads[r.readId] = { read: r, bookId: b.id, same: null, to: r.readId }; });
+        const made = backup && b.series ? Object.assign({}, b, { series: Core.seriesSpelling(shelf, b.series, b.id) }) : b;
+        shelf.push(made); plan.create.books.push(made);
+        return;
+      }
+      plan.skip.books.push(b);
+      const pt = patchOf(hit), fill = pt.fill;
       b.reads.forEach(function (r) {
-        if (r.status !== 'read' && r.status !== 'dnf') return;
-        if (pt.hers.concat(pt.add).some(function (x) { return x.readId === r.readId; })) return;
-        pt.add.push(r);
-        if (patchOrder.indexOf(hit.id) < 0) patchOrder.push(hit.id);
+        const same = hit.reads.find(function (x) { return x.readId === r.readId; }) || (isOver(r) && r.finish > 0 && hit.reads.find(function (x) {
+          return isOver(x) && dayOf(x.finish) === dayOf(r.finish);
+        })) || null;
+        // An unfinished read she lacks isn't added, so a backup's sessions for it find their read one by one (to: null).
+        reads[r.readId] = { read: r, bookId: hit.id, same: same, to: same ? same.readId : backup && !isOver(r) ? null : r.readId };
+        if (!isOver(r)) return;
+        if (same) { pt.taken[same.readId] = true; return; }
+        if (pt.add.some(function (x) { return x.readId === r.readId; })) return;
+        pt.add.push(backup && r.dnfPos && b.unit !== hit.unit ? Object.assign({}, r, { dnfPos: placeIn(hit, b, b.unit, r.dnfPos) }) : r);
+        changed(hit.id);
       });
+      if (!backup) return;
+      if (!hit.series && b.series && !fill.series) {
+        fill.series = Core.seriesSpelling(shelf, b.series, hit.id);
+        if (b.seriesNumber !== null && hit.seriesNumber === null) fill.seriesNumber = b.seriesNumber;
+        shelf.push(Object.assign({}, hit, { series: fill.series }));
+        changed(hit.id);
+      }
+      if (!hit.cover && b.cover && !fill.cover) { fill.cover = b.cover; changed(hit.id); }
     });
     plan.bookPatches = patchOrder.map(function (id) {
       const pt = patches[id];
       const add = pt.add.slice().sort(function (x, y) { return x.start - y.start; });   // stable: ties keep order
-      return { id: id, reads: add.concat(pt.hers) };
+      return Object.assign({ id: id }, add.length ? { reads: add.concat(pt.hers.reads) } : {}, pt.fill);
     });
-    // Incoming docs are checked against the existing ones only, never against each other: Bookmory keeps
-    // note times to the minute, so two notes of one book can share a createdAt.
-    function sift(kind, norm, keyOf) {
-      const ids = {}, keys = {};
-      arr(ex[kind]).map(norm).forEach(function (d) { if (d.id) ids[d.id] = true; const k = keyOf(d); if (k) keys[k] = true; });
-      arr(inc[kind]).map(norm).forEach(function (raw) {
-        const d = Object.assign({}, raw, { bookId: hasOwn(target, raw.bookId) ? target[raw.bookId] : raw.bookId });
-        const k = keyOf(d);
-        (hasOwn(ids, d.id) || (k && hasOwn(keys, k)) ? plan.skip : plan.create)[kind].push(d);
+
+    // Where the incoming sessions go.
+    function placeIn(hers, theirs, unit, p) { return Core.convertPos(Object.assign({}, theirs, { unit: unit, currentPos: p }), hers); }
+    function bookIdOf(id) { const t = pick(target, id); return t && t.hers ? t.hers.id : id; }
+    // A session of a read still open in the backup: her read with that day in its dates (the latest one, but not one a
+    // finished backup read already matches), else her current read, else none.
+    function openReadId(hers, ts) {
+      const taken = patches[hers.id].taken;
+      const hit = hers.reads.filter(function (r) { return !hasOwn(taken, r.readId) && coversDay(r, ts); })
+        .reduce(function (m, r) { return m && m.start > r.start ? m : r; }, null) || Core.currentRead({ reads: hers.reads });
+      return hit ? hit.readId : '';
+    }
+    function land(s) {
+      const t = pick(target, s.bookId), r = pick(reads, s.readId), hers = t && t.hers;
+      const d = Object.assign({}, s, { bookId: bookIdOf(s.bookId) });
+      if (r) d.readId = r.to === null ? openReadId(hers, s.start) : r.to;
+      if (backup && hers && s.unit !== hers.unit) {
+        d.fromPos = placeIn(hers, t.theirs, s.unit, s.fromPos); d.toPos = placeIn(hers, t.theirs, s.unit, s.toPos); d.unit = hers.unit;
+      }
+      return d;
+    }
+    function startKey(s) { return s.start > 0 ? s.bookId + '|' + s.start : ''; }
+    function add(map, k, v) { if (!hasOwn(map, k)) map[k] = []; map[k].push(v); }
+    const ids = {}, starts = {}, own = {}, real = {}, guessed = {};
+    sessions.forEach(function (s) {
+      const est = Core.isEstimate(s);
+      if (s.id) ids[s.id] = true;
+      // A real session may start the very minute an estimate does, so for a backup only the imported real ones count here.
+      if (startKey(s) && (!backup || (s.source === 'import' && !est))) starts[startKey(s)] = true;
+      if (s.source !== 'import') add(own, s.bookId, s);
+      if (est) add(guessed, s.bookId + '|' + s.readId, s);
+      else if (s.durationMs > 0) add(real, s.bookId, s);
+    });
+
+    // The spreadsheet's estimates stay out of a read that has real sessions, by the read they land on. A backup may have
+    // put those of an unfinished read on another read of hers, or on none: then any it brought since the start count.
+    function hasReal(s, d) {
+      const r = pick(reads, s.readId);
+      return !!r && arr(pick(real, d.bookId)).some(function (x) {
+        if (r.same || isOver(r.read)) return x.readId === d.readId || x.readId === s.readId;
+        return x.source === 'import' && dayOf(x.start) >= dayOf(r.read.start) && !(hasOwn(patches, d.bookId) && hasOwn(patches[d.bookId].taken, x.readId));
       });
     }
-    sift('sessions', Core.normalizeSession, function (s) { return s.start > 0 ? s.bookId + '|' + s.start : ''; });
-    sift('notes', Core.normalizeNote, function (n) { return n.bookId + '|' + n.createdAt + '|' + n.text.trim(); });
+    if (!backup) incSessions.forEach(function (s) {
+      const d = land(s), k = startKey(d);
+      plan[hasOwn(ids, d.id) || (k && hasOwn(starts, k)) || (Core.isEstimate(d) && hasReal(s, d)) ? 'skip' : 'create'].sessions.push(d);
+    });
+    else {
+      const items = incSessions.map(function (s) {
+        const d = land(s), saved = hasOwn(ids, d.id) || hasOwn(starts, startKey(d));
+        return { s: s, d: d, from: pick(reads, s.readId), ok: false, saved: saved, there: saved || arr(pick(own, d.bookId)).some(function (x) { return overlaps(x, d); }) };
+      });
+      // Her estimates, read by read. They belong to the backup's read with that id, or else to the reads that land there;
+      // sessions of an unfinished read landing on one the spreadsheet had finished say nothing about its estimates.
+      const swap = {}, kept = {};
+      const groups = Object.keys(guessed).map(function (k) {
+        const list = guessed[k], bookId = list[0].bookId, readId = list[0].readId, direct = pick(reads, readId);
+        const hers = arr(obj(pick(byId, bookId)).reads).find(function (r) { return r.readId === readId; }) || null;
+        const mine = items.filter(function (it) {
+          if (!it.from || it.d.bookId !== bookId) return false;
+          if (direct && direct.bookId === bookId) return it.from === direct;
+          return it.d.readId === readId && (isOver(it.from.read) || openInSheet(hers));
+        });
+        const edited = editedOf(list, hers, mine);
+        list.forEach(function (s) { if (hasOwn(edited, s.id)) kept[bookId + '|' + dayOf(s.start)] = true; });
+        return { list: list, edited: edited, mine: mine };
+      });
+      items.forEach(function (it) {
+        const k = startKey(it.d), blocked = !it.there && hasOwn(kept, it.d.bookId + '|' + dayOf(it.d.start));   // that day is counted already
+        it.ok = !blocked && it.d.durationMs > 0;
+        if (it.there || blocked || (k && hasOwn(starts, k))) { plan.skip.sessions.push(it.d); return; }
+        if (k) starts[k] = true;
+        plan.create.sessions.push(it.d);
+      });
+      groups.forEach(function (g) {
+        const ok = g.mine.filter(function (it) { return it.ok; });
+        if (ok.length) g.list.forEach(function (s) {
+          if (!hasOwn(g.edited, s.id)) swap[s.id] = ok.some(function (it) { return dayOf(it.d.start) === dayOf(s.start); }) ? 2 : 1;
+        });
+      });
+      // Those with a real session on their day go last: if this stops halfway, they are the ones that can still be told
+      // from edited ones.
+      const out = sessions.filter(function (s) { return hasOwn(swap, s.id); }).sort(function (a, b) { return swap[a.id] - swap[b.id]; });
+      plan.remove = out.map(function (s) { return s.id; });
+      plan.time.after = -sumMs(countedSessions(out));
+    }
+    plan.time.before = sumMs(countedSessions(sessions));
+    plan.time.after += plan.time.before + sumMs(countedSessions(plan.create.sessions));
+
+    // Notes. Checked against the existing ones only, never against each other: Bookmory keeps note times to the
+    // minute, so two notes of one book can share a createdAt. For the same reason one of these notes, saved
+    // by an earlier run, never stands in for another with the same words.
+    const noteIds = {}, exact = {}, wordsIn = {}, incText = {}, incNotes = arr(inc.notes).map(Core.normalizeNote);
+    function noteKey(n) { return n.bookId + '|' + n.createdAt + '|' + n.text.trim(); }
+    function wordKey(n) { const w = n.text.replace(/\s+/g, ''); return w ? n.bookId + '|' + w : ''; }
+    incNotes.forEach(function (n) { incText[n.id] = n.text; });
+    arr(ex.notes).map(Core.normalizeNote).forEach(function (n) {
+      if (n.id) noteIds[n.id] = true;
+      if (!backup || !wordKey(n)) exact[noteKey(n)] = true;
+      if (wordKey(n) && !(hasOwn(incText, n.id) && incText[n.id] === n.text)) add(wordsIn, wordKey(n), n.createdAt);
+    });
+    incNotes.forEach(function (raw) {
+      const n = Object.assign({}, raw, { bookId: bookIdOf(raw.bookId) });
+      const there = hasOwn(noteIds, n.id) || hasOwn(exact, noteKey(n)) ||
+        arr(pick(wordsIn, wordKey(n))).some(function (t) { return Math.abs(t - n.createdAt) <= DAY_MS; });
+      plan[there ? 'skip' : 'create'].notes.push(n);
+    });
     return plan;
   };
 
