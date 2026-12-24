@@ -867,6 +867,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   const READ_STATUS = ['reading', 'paused', 'read', 'dnf'];
   const SESSION_SOURCES = ['timer', 'manual', 'tick', 'import'];
   const NOTE_TYPES = ['note', 'quote', 'highlight'];
+  const NOTE_COLORS = ['', 'yellow', 'blue', 'pink', 'orange', 'aqua'];   // a Kindle highlight's; '' = none
   const THEMES = ['system', 'light', 'dark'];
   const IMPORTED_FROM = ['', 'bookmory'];
 
@@ -947,7 +948,8 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       id: str(n.id), bookId: str(n.bookId), type: oneOf(n.type, NOTE_TYPES), text: str(n.text),
       createdAt: num(n.createdAt), editedAt: num(n.editedAt),
       position: typeof n.position === 'number' && isFinite(n.position) && n.position >= 0 ? n.position : null,
-      unit: oneOf(n.unit, UNITS), tags: strArr(n.tags), photo: str(n.photo), source: str(n.source) || 'app'
+      unit: oneOf(n.unit, UNITS), tags: strArr(n.tags), photo: str(n.photo), source: str(n.source) || 'app',
+      color: oneOf(n.color, NOTE_COLORS), comment: str(n.comment)   // 2.9: a Kindle highlight's colour, and her own note on it
     };
   };
 
@@ -1639,7 +1641,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const dns = Array.from(days).sort(function (a, b) { return a - b; });
 
     let noteCount = 0;
-    (Array.isArray(notes) ? notes : []).forEach(function (n) { if (inRange(Core.normalizeNote(n).createdAt, range)) noteCount++; });
+    (Array.isArray(notes) ? notes : []).map(Core.normalizeNote).forEach(function (n) {
+      if (n.source !== 'kindle' && inRange(n.createdAt, range)) noteCount++;   // Kindle highlights carry the day they were added, not written
+    });
 
     const g = prefix ? num(st.yearlyGoals[String(year)]) : 0;
 
@@ -1736,11 +1740,13 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  // Notes with text created before dayKey, in a shuffle seeded by dayKey (stable all day).
+  function wordCount(v) { return (str(v).match(/\S*[\p{L}\p{N}]\S*/gu) || []).length; }
+  // Notes with text created before dayKey, in a shuffle seeded by dayKey (stable all day). Kindle highlights of under
+  // 6 words (names, fragments) don't come up.
   Core.dailyHighlights = function (notes, dayKey, n, dayEndsHour) {
     const k = str(dayKey), count = Number.isInteger(n) && n >= 0 ? n : 3;
     const pool = (Array.isArray(notes) ? notes : []).map(Core.normalizeNote).filter(function (x) {
-      if (!x.text.trim()) return false;
+      if (!x.text.trim() || (x.source === 'kindle' && wordCount(x.text) < 6)) return false;
       const nk = Core.dayKey(x.createdAt, dayEndsHour);
       return nk !== '' && nk < k;
     }).sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
@@ -2054,7 +2060,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       tags: noteTags(d.tags), photo: str(d.photo), source: 'app'
     });
   };
-  // Only type/text/position/unit/tags/photo can change; id, book and createdAt never do.
+  // Only type/text/position/unit/tags/photo/comment can change; id, book and createdAt never do.
   Core.editNote = function (note, patch, now) {
     const n = Core.normalizeNote(note), p = obj(patch), out = Object.assign({}, n);
     if (hasOwn(p, 'type')) out.type = p.type;
@@ -2063,27 +2069,30 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     if (hasOwn(p, 'unit')) out.unit = p.unit;
     if (hasOwn(p, 'tags')) out.tags = noteTags(p.tags);
     if (hasOwn(p, 'photo')) out.photo = str(p.photo);
+    if (hasOwn(p, 'comment')) out.comment = str(p.comment).trim();
     out.editedAt = now;
     return Core.normalizeNote(out);
   };
-  // Case-insensitive substring match on the text, any tag, or the book's title. Empty query = all.
+  // Case-insensitive substring match on the text, her comment, any tag, or the book's title. Empty query = all.
   Core.searchNotes = function (notes, booksById, q) {
     const list = (Array.isArray(notes) ? notes : []).map(Core.normalizeNote), k = str(q).trim().toLowerCase(), books = obj(booksById);
     if (!k) return list;
     return list.filter(function (n) {
       const b = hasOwn(books, n.bookId) ? obj(books[n.bookId]) : {};
-      return n.text.toLowerCase().indexOf(k) >= 0 || str(b.title).toLowerCase().indexOf(k) >= 0
+      return n.text.toLowerCase().indexOf(k) >= 0 || n.comment.toLowerCase().indexOf(k) >= 0 || str(b.title).toLowerCase().indexOf(k) >= 0
         || n.tags.some(function (t) { return t.toLowerCase().indexOf(k) >= 0; });
     });
   };
-  // 'position': lowest position first, notes without one last; ties (and the unplaced) newest first.
+  const UNIT_RANK = { page: 0, percent: 1, location: 2 };
+  // 'position': pages, then percents, then locations (they can't be compared), lowest first, notes without one last;
+  // ties (and the unplaced) newest first.
   // 'date' (default): newest first.
   Core.sortNotes = function (notes, by) {
     const list = (Array.isArray(notes) ? notes : []).map(Core.normalizeNote);
     const newest = function (a, b) { return b.createdAt - a.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); };
     return list.sort(by === 'position' ? function (a, b) {
       if (a.position === null || b.position === null) return a.position === b.position ? newest(a, b) : a.position === null ? 1 : -1;
-      return a.position - b.position || newest(a, b);
+      return UNIT_RANK[a.unit] - UNIT_RANK[b.unit] || a.position - b.position || newest(a, b);
     } : newest);
   };
   // Photo size: the longer side scaled down to `max` (default 800), never up.
@@ -2913,9 +2922,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       }
     },
     notes: {
-      cols: ['id', 'bookId', 'type', 'text', 'createdAt', 'position', 'tags'],
+      cols: ['id', 'bookId', 'type', 'text', 'createdAt', 'position', 'tags', 'color', 'comment'],
       list: 'notes', norm: Core.normalizeNote,
-      row: function (n) { return [n.id, n.bookId, n.type, n.text, iso(n.createdAt), n.position, n.tags.join('; ')]; }
+      row: function (n) { return [n.id, n.bookId, n.type, n.text, iso(n.createdAt), n.position, n.tags.join('; '), n.color, n.comment]; }
     }
   };
   Core.exportCSV = function (kind, state) {
@@ -2960,7 +2969,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return { books: arr(s.books).length, sessions: arr(s.sessions).length, notes: arr(s.notes).length };
   };
   // What a pre-restore-style snapshot was saved before (head.why): the restore list names it (Core.backupNote).
-  const BACKUP_WHY = { restore: 'a restore', tags: 'tag changes', kindle: 'adding Kindle books' };
+  const BACKUP_WHY = { restore: 'a restore', tags: 'tag changes', kindle: 'adding Kindle books', highlights: 'adding highlights' };
   // Everything to write for one backup: {id, json, head, parts:[{id, doc}]}. why: a BACKUP_WHY key, kept in the head.
   Core.makeBackup = function (id, state, now, size, why) {
     const t = finiteTs(now) ? now : Date.now(), date = str(id).slice(0, 10);
@@ -3393,6 +3402,106 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       out.push({ y: y, h: Math.min(size, h - y) });
       if (y + size >= h) return out;
     }
+  };
+
+  // ---- Kindle highlights (2.9): the text copied from Amazon's notebook page -> items -> notes ----
+  const HL_ITEMS = 5000, HL_CHARS = 2 * 1024 * 1024;
+  // "Aqua highlight | Location: 1,076Options": colour, or "Note" for a note of hers on its own; what it counts in; where.
+  const HL_HEAD = /^(?:(?:([^|]{1,24}) )?(highlight)|note) ?\| ?(location|page) ?: ?(\d[\d,]{0,11}|[ivxlcdm]{1,12})? ?(options)?$/i;
+  const HL_FOOT = /^(?:© ?1996\b.*|(?:(?:Conditions of Use(?: ?(?:&|and) Sale)?|Privacy Notice|Your Ads Privacy Choices|Interest-Based Ads(?: Notice)?) ?)+(?:©.*)?)$/;
+  // A pasted line with ordinary single spaces.
+  function hlLine(v) { return v.replace(/[\u200B\uFEFF]/g, '').replace(/\s+/g, ' ').trim(); }
+  // {items: [{color, unit, position, text, comment}], empty: headers with nothing under them, before: the lines above the
+  // first header}. Her own note on a highlight follows it, after "Note:". An exact repeat counts once.
+  Core.kindleNotes = function (text) {
+    const all = str(text), lines = all.slice(0, HL_CHARS).split(/\r\n|[\n\r\u2028\u2029]/).map(hlLine);
+    const foot = lines.findIndex(function (l) { return HL_FOOT.test(l); }), out = { items: [], empty: 0, before: [] }, seen = new Set();
+    let at = null;   // the open block: {item, note: a "Note" block, opt: "Options" was seen, said: highlight lines, mine: lines of hers or null}
+    function close() {
+      if (!at) return;
+      const it = at.item;
+      it.text = at.said.join('\n'); it.comment = (at.mine || []).join('\n').trim();
+      if (at.note) it.comment = it.comment.replace(/^Note:\s*/, '');
+      at = null;
+      if (!it.text && !it.comment) { out.empty++; return; }
+      const key = JSON.stringify([it.unit, it.position, it.text, it.text ? '' : it.comment]);
+      if (seen.has(key) || out.items.length >= HL_ITEMS) return;
+      seen.add(key); out.items.push(it);
+    }
+    (foot < 0 ? lines : lines.slice(0, foot)).forEach(function (l) {
+      const m = l.length < 120 ? HL_HEAD.exec(l) : null;
+      if (m) {
+        close();
+        const n = /^\d/.test(m[4] || '') ? Number(m[4].replace(/,/g, '')) : null;   // a preface's "xii" has no place among the numbers
+        at = { note: !m[2], opt: !!m[5], said: [], mine: m[2] ? null : [],
+          item: { color: oneOf(str(m[1]).toLowerCase(), NOTE_COLORS), unit: m[3].toLowerCase(), position: n, text: '', comment: '' } };
+      } else if (!at) out.before.push(l);
+      else if (l === '') return;
+      else if (!at.opt && /^options$/i.test(l) && !at.said.length && !(at.mine && at.mine.length)) at.opt = true;
+      else if (at.mine) at.mine.push(l);
+      else if (at.said.length && /^Note:/.test(l)) at.mine = [l.slice(5).trim()];
+      else at.said.push(l);
+    });
+    if (all.length > HL_CHARS && foot < 0) at = null;   // the last one is cut short
+    close();
+    return out.items.length || out.empty ? out : { items: [], empty: 0, before: [] };
+  };
+  // The same words, whatever the case, spaces, quote marks and punctuation at the ends.
+  function hlWords(v) {
+    const s = str(v).toLowerCase().replace(/[\s"'`´“”„‟‘’‚‛«»‹›′″]+/g, ''), t = s.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, '');
+    return t || s;
+  }
+  function itemWords(it) { return hlWords(str(obj(it).text) || str(obj(it).comment)); }
+  // Stored notes by their words: a Map of words -> [{bookId, unit, position}].
+  function hlIndex(notes) {
+    const map = new Map();
+    arr(notes).forEach(function (raw) {
+      const n = Core.normalizeNote(raw), w = hlWords(n.text);
+      if (!w) return;
+      if (map.has(w)) map.get(w).push(n); else map.set(w, [n]);
+    });
+    return map;
+  }
+  // Is stored note n this item? Two places are compared only when both are known and in the same unit.
+  function hlSame(n, it) { return n.position === null || notePos(it.position) === null || n.unit !== it.unit || n.position === it.position; }
+  // {add: the items this book doesn't have yet, had: how many it has}.
+  Core.kindleNotesPlan = function (notes, bookId, items) {
+    const mine = hlIndex(arr(notes).filter(function (n) { return obj(n).bookId === bookId; })), all = arr(items);
+    const add = all.filter(function (it) { return !(mine.get(itemWords(it)) || []).some(function (n) { return hlSame(n, it); }); });
+    return { add: add, had: all.length - add.length };
+  };
+  // The library book (other than `not`) that already has at least 2 of the items and at least half of them; '' if none.
+  Core.kindleNotesOn = function (books, notes, items, not) {
+    const index = hlIndex(notes), count = new Map(), all = arr(items);
+    all.forEach(function (it) {
+      new Set((index.get(itemWords(it)) || []).filter(function (n) { return hlSame(n, it); }).map(function (n) { return n.bookId; }))
+        .forEach(function (id) { count.set(id, (count.get(id) || 0) + 1); });
+    });
+    let best = '', most = 1;
+    arr(books).forEach(function (b) {
+      const id = str(obj(b).id), n = count.get(id) || 0;
+      if (id && id !== not && n > most && n * 2 >= all.length) { best = id; most = n; }
+    });
+    return best;
+  };
+  // Whose highlights are these? The book that has most of them already, else the one named just above them; '' = ask her.
+  Core.kindleNotesBook = function (books, notes, parsed) {
+    const p = obj(parsed), known = Core.kindleNotesOn(books, notes, p.items);
+    if (known) return known;
+    const key = function (t) { return normKey(Core.kindleBare(t)); };
+    const list = arr(books).map(function (b) { return { id: str(obj(b).id), key: key(str(obj(b).title)) }; });
+    const above = strArr(p.before).filter(function (l) { return l.trim() !== ''; }).slice(-12).map(key).reverse();
+    for (let i = 0; i < above.length; i++) {
+      const hits = above[i] === '' ? [] : list.filter(function (b) { return b.key === above[i]; });
+      if (hits.length === 1) return hits[0].id;
+    }
+    return '';
+  };
+  // The new note. Only her own note, no highlight: a thought.
+  Core.kindleNoteDoc = function (item, bookId, id, createdAt) {
+    const it = obj(item), text = str(it.text), comment = str(it.comment);
+    return Core.normalizeNote({ id: id, bookId: bookId, type: text ? 'quote' : 'note', text: text || comment, comment: text ? comment : '',
+      unit: it.unit, position: it.position, color: it.color, source: 'kindle', createdAt: createdAt });
   };
   const SORTS = ['recent', 'title', 'author', 'rating', 'added'];
   function cmpStr(a, b) { return a < b ? -1 : a > b ? 1 : 0; }

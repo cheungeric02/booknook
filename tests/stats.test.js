@@ -278,8 +278,8 @@ test('ruling 11: CSV columns for sessions and notes; unknown kind throws', () =>
   assert.equal(s[0], 'id,bookId,start,end,durationMs,fromPos,toPos,unit,source,needsReview');
   assert.equal(s[1], 's1,A,2026-12-02T10:00:00.000Z,2026-12-02T11:00:00.000Z,3600000,0,100,page,timer,false');
   const n = C.exportCSV('notes', STATE).split('\r\n');
-  assert.equal(n[0], 'id,bookId,type,text,createdAt,position,tags');
-  assert.equal(n[1], 'n1,A,quote,"a, b",2026-12-03T00:00:00.000Z,,');
+  assert.equal(n[0], 'id,bookId,type,text,createdAt,position,tags,color,comment');
+  assert.equal(n[1], 'n1,A,quote,"a, b",2026-12-03T00:00:00.000Z,,,,');
   assert.equal(C.exportCSV('books', {}), 'id,title,authors,status,formats,pageCount,owned,tags,rating,spice,review,started,finished');
   assert.throws(() => C.exportCSV('pets', STATE), /Unknown export kind/);
 });
