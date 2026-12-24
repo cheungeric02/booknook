@@ -153,7 +153,7 @@ test('spiceControl: five peppers and No spice, filled up to the level, one press
 test('spice colours and tap size', () => {
   assert.match(html, /\[data-theme=dark\],[^{]*\{[^}]*--spice:#e58368/);
   assert.match(html, /\[data-theme=light\]\{[^}]*--spice:#b3402a/);
-  assert.match(html, /\.pep\{[^}]*width:44px;height:44px[^}]*color:var\(--line\)/);
+  assert.match(html, /\.pep\{[^}]*width:44px;height:44px[^}]*color:var\(--muted\)/);
   assert.match(html, /\.pep\.on\{color:var\(--spice\)\}/);
 });
 test('book page: the Spice level card follows Status for every book; a tap saves, the same tap clears', async () => {

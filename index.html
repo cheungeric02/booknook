@@ -291,8 +291,10 @@ a.btn{text-decoration:none}
 .stars.big .stars-fg{top:4px}
 .rate-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .spice{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.pep{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:10px;color:var(--line)}
+.pep{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:10px;color:var(--muted)}
+.pep svg{opacity:.4}
 .pep.on{color:var(--spice)}
+.pep.on svg{opacity:1}
 #fin-spice{display:flex;flex-direction:column;gap:12px}   /* spaced as in a .card */
 .banner{border:1px solid var(--brass);color:var(--brass);border-radius:12px;padding:10px 14px;font-family:var(--serif);font-size:20px;font-weight:700;text-align:center}
 
@@ -4945,7 +4947,7 @@ function starsHtml(v) {
 function starsStatic(v, size) {
   return '<span class="stars ' + (size === 'md' ? 'md' : 'sm') + '" role="img" aria-label="' + fmtNum(v) + ' stars">' + starsHtml(v) + '</span>';
 }
-const SPICE_SVG = '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">'
+const SPICE_SVG = '<svg width="32" height="32" viewBox="1.5 1.5 20 20" aria-hidden="true">'
   + '<path fill="currentColor" d="M12.5 6.5c2-1.3 5.5-.6 6 2 .7 4.5-4.5 11.5-14.5 11.5 5-1.5 6-5 6.3-8.5.2-2.3.7-4 2.2-5z"/>'
   + '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M15 6c0-2 1-3 3-3.5"/></svg>';
 function spicePick(cur, v) { return cur === v ? null : v; }   // the current choice again clears it
