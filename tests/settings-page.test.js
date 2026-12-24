@@ -16,10 +16,10 @@ function uiFn(name) {
 function renderSettings(o) {
   o = o || {};
   const ctx = {
-    SET: { d: {}, err: {}, note: {}, fold: o.fold || {} },
+    SET: { d: {}, err: {}, note: {}, fold: o.fold || {} }, SPICE_UI: { wait: {} },
     S: { settings: { dailyGoalMin: 20, yearlyGoals: {}, dayEndsHour: 3, weekStart: 1, timerAskHours: 3, timerAutoStopHours: 6,
       showLocations: false, backupNudge: true, lastBackupDownload: 0, startingStreak: null, geminiKey: 'made-up-key' },
-      books: [{ id: 'b1', tags: ['Cosy'], series: 'Moon Saga' }], user: { name: 'Test Reader' } },
+      books: [{ id: 'b1', tags: ['Cosy'], series: 'Moon Saga', spice: o.spice === undefined ? null : o.spice }], user: { name: 'Test Reader' } },
     Core: { importedRemoval: function () { return { books: ['b1'], sessions: [], notes: [] }; },
       importedKindleBought: function () { return ['b1']; }, importedKindleKu: function () { return []; },
       tagCounts: function () { return [['Cosy', 1]]; }, seriesKey: function (s) { return String(s || '').toLowerCase(); } },
@@ -36,7 +36,7 @@ function renderSettings(o) {
     hasProp: function (x, k) { return Object.prototype.hasOwnProperty.call(x, k); },
   };
   vm.runInNewContext(['esc', 'setVal', 'setMsg', 'setRow', 'setSwitch', 'setFold', 'setNum', 'setSelect', 'dayLabel',
-    'patchNotesHtml', 'nounCount', 'settingsScreen'].map(uiFn).join('\n') + '\nthis.out = settingsScreen();', ctx);
+    'patchNotesHtml', 'nounCount', 'spiceNow', 'spiceTodoCount', 'settingsScreen'].map(uiFn).join('\n') + '\nthis.out = settingsScreen();', ctx);
   return ctx.out;
 }
 
@@ -115,5 +115,7 @@ test('settings: a fold tap is recorded at click time, so a redraw before the tog
 test('settings: Your library card has Tags and Series rows with counts', () => {
   const page = renderSettings();
   assert.match(page, /<span>Tags<\/span><span class="sub">1 tag across your books<\/span>.*data-act="tags-open"/);
+  assert.match(page, /<span>Spice levels<\/span><span class="sub">1 book without a spice level<\/span>.*data-act="spice-open"/);
+  assert.match(renderSettings({ spice: 0 }), /<span>Spice levels<\/span><span class="sub">Every book has a spice level\.<\/span>.*data-act="spice-open"/);
   assert.match(page, /<span>Series<\/span><span class="sub">1 series across your books<\/span>.*data-act="seriesmgr-open"/);
 });

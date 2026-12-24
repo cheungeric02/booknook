@@ -187,9 +187,10 @@ html[data-nav=back]::view-transition-old(hero-cover):only-child{animation:vt-her
 .input{width:100%;min-height:48px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;font-size:16px}
 .input:focus{outline:2px solid var(--green);outline-offset:-1px}
 textarea.input{min-height:104px;resize:vertical}
-select.input{appearance:none;-webkit-appearance:none;min-height:44px;padding:8px 34px 8px 12px;font-size:14px;border-radius:10px;cursor:pointer;
+select.input,.sel-btn{appearance:none;-webkit-appearance:none;min-height:44px;padding:8px 34px 8px 12px;font-size:14px;border-radius:10px;cursor:pointer;
   background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
   background-position:calc(100% - 17px) 52%,calc(100% - 12px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+.sel-btn{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* a button that looks like the selects beside it */
 .search{position:relative}
 .search .input{padding-left:44px;border-radius:999px}
 .search .sic{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted);display:flex;pointer-events:none}
@@ -298,6 +299,16 @@ a.btn{text-decoration:none}
 .pep.on{color:var(--spice)}
 .pep.on svg{opacity:1}
 #fin-spice{display:flex;flex-direction:column;gap:12px}   /* spaced as in a .card */
+/* 2.10: the romance.io link, small peppers (Library, the filter's chips), the Spice levels list */
+.sp-link{align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;font-size:14px;color:var(--brass);font-weight:600;text-decoration:underline}
+.sp-mini{display:inline-flex;flex:none;color:var(--spice)}
+.sp-mini svg{display:block}
+.lib-row .line:has(.sp-mini){flex-wrap:wrap;row-gap:2px}
+.sp-row{display:flex;flex-direction:column;gap:8px;padding:14px 0;border-top:1px solid var(--line)}
+.sp-row:first-child{border-top:0;padding-top:0}
+.sp-row strong{overflow-wrap:anywhere}
+.sp-ctl{display:flex;flex-direction:column;gap:4px}
+#sp-more{text-align:center}
 .banner{border:1px solid var(--brass);color:var(--brass);border-radius:12px;padding:10px 14px;font-family:var(--serif);font-size:20px;font-weight:700;text-align:center}
 
 /* home: one column (hero, tiles, shelves, highlights, today, picker) <700px; shelves left + side panel wider */
@@ -4519,8 +4530,8 @@ const GATE = { mode: TEST_MODE ? null : 'loading' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'kindle', 'highlights', 'tags', 'series', 'seriesmgr', 'year', 'soon'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', kindle: 'Kindle books', highlights: 'Kindle highlights', tags: 'Tags', series: 'Series', seriesmgr: 'Series', year: 'Year in Books', soon: 'Coming soon' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'kindle', 'highlights', 'tags', 'series', 'seriesmgr', 'year', 'spice', 'soon'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', kindle: 'Kindle books', highlights: 'Kindle highlights', tags: 'Tags', series: 'Series', seriesmgr: 'Series', year: 'Year in Books', spice: 'Spice levels', soon: 'Coming soon' };
 let IMP = null;   // the pending Bookmory import: in memory only (a reload drops it)
 let KIN = null;   // the Kindle screenshots being added (2.8): in memory only
 let HIL = null;   // the Kindle highlights being added (2.9): in memory only
@@ -4816,6 +4827,7 @@ function showRoute(r, kind) {
   if (r.name === 'timer' && route.name !== 'timer') timerDetails = false;
   if (r.name === 'settings' && route.name !== 'settings') resetSettingsDrafts();
   if (r.name === 'series' && (route.name !== 'series' || route.id !== r.id)) { SERIES_UI.total = null; SERIES_UI.err = ''; SERIES_UI.copy = null; }   // a half-typed total never outlives its page
+  if (r.name === 'spice' && route.name !== 'spice') resetSpiceUi();   // opened again: the books rated last time are gone
   if (route.name === 'import' && r.name !== 'import' && IMP && IMP.phase !== 'writing') dropImport();   // a pending import never outlives its screen
   if (route.name === 'kindle' && r.name !== 'kindle' && KIN && KIN.phase === 'done') dropKindle();   // finished: next time starts fresh. Anything else is kept
   if (live) keepScroll(from);
@@ -4961,13 +4973,14 @@ function render() {
   stopTick();
   if (route.name !== 'timer') wakeRelease();
   const fn = SCREENS[route.name];
-  app.innerHTML = fn ? fn() : header(TITLES[route.name] || '');
+  if (!PATCH_RENDER[route.name] || !PATCH_RENDER[route.name]()) app.innerHTML = fn ? fn() : header(TITLES[route.name] || '');
   renderDay = todayKeyNow();
   if (AFTER_RENDER[route.name]) AFTER_RENDER[route.name]();
   restoreHeldFocus(app);
   startTick();
 }
 const AFTER_RENDER = {};   // per-screen hooks that need the fresh DOM (e.g. re-attaching the camera)
+const PATCH_RENDER = {};   // screens that change only what differs in place; false = not on screen yet, draw it whole
 // Left open across the end of the day (dayEndsHour): coming back to the app redraws a screen drawn on an earlier day.
 function refreshIfNewDay() {
   if (GATE.mode || !S.user || !renderDay) return;
@@ -5200,10 +5213,11 @@ document.addEventListener('error', function (e) {
 
 // ---- Library (filters/sort/view live here, not in storage) ----
 // mode: 'books' (the shelves, with filters) or 'series' (one row per series).
-const LIB = { q: '', status: '', format: '', tag: '', rating: 0, year: 0, sort: 'recent', view: 'grid', mode: 'books' };
+// spice: the levels picked in the Spice level sheet, in LIB_SPICE order ('none' = not rated).
+const LIB = { q: '', status: '', format: '', tag: '', rating: 0, spice: [], year: 0, sort: 'recent', view: 'grid', mode: 'books' };
 const LIB_SORTS = [['recent', 'Recent'], ['title', 'Title'], ['author', 'Author'], ['rating', 'Rating'], ['added', 'Added']];
 function libFiltered() {
-  return Core.filterBooks(S.books, { q: LIB.q, status: LIB.status, format: LIB.format, tag: LIB.tag, rating: LIB.rating, year: LIB.year }, LIB.sort);
+  return Core.filterBooks(S.books, { q: LIB.q, status: LIB.status, format: LIB.format, tag: LIB.tag, rating: LIB.rating, spice: LIB.spice, year: LIB.year }, LIB.sort);
 }
 function libSelect(key, label, opts) {
   const cur = String(LIB[key]);
@@ -5211,6 +5225,36 @@ function libSelect(key, label, opts) {
     + opts.map(function (o) {
       return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
     }).join('') + '</select></label>';
+}
+const LIB_SPICE = [1, 2, 3, 4, 5, 0, 'none'];
+// The filter button: 'Any spice', 'Spice: 2, 3', 'Spice: none' (No spice), 'Spice: not rated'; too long for the button: 'Spice: 4 chosen'.
+function libSpiceText() {
+  if (!LIB.spice.length) return 'Any spice';
+  const t = LIB.spice.map(function (v) { return v === 'none' ? 'not rated' : v === 0 ? 'none' : v; }).join(', ');
+  return 'Spice: ' + (t.length > 10 ? LIB.spice.length + ' chosen' : t);
+}
+function openLibSpice() {
+  const n = spiceTodoCount();
+  const toggle = function (v, label, inner) {
+    const on = LIB.spice.indexOf(v) >= 0;
+    return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-act="lib-spice-set" data-v="' + v + '"' + (label ? ' aria-label="' + label + '"' : '') + ' aria-pressed="' + on + '">' + inner + '</button>';
+  };
+  sheet('<h3 id="lib-sp-l">Spice level</h3><div class="chips wrap" role="group" aria-labelledby="lib-sp-l">'
+    + [1, 2, 3, 4, 5].map(function (v) { return toggle(v, v + (v === 1 ? ' pepper' : ' peppers'), v + spiceMini(v)); }).join('')
+    + toggle(0, '', 'No spice') + toggle('none', '', 'Not rated') + '</div>'
+    + (n ? '<button type="button" class="tick-row" data-act="spice-open"><span class="tick-l">Rate your books<span class="sub"> · ' + n + ' without a spice level</span></span></button>' : '')
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="lib-spice-clear">Clear</button>'
+    + '<button type="button" class="btn" data-act="lib-spice-done">Done</button></div>');
+}
+// A changed choice: the sheet's toggles, the button and the list behind follow in place.
+function setLibSpice(list) {
+  LIB.spice = LIB_SPICE.filter(function (v) { return list.indexOf(v) >= 0; });
+  document.querySelectorAll('#sheet [data-act="lib-spice-set"]').forEach(function (n) {
+    const on = LIB.spice.some(function (v) { return String(v) === n.getAttribute('data-v'); });
+    n.classList.toggle('on', on); n.setAttribute('aria-pressed', String(on));
+  });
+  const btn = document.getElementById('lib-spice'); if (btn) btn.textContent = libSpiceText();
+  paintLib();
 }
 function libFiltersHtml() {
   const tags = {}, years = {};
@@ -5231,10 +5275,13 @@ function libFiltersHtml() {
     + '<input id="lib-q" class="input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search title or author" aria-label="Search your library" data-lib="q" value="' + esc(LIB.q) + '"></div>'
     + '<div class="chips" role="group" aria-label="Status">' + statusChips + '</div>'
     + '<div class="filters">' + libSelect('format', 'Format', formatOpts) + libSelect('tag', 'Tag', tagOpts)
-    + libSelect('rating', 'Rating', ratingOpts) + libSelect('year', 'Year', yearOpts)
+    + libSelect('rating', 'Rating', ratingOpts)
+    + '<button type="button" class="input sel-btn" id="lib-spice" data-act="lib-spice" aria-haspopup="dialog">' + esc(libSpiceText()) + '</button>'
+    + libSelect('year', 'Year', yearOpts)
     + libSelect('sort', 'Sort by', LIB_SORTS.map(function (s) { return [s[0], 'Sort: ' + s[1]]; })) + '</div>';
 }
 function bookLabel(b) { return b.title + (b.authors.length ? ' by ' + b.authors.join(', ') : ''); }
+function spiceLabel(b) { return b.spice === null ? '' : b.spice === 0 ? ', no spice' : ', spice ' + b.spice + ' of 5'; }   // for a screen reader, after bookLabel
 function libModeHtml() {
   return '<div class="seg lib-mode" role="group" aria-label="Show">' + [['books', 'Books'], ['series', 'Series']].map(function (m) {
     const on = LIB.mode === m[0];
@@ -5272,17 +5319,17 @@ function libListHtml() {
   if (LIB.view === 'list') {
     return '<div class="lib-list">' + list.map(function (b) {
       const rel = soonInfo(b, tk);
-      return '<button type="button" class="lib-row" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b) + (rel ? ', ' + rel.outLabel : '')) + '">' + coverEl(b, 's')
+      return '<button type="button" class="lib-row" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b) + (rel ? ', ' + rel.outLabel : '') + spiceLabel(b)) + '">' + coverEl(b, 's')
         + '<span class="meta"><span class="t">' + esc(b.title || 'Untitled') + '</span>'
         + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '')
         + '<span class="line sub">' + formatIcons(b) + '<span>' + esc(STATUS_LABELS[b.status]) + '</span>'
-        + (rel ? '<span class="lib-out">' + esc(rel.outLabel) + '</span>' : '') + '</span></span></button>';
+        + (rel ? '<span class="lib-out">' + esc(rel.outLabel) + '</span>' : '') + spiceMini(b.spice) + '</span></span></button>';
     }).join('') + '</div>';
   }
   return '<div class="lib-grid">' + list.map(function (b) {
     const rel = soonInfo(b, tk);
-    return '<button type="button" class="lib-item" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b) + (rel ? ', ' + rel.outLabel : '')) + '">' + coverEl(b, 'm')
-      + '<span class="lib-cap"><span class="t">' + esc(b.title || 'Untitled') + '</span>' + formatIcons(b) + '</span>'
+    return '<button type="button" class="lib-item" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b) + (rel ? ', ' + rel.outLabel : '') + spiceLabel(b)) + '">' + coverEl(b, 'm')
+      + '<span class="lib-cap"><span class="t">' + esc(b.title || 'Untitled') + '</span>' + formatIcons(b) + '</span>' + spiceMini(b.spice)
       + (rel ? '<span class="lib-out">' + esc(rel.outLabel) + '</span>' : '') + '</button>';
   }).join('') + '</div>';
 }
@@ -5345,17 +5392,29 @@ function starsStatic(v, size) {
 const SPICE_SVG = '<svg width="32" height="32" viewBox="1.5 1.5 20 20" aria-hidden="true">'
   + '<path fill="currentColor" d="M12.5 6.5c2-1.3 5.5-.6 6 2 .7 4.5-4.5 11.5-14.5 11.5 5-1.5 6-5 6.3-8.5.2-2.3.7-4 2.2-5z"/>'
   + '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M15 6c0-2 1-3 3-3.5"/></svg>';
+const SPICE_MINI = SPICE_SVG.replace('width="32" height="32"', 'width="14" height="14"').replace(' aria-hidden="true"', '');
+// As many small peppers as the level, for show only: the text beside them says it. Nothing for No spice and not rated.
+function spiceMini(v) { return v > 0 ? '<span class="sp-mini" aria-hidden="true">' + SPICE_MINI.repeat(v) + '</span>' : ''; }
 function spicePick(cur, v) { return cur === v ? null : v; }   // the current choice again clears it
 // Spice level: five peppers and a "No spice" chip. act: the data-act of every button; labelId: its heading; id: the book ('' in a sheet).
-function spiceControl(value, act, labelId, id) {
+// key: what the data-focus-keys start with, when not act (a list has this control once per book).
+function spiceControl(value, act, labelId, id, key) {
   function btn(v, cls, label, inner) {
     return '<button type="button" class="' + cls + '" data-act="' + act + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + ' data-v="' + v + '"' + (label ? ' aria-label="' + label + '"' : '')
-      + ' aria-pressed="' + (value === v) + '" data-focus-key="' + act + '-' + v + '"' + (id ? busyAttr(act + ':' + id) : '') + '>' + inner + '</button>';
+      + ' aria-pressed="' + (value === v) + '" data-focus-key="' + (key || act) + '-' + v + '"' + (id ? busyAttr(act + ':' + id) : '') + '>' + inner + '</button>';
   }
   return '<div class="spice" role="group" aria-labelledby="' + labelId + '">'
     + [1, 2, 3, 4, 5].map(function (n) { return btn(n, 'pep' + (value >= n ? ' on' : ''), n + (n === 1 ? ' pepper' : ' peppers'), SPICE_SVG); }).join('')
     + btn(0, 'chip' + (value === 0 ? ' on' : ''), '', 'No spice') + '</div>'
     + '<p class="sub">' + (value === null ? 'Not rated yet' : (value === 0 ? 'No spice' : value + ' of 5') + ' · tap again to clear') + '</p>';
+}
+function romanceLink(b, key, describedBy) {
+  return '<a class="sp-link" href="' + esc(Core.lookupUrls(b).romance) + '" target="_blank" rel="noopener noreferrer" data-focus-key="' + esc(key) + '"'
+    + (describedBy ? ' aria-describedby="' + esc(describedBy) + '"' : '') + '>Look it up on romance.io</a>';
+}
+// was: the level from before she read it (null = none kept), now: the level shown above it. Nothing while they are the same.
+function spiceWasHtml(was, now) {
+  return was === null || was === now ? '' : '<p class="sub">Was ' + (was === 0 ? 'no spice' : was) + ' before you read it</p>';
 }
 function hasOpenTimer(id) { return S.opens.some(function (o) { return o.bookId === id; }); }
 function readRow(b, r) {
@@ -5435,7 +5494,8 @@ SCREENS.book = function () {
       : b.status === 'want' ? '<div class="bk-actions"><button type="button" class="btn tonal" data-act="book-pin" data-id="' + id + '" data-focus-key="book-pin"'
       + busyAttr('book-pin:' + b.id) + '>' + (b.pinned ? 'Take off Up next' : 'Move to Up next') + '</button></div>' : '')
     + '</section>';
-  const spice = '<section class="card"><h3 id="bk-sp-l">Spice level</h3>' + spiceControl(b.spice, 'book-spice', 'bk-sp-l', b.id) + '</section>';
+  const spice = '<section class="card"><h3 id="bk-sp-l">Spice level</h3>' + spiceControl(b.spice, 'book-spice', 'bk-sp-l', b.id)
+    + (Core.timesRead(b) ? spiceWasHtml(b.spiceBefore, b.spice) : '') + romanceLink(b, 'book-romance') + '</section>';
   // More shows only when the clamped text overflows (AFTER_RENDER.book measures it); an open one stays open across redraws.
   const descOpen = DESC_OPEN === b.id;
   const about = b.description ? '<section class="card about"><h3>About this book</h3><p class="desc' + (descOpen ? '' : ' clamp') + '" id="bk-desc">' + esc(b.description) + '</p>'
@@ -6175,7 +6235,7 @@ function finSheetHtml() {
     + '<p class="label" id="fin-rate-l">Rating</p><div class="rate-row">'
     + '<span class="stars big" data-stars role="slider" tabindex="0" aria-labelledby="fin-rate-l" aria-valuemin="0" aria-valuemax="5" aria-valuenow="' + FIN.rating + '" aria-valuetext="' + (FIN.rating ? fmtNum(FIN.rating) + ' stars' : 'No rating') + '" data-focus-key="fin-stars">' + starsHtml(FIN.rating) + '</span>'
     + '<button type="button" class="btn ghost small" data-act="fin-clear" data-focus-key="fin-clear"' + (FIN.rating ? '' : ' hidden') + '>Clear</button></div>'
-    + '<p class="label" id="fin-spice-l">Spice level</p><div id="fin-spice">' + spiceControl(FIN.spice, 'fin-spice', 'fin-spice-l', '') + '</div>'
+    + '<p class="label" id="fin-spice-l">Spice level</p><div id="fin-spice">' + finSpiceHtml() + '</div>' + romanceLink(b, 'fin-romance')
     + '<label class="field"><span>Review (optional)</span><textarea class="input" id="fin-review" rows="3" data-draft="fin.review">' + esc(FIN.review) + '</textarea></label>'
     + '<label class="field"><span>Finished on</span><input class="input" id="fin-date" type="date" max="' + localKey(Date.now()) + '" data-draft="fin.finish" value="' + esc(FIN.finish) + '"></label>'
     + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
@@ -6234,12 +6294,17 @@ function setFinRating(v) {
   el.setAttribute('aria-valuetext', FIN.rating ? fmtNum(FIN.rating) + ' stars' : 'No rating');
   const c = document.querySelector('#sheet [data-act="fin-clear"]'); if (c) c.hidden = !FIN.rating;
 }
+// The peppers, and what the level was before she read it as soon as her pick is another one.
+function finSpiceHtml() {
+  const b = Core.normalizeBook(S.booksById[FIN.bookId]);
+  return spiceControl(FIN.spice, 'fin-spice', 'fin-spice-l', '') + spiceWasHtml(Core.spiceWas(b), FIN.spiceTouched ? FIN.spice : b.spice);
+}
 // Only the spice control is redrawn: the stars and the typed review stay as they are.
 function setFinSpice(v) {
   if (!FIN) return;
   FIN.spice = spicePick(FIN.spice, v); FIN.spiceTouched = true;
   const box = document.getElementById('fin-spice'); if (!box) return;
-  box.innerHTML = spiceControl(FIN.spice, 'fin-spice', 'fin-spice-l', '');
+  box.innerHTML = finSpiceHtml();
   const n = box.querySelector('[data-focus-key="fin-spice-' + v + '"]'); if (n) n.focus({ preventScroll: true });
 }
 function ratingAt(el, clientX) {
@@ -6607,6 +6672,8 @@ Object.assign(ACTIONS, {
       stopped = await stopOpenForStatus(b, Core.total(b));   // R2: a running timer is saved at the end of the book first
       patch = Core.finishRead(b, { rating: f.rating, review: f.review.trim(), finish: keyToTs(f.finish) || now }, now);
       if (f.spiceTouched) patch.spice = f.spice;   // untouched: a level set meanwhile on another device stays
+      const live = Core.normalizeBook(S.booksById[b.id] || b), was = Core.spiceWas(live);   // as stored now, not as the sheet was opened
+      if (was !== live.spiceBefore) patch.spiceBefore = was;   // the first finish keeps the level from before it
       await Store.update('books', b.id, patch);
     } catch (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; return; }
     FIN = null;
@@ -7106,8 +7173,19 @@ Object.assign(ACTIONS, {
     renderKeep();
   },
   'lib-status': function (el) { const v = el.getAttribute('data-v'); LIB.status = v === 'all' ? '' : v; renderKeep(); },
+  'lib-spice': function () { openLibSpice(); },
+  'lib-spice-set': function (el) {
+    const a = el.getAttribute('data-v'), v = a === 'none' ? a : Number(a), on = LIB.spice.indexOf(v) >= 0;
+    haptic();
+    setLibSpice(on ? LIB.spice.filter(function (x) { return x !== v; }) : LIB.spice.concat([v]));
+  },
+  'lib-spice-clear': function () { setLibSpice([]); },
+  'lib-spice-done': function () {
+    closeSheet();
+    const n = document.getElementById('lib-spice'); if (n) n.focus({ preventScroll: true });
+  },
   'lib-clear': function () {
-    LIB.q = ''; LIB.status = ''; LIB.format = ''; LIB.tag = ''; LIB.rating = 0; LIB.year = 0;
+    LIB.q = ''; LIB.status = ''; LIB.format = ''; LIB.tag = ''; LIB.rating = 0; LIB.spice = []; LIB.year = 0;
     render();
     const q = document.getElementById('lib-q'); if (q) q.focus({ preventScroll: true });
   },
@@ -7631,7 +7709,7 @@ Object.assign(ACTIONS, {
   'home-start': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
   'home-play': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
   'home-see': function (el) {
-    LIB.q = ''; LIB.status = el.getAttribute('data-v') || ''; LIB.format = ''; LIB.tag = ''; LIB.rating = 0; LIB.year = 0;
+    LIB.q = ''; LIB.status = el.getAttribute('data-v') || ''; LIB.format = ''; LIB.tag = ''; LIB.rating = 0; LIB.spice = []; LIB.year = 0;
     LIB.mode = 'books';   // the status filter shows only on the books view
     go({ name: 'library' });
   },
@@ -8470,7 +8548,7 @@ function settingsScreen() {
   const nTags = Core.tagCounts(S.books).length;
   const seriesKeys = {};
   S.books.forEach(function (b) { const k = Core.seriesKey(b.series); if (k) seriesKeys[k] = true; });
-  const nSeries = Object.keys(seriesKeys).length;
+  const nSeries = Object.keys(seriesKeys).length, nSpice = spiceTodoCount();
   const cards = [
     '<section class="card"><h3>Reading</h3>'
       + setRow('Daily goal', st.dailyGoalMin === 0 ? 'Off. Type minutes to turn it on.' : 'Minutes a day. 0 turns it off.',
@@ -8488,6 +8566,8 @@ function settingsScreen() {
         '<button type="button" class="btn small tonal" data-act="tags-open">Open</button>')
       + setRow('Series', nSeries ? nounCount(nSeries, 'series', 'series') + ' across your books' : 'No series yet.',
         '<button type="button" class="btn small tonal" data-act="seriesmgr-open">Open</button>')
+      + setRow('Spice levels', nSpice ? nounCount(nSpice, 'book', 'books') + ' without a spice level' : 'Every book has a spice level.',
+        '<button type="button" class="btn small tonal" data-act="spice-open">Open</button>')
       + '</section>',
     '<section class="card"><h3>Backups &amp; export</h3>'
       + '<p class="set-intro">Book Nook saves a copy of your library each day you open it: the last 30 in the app, and the last 7 on this device.</p>'
@@ -11514,6 +11594,132 @@ Object.assign(ACTIONS, {
   'sm-spot-go': function () { return spotSeries(); }
 });
 
+// ---- Spice levels (2.10): every book without a spice level, to rate in one go ----
+// One visit to the list. groups: [{status, ids}] as first shown, so a rated book keeps its place; max: how many rows are shown;
+// wait: taps the library hasn't caught up with yet, id -> {v, saved}; drawn: the html each row on screen was made from.
+const SPICE_STEP = 40, SPICE_ORDER = ['reading', 'paused', 'want', 'read', 'dnf'];
+const SPICE_UI = { visit: 0, groups: [], max: SPICE_STEP, wait: {}, drawn: {} };
+function resetSpiceUi() { SPICE_UI.visit++; SPICE_UI.groups = []; SPICE_UI.max = SPICE_STEP; SPICE_UI.wait = {}; SPICE_UI.drawn = {}; }
+function spiceNow(b) { return hasProp(SPICE_UI.wait, b.id) ? SPICE_UI.wait[b.id].v : b.spice; }
+function spiceTodoCount() { return S.books.filter(function (b) { return spiceNow(b) === null; }).length; }
+function spiceCountText() { const n = spiceTodoCount(); return n ? nounCount(n, 'book', 'books') + ' without a spice level' : 'Every book has a spice level.'; }
+// What to show: {groups: [{status, left, books}], more}. Books that turn up during the visit go to the end of their group.
+function spiceShown() {
+  const ui = SPICE_UI, known = new Set();
+  Object.keys(ui.wait).forEach(function (id) {   // the library has it now
+    const w = ui.wait[id], b = S.booksById[id];
+    if (w.saved && b && b.spice === w.v) delete ui.wait[id];
+  });
+  ui.groups.forEach(function (g) { g.ids.forEach(function (id) { known.add(id); }); });
+  Core.spiceTodo(S.books, todayKeyNow()).forEach(function (g) {
+    const add = g.books.map(function (b) { return b.id; }).filter(function (id) { return !known.has(id); });
+    const have = ui.groups.find(function (x) { return x.status === g.status; });
+    if (have) have.ids = have.ids.concat(add); else if (add.length) ui.groups.push({ status: g.status, ids: add });
+  });
+  ui.groups.sort(function (a, b) { return SPICE_ORDER.indexOf(a.status) - SPICE_ORDER.indexOf(b.status); });
+  let room = ui.max, all = 0;
+  const groups = ui.groups.map(function (g) {
+    const books = g.ids.map(function (id) { return S.booksById[id]; }).filter(Boolean), show = books.slice(0, room);
+    room -= show.length; all += books.length;
+    return { status: g.status, left: books.filter(function (b) { return spiceNow(b) === null; }).length, books: show };
+  }).filter(function (g) { return g.books.length > 0; });
+  return { groups: groups, more: all > ui.max };
+}
+function spiceHeadHtml(g) { return esc(STATUS_LABELS[g.status]) + ' <span class="sub">· ' + g.left + '</span>'; }
+// A row's two parts. The covers are in the first, so a tap redraws only the second.
+function spiceRowParts(b) {
+  const tid = 'sp-t-' + b.id;
+  return {
+    book: coverEl(b, 's') + '<div class="meta"><strong id="' + esc(tid) + '">' + esc(b.title || 'Untitled') + '</strong>'
+      + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '') + romanceLink(b, 'spice-romance-' + b.id, tid) + '</div>',
+    ctl: spiceControl(spiceNow(b), 'spice-set', esc(tid), b.id, esc('spice-set-' + b.id))
+  };
+}
+function spiceRowHtml(b) {
+  const p = SPICE_UI.drawn[b.id] = spiceRowParts(b);
+  return '<li class="sp-row" data-sp="' + esc(b.id) + '"><div class="pick-head">' + p.book + '</div><div class="sp-ctl">' + p.ctl + '</div></li>';
+}
+function spiceGroupHtml(g) {
+  return '<section class="card" data-sp="' + g.status + '"><h3>' + spiceHeadHtml(g) + '</h3><ul class="rows">' + g.books.map(spiceRowHtml).join('') + '</ul></section>';
+}
+function spiceMoreHtml(more) { return more ? '<button type="button" class="btn tonal" data-act="spice-more" data-focus-key="spice-more">Show more</button>' : ''; }
+SCREENS.spice = function () {
+  const head = backHeader(TITLES.spice);
+  if (!S.user) return head + '<p class="status">Loading…</p>';
+  const m = spiceShown();
+  if (!m.groups.length) return head + '<div class="empty"><p>Every book has a spice level.</p></div>';
+  return head + '<p class="status" id="sp-count" role="status">' + esc(spiceCountText()) + '</p>'
+    + '<div id="sp-list" data-visit="' + SPICE_UI.visit + '">' + m.groups.map(spiceGroupHtml).join('') + '</div>'
+    + '<div id="sp-more">' + spiceMoreHtml(m.more) + '</div>';
+};
+// New html for one part; keyboard focus stays on the same control.
+function paintPart(box, html) {
+  const a = document.activeElement, k = a && box.contains(a) ? a.getAttribute('data-focus-key') : '';
+  box.innerHTML = html;
+  const n = k ? box.querySelector('[data-focus-key="' + CSS.escape(k) + '"]') : null;
+  if (n) n.focus({ preventScroll: true });
+}
+// Makes box's children (each with its key in data-sp) match items: gone ones out, new ones in, the rest updated where they are.
+function patchChildren(box, items, keyOf, make, update) {
+  const have = {}, want = new Set(items.map(keyOf));
+  Array.from(box.children).forEach(function (n) { const k = n.getAttribute('data-sp'); if (want.has(k)) have[k] = n; else n.remove(); });
+  let at = box.firstElementChild;
+  items.forEach(function (it) {
+    const n = hasProp(have, keyOf(it)) ? have[keyOf(it)] : null;
+    if (!n) { if (at) at.insertAdjacentHTML('beforebegin', make(it)); else box.insertAdjacentHTML('beforeend', make(it)); return; }
+    update(n, it);
+    at = n.nextElementSibling;
+  });
+}
+function patchSpiceRow(li, b) {
+  const was = SPICE_UI.drawn[b.id], p = SPICE_UI.drawn[b.id] = spiceRowParts(b);
+  if (was.book !== p.book) paintPart(li.querySelector('.pick-head'), p.book);
+  if (was.ctl !== p.ctl) paintPart(li.querySelector('.sp-ctl'), p.ctl);
+}
+function patchSpiceGroup(sec, g) {
+  const h = sec.querySelector('h3'), text = spiceHeadHtml(g);
+  if (h.innerHTML !== text) h.innerHTML = text;
+  patchChildren(sec.querySelector('.rows'), g.books, function (b) { return b.id; }, spiceRowHtml, patchSpiceRow);
+}
+// This visit's list is on screen: change only what differs, so covers, scroll and focus stay. False: draw the screen whole.
+PATCH_RENDER.spice = function () {
+  const list = document.getElementById('sp-list');
+  if (!list || !S.user || list.getAttribute('data-visit') !== String(SPICE_UI.visit)) return false;
+  const m = spiceShown(), count = document.getElementById('sp-count'), more = document.getElementById('sp-more'), text = spiceCountText();
+  if (!m.groups.length) return false;
+  if (count.textContent !== text) count.textContent = text;   // read out
+  patchChildren(list, m.groups, function (g) { return g.status; }, spiceGroupHtml, patchSpiceGroup);
+  if (!!more.firstElementChild !== m.more) more.innerHTML = spiceMoreHtml(m.more);
+  return true;
+};
+function paintSpice() { if (route.name === 'spice') PATCH_RENDER.spice(); }
+Object.assign(ACTIONS, {
+  'spice-open': function () { go({ name: 'spice' }); },   // showRoute starts a new visit
+  // Shown at once and not returned: a busy action would redraw the screen and block the row's next tap.
+  'spice-set': function (el) {
+    const b = bookFromEl(el); if (!b) return;
+    const visit = SPICE_UI.visit, w = { v: spicePick(spiceNow(b), Number(el.getAttribute('data-v'))), saved: false };
+    haptic();
+    SPICE_UI.wait[b.id] = w;
+    paintSpice();
+    const settle = function (ok) {
+      if (SPICE_UI.visit !== visit || SPICE_UI.wait[b.id] !== w) return;   // left, signed out, or tapped again
+      if (ok) w.saved = true; else delete SPICE_UI.wait[b.id];   // not saved: back to what is stored
+      paintSpice();
+    };
+    Store.update('books', b.id, { spice: w.v }).then(function () { settle(true); }, function (err) {
+      console.error(err); toast('Couldn\'t save. Try again.'); settle(false);
+    });
+  },
+  'spice-more': function () {   // on with the first new row
+    const n = document.querySelectorAll('#sp-list .sp-row').length;
+    SPICE_UI.max += SPICE_STEP;
+    paintSpice();
+    const li = document.querySelectorAll('#sp-list .sp-row')[n], first = li && li.querySelector('.sp-link');
+    if (first) first.focus({ preventScroll: true });
+  }
+});
+
 // All five data sets have loaded once (books, sessions, open timers, notes, settings): daily backup, What's New.
 const allLoadedSet = new Set();
 let allLoaded = false;
@@ -11609,7 +11815,7 @@ function leaveLibrary(mode) {
   RESTORE = { cloud: [], device: [] };
   keptGoing.clear(); lastForgotCheck = 0; snapFailedDay = '';
   NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; NEXT = null; SR_ADD = null; dropImport(); dropKindle(); dropHighlights();
-  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi(); YEAR_UI.y = 0;
+  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi(); YEAR_UI.y = 0; resetSpiceUi();
   resetSettingsDrafts();
   route = { name: 'home' };
   afterHistory(function () { histReplace({ route: { name: 'home' } }); });   // after a closing sheet's own Back

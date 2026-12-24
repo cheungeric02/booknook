@@ -158,7 +158,7 @@ test('spice colours and tap size', () => {
 });
 test('book page: the Spice level card follows Status for every book; a tap saves, the same tap clears', async () => {
   assert.match(html, /\+ head \+ about \+ progress \+ status \+ spice \+ details/);
-  assert.match(html, /const spice = '<section class="card"><h3 id="bk-sp-l">Spice level<\/h3>' \+ spiceControl\(b\.spice, 'book-spice', 'bk-sp-l', b\.id\) \+ '<\/section>';/);
+  assert.match(html, /const spice = '<section class="card"><h3 id="bk-sp-l">Spice level<\/h3>' \+ spiceControl\(b\.spice, 'book-spice', 'bk-sp-l', b\.id\)\n    \+ \(Core\.timesRead\(b\) \? spiceWasHtml\(b\.spiceBefore, b\.spice\) : ''\) \+ romanceLink\(b, 'book-romance'\) \+ '<\/section>';/);
   const tap = async function (spice, v, fail) {
     const w = world([reading({ spice: spice })]); w.log.fail = fail;
     w.ctx.el = el({ 'data-id': 'b1', 'data-v': v, 'data-focus-key': 'book-spice-' + v });
@@ -173,7 +173,7 @@ test('book page: the Spice level card follows Status for every book; a tap saves
   assert.deepEqual((await tap(null, 2, true)).toasts, ["Couldn't save. Try again."]);
 });
 
-const FINISH = CONTROL + ['openFinished', 'finSheetHtml', 'fmtNum', 'starsHtml', 'setFinSpice'].map(uiFn).join('\n');
+const FINISH = CONTROL + ['openFinished', 'finSheetHtml', 'fmtNum', 'starsHtml', 'setFinSpice', 'finSpiceHtml', 'spiceWasHtml', 'romanceLink'].map(uiFn).join('\n');
 test('Finished! sheet: starts from the book\'s spice, sits under the stars, repaints only itself', () => {
   const box = { innerHTML: '', querySelector: function () { return null; } };
   const w = world([reading({ spice: 2 })], { document: { activeElement: null, getElementById: function (id) { return id === 'fin-spice' ? box : null; } } });
