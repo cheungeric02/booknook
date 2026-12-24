@@ -124,6 +124,63 @@ test('kindleDoc: no match keeps only the screenshot\'s title and author; a bad c
   assert.equal(C.kindleDoc(Object.assign(row('T'), { book: found('T', 'A B', { cover: 'javascript:alert(1)' }) }), 'owned', 'k', 1).cover, '');
 });
 
+// ---- a series in brackets: "Title (Series Book 2)" ----
+const VOW = 'Nightfall Vow (Court of Glass Book 2)';
+test('kindleRows: cut off inside a closing bracket: the title itself is complete', () => {
+  const one = (title, cutOff) => { const r = C.kindleRows({ books: [{ title: title, author: 'Fenn, Lola', cutOff: !!cutOff }] })[0]; return [r.title, r.cutOff]; };
+  [['Nightfall Vow (Court of…', 'Nightfall Vow'], ['Nightfall Vow (Court of...', 'Nightfall Vow'], ['Nightfall Vow (…', 'Nightfall Vow'], ['Nightfall Vow [Court of…', 'Nightfall Vow'],
+    ['Nightfall Vow (Special Edition) (Court…', 'Nightfall Vow (Special Edition)'], ['Nightfall Vow (Court (of) Gl…', 'Nightfall Vow']].forEach(([t, want]) => assert.deepEqual(one(t), [want, false], t));
+  assert.deepEqual(one('Nightfall Vow (Court of', true), ['Nightfall Vow', false], 'the model says it is cut');
+  assert.deepEqual(one('Nightfall V…'), ['Nightfall V…', true]);
+  assert.deepEqual(one('Nightfall (Vow) and Ot…'), ['Nightfall (Vow) and Ot…', true], 'no open bracket');
+  assert.deepEqual(one('(Untitled…'), ['(Untitled…', true], 'nothing before the bracket');
+  assert.deepEqual(one(VOW), [VOW, false], 'a complete one keeps its full text');
+});
+test('kindleBare: without the closing bracket groups, never empty', () => {
+  [[VOW, 'Nightfall Vow'], ['Nightfall Vow (A Dark Romance) [Court #2] ', 'Nightfall Vow'], ['Nightfall Vow (A (very) Dark Romance)', 'Nightfall Vow'], ['(Untitled)', '(Untitled)'],
+    ['Nightfall (Vow) Two', 'Nightfall (Vow) Two'], ['Nightfall Vow)', 'Nightfall Vow)'], ['', ''], [null, '']].forEach(([t, want]) => assert.equal(C.kindleBare(t), want, String(t)));
+});
+test('kindleMerge: "(Book 1)" and "(Book 2)" stay separate books', () => {
+  assert.equal(titles([row('Ember Tide (Book 1)', 'Rowan Ash'), row('Ember Tide (Book 2)', 'Rowan Ash')]).length, 2);
+});
+test('kindleMatch: compares without the bracket, but never takes another number of the series', () => {
+  const r = row(VOW, 'Lola Fenn'), plainOne = found('Nightfall Vow', 'Lola Fenn');
+  assert.deepEqual(plain(C.kindleMatch(r, [plainOne])), { state: 'ok', book: plainOne });
+  assert.equal(C.kindleMatch(row('Nightfall Vow [Special Edition]', 'Lola Fenn'), [plainOne]).state, 'ok');
+  assert.equal(C.kindleMatch(r, [found('Nightfall Vow (Court of Glass, #2)', 'Lola Fenn')]).state, 'ok');
+  assert.equal(C.kindleMatch(r, [found('Nightfall Vow (Court of Glass, #1)', 'Lola Fenn')]).state, 'none');
+  assert.equal(C.kindleMatch(row(VOW), [plainOne]).state, 'check', 'no author on the screenshot');
+});
+test('kindleDoc: the series from the title, with and without a match', () => {
+  const doc = (it, books) => { const d = plain(C.kindleDoc(it, 'owned', 'k', 1, books)); return [d.title, d.series, d.seriesNumber]; };
+  const r = row(VOW, 'Lola Fenn');
+  assert.deepEqual(doc(r), ['Nightfall Vow', 'Court of Glass', 2]);
+  assert.deepEqual(doc(Object.assign({ book: found('Nightfall Vow: A Novel', 'Lola Fenn') }, r)), ['Nightfall Vow: A Novel', 'Court of Glass', 2]);
+  assert.deepEqual(doc(Object.assign({ book: found('Nightfall Vow (Court of Glass, #2)', 'Lola Fenn') }, r)), ['Nightfall Vow', 'Court of Glass', 2]);
+  assert.deepEqual(doc(row('Nightfall Vow (Court of Glass Book 2) (Special Edition)', 'Lola Fenn')), ['Nightfall Vow', 'Court of Glass', 2]);
+  assert.deepEqual(doc(r, [{ id: 'z', title: 'Z', series: 'COURT of Glass' }]), ['Nightfall Vow', 'COURT of Glass', 2], 'her own spelling');
+  ['Nightfall Vow (Special Edition)', 'Nightfall Vow (A Dark Romance)', 'Nightfall Vow (Book 2)'].forEach((t) => assert.deepEqual(doc(row(t, 'Lola Fenn')), [t, '', null]));
+  assert.deepEqual(doc(Object.assign({ book: found('Nightfall Vow', 'Lola Fenn') }, row('Nightfall Vow (Book 2)', 'Lola Fenn'))), ['Nightfall Vow', '', null]);
+});
+test('duplicates: compared without the bracket; another known number is another book', () => {
+  const lib = [{ id: 'v1', title: 'Nightfall Vow', authors: ['Lola Fenn'], series: 'Court of Glass', seriesNumber: 1, isbn13: '9780000000031' }];
+  const v2 = Object.assign({}, lib[0], { id: 'v2', seriesNumber: 2, isbn13: '' }), it = row(VOW, 'Lola Fenn');
+  assert.equal(C.kindleDup([v2], it), 'have');
+  assert.equal(C.kindleDup([Object.assign({}, v2, { series: '', seriesNumber: null })], it), 'have', 'no number on hers');
+  assert.equal(C.kindleDup([{ id: 'x', title: 'Nightfall Vow (Court of Glass, #2)', authors: ['Lola Fenn'] }], it), 'have');
+  assert.equal(C.kindleDup([{ id: 'x', title: 'Nightfall Vow (Special Edition)', authors: ['Lola Fenn'] }], row('Nightfall Vow (Special Edition)', 'Lola Fenn')), 'have');
+  assert.equal(C.kindleDup(lib, it), 'maybe');
+  assert.equal(C.kindleDup(lib, Object.assign({ book: found('Nightfall Vow', 'Lola Fenn', { isbn13: '9780000000031' }) }, it)), 'maybe', 'even with the same ISBN');
+  assert.equal(C.kindleDup(lib.concat(v2), it), 'have', 'the other number doesn\'t hide the right one');
+  assert.equal(C.kindleDup(lib, row('Nightfall Vow', 'Lola Fenn')), 'have', 'no number on the screenshot');
+  const same = found('Nightfall Vow', 'Lola Fenn'), one = row('Nightfall Vow (Court of Glass Book 1)', 'Lola Fenn');
+  const marks = (list) => plain(C.kindleMarks([], list));
+  assert.deepEqual(marks([one, it]), ['', '']);
+  assert.deepEqual(marks([Object.assign({ book: same }, one), Object.assign({ book: same }, it)]), ['', '']);
+  assert.deepEqual(marks([row('Ember Tide (Book 1)', 'Rowan Ash'), row('Ember Tide (Book 2)', 'Rowan Ash')]), ['', '']);
+  assert.deepEqual(marks([it, row('Nightfall Vow', 'Lola Fenn'), row('Nightfall Vow (Court of Glass, #2)', 'Lola Fenn')]), ['', 'twin', 'twin']);
+});
+
 // ---- Core.sliceTall ----
 test('sliceTall: one piece, overlapping pieces that cover everything, or too long', () => {
   assert.deepEqual(plain(C.sliceTall(1080, 2400)), [{ y: 0, h: 2400 }]);
@@ -288,15 +345,42 @@ test('overloaded (503): the same model again after a wait, then the fallbacks, 8
   await t.pick(1);
   assert.equal(t.calls.length, 8);
   assert.deepEqual([...new Set(t.calls.map((c) => c.model))], ['gemini-3.6-flash', 'gemini-flash-latest', 'gemini-2.5-flash']);
-  assert.match(t.html(), /Google is busy/);
-});
-test('429 on every model: the free limit message, and the next screenshot is still tried', async () => {
-  const t = page({ gem: () => refuse(429) });
+  assert.match(t.html(), /Google is busy\. Try again in a minute</);
+  t = page({ gem: (m, n) => (n < 9 ? refuse(503) : books(ROWS)) });
   await t.pick(2);
-  assert.equal(t.calls.length, 10);   // five models each, no waiting
-  assert.equal((t.html().match(/free limit is used up\. Wait a minute/g) || []).length, 2);
-  assert.equal((t.html().match(/data-act="kin-retry"/g) || []).length, 2);
-  assert.ok(!t.html().includes('kin-carry'));   // nothing worked: nothing to carry on with
+  assert.equal(t.calls.length, 9, 'busy for a moment: the next screenshot is still tried');
+});
+test('429 on every model: the free limit message, and the rest are left alone', async () => {
+  const t = page({ gem: () => refuse(429) });
+  await t.pick(3);
+  assert.equal(t.calls.length, 5);   // five models for the first one, no waiting
+  const h = t.html();
+  assert.equal((h.match(/Google&#39;s free limit is used up for now\. Wait a minute</g) || []).length, 1);
+  assert.equal((h.match(/Not read yet/g) || []).length, 2);
+  assert.equal((h.match(/data-act="kin-retry"/g) || []).length, 3);
+  assert.ok(!h.includes('kin-carry'));   // nothing worked: nothing to carry on with
+  assert.ok(!h.includes('id="kin-key"'));
+});
+test('Try all again: every failed one, once nothing is being read', async () => {
+  let bad = true, stop = null;
+  const t = page({ google: matchAll, gem: (m, n) => (n === 1 ? books(ROWS) : bad ? refuse(429) : n === 8 ? new Promise((r) => { stop = r; }) : books(ROWS)) });
+  await t.pick(4);
+  let h = t.html();
+  assert.match(h, /<button type="button" class="btn tonal" data-act="kin-retry-all"[^>]*>Try all again<\/button><button[^>]*data-act="kin-carry"/);
+  const before = t.calls.length;
+  assert.equal(before, 6);
+  bad = false;
+  t.act('kin-retry-all'); t.act('kin-retry-all'); await flush();
+  assert.equal(t.calls.length, before + 2);   // the second of three is on its way
+  assert.ok(!t.html().includes('kin-retry-all'));
+  t.act('kin-retry-all');
+  stop(books(ROWS)); await flush();
+  assert.equal(t.calls.length, before + 3);
+  assert.equal(t.ctx.KIN.phase, 'review');
+  const one = page({ gem: (m, n) => (n === 2 ? reply('nope') : books(ROWS)) });
+  await one.pick(2);
+  h = one.html();
+  assert.ok(h.includes('kin-carry') && !h.includes('kin-retry-all'), 'one failed: its own button is enough');
 });
 test('a refused key stops the rest and asks for the key; saving a new one carries on', async () => {
   for (const no of [refuse(400, 'API key not valid: ' + KEY), refuse(403), refuse(401)]) {
@@ -421,6 +505,35 @@ test('exact titles use the import lookup, cut-off and author-less ones the searc
   assert.ok(h.includes('Add 5 to Want to read'), 'undecided ones count');
   assert.ok(h.indexOf('Have a quick look') < h.indexOf('class="card kin-list"'));
 });
+test('a title with a series: looked up and shown without the bracket, then searched once', async () => {
+  const rows = [{ title: VOW, author: 'Fenn, Lola' }, { title: 'Glass Moon Rising (Special Edition)', author: 'Odile Venn' }, { title: 'The Moth Queen (Moths Book 1)', author: 'Rowan Ash' }];
+  const t = page(); await t.review(rows, (url) => (/intitle:"Nightfall Vow"/.test(url) ? matchAll(url) : /q=The Moth Queen Rowan Ash&/.test(url) ? [gBook('The Moth Queen', 'Rowan Ash')] : []));
+  assert.deepEqual(plain(t.ctx.KIN.items.map((i) => i.state)), ['ok', 'none', 'ok']);
+  const asked = t.lookups.map(decodeURIComponent);
+  assert.ok(!asked.some((u) => /[([]|Special|Court/.test(u.replace(/^[^?]*/, ''))), asked.join('\n'));
+  assert.equal(asked.filter((u) => /googleapis.*q=Glass Moon Rising Odile Venn&/.test(u)).length, 1);
+  assert.ok(!asked.some((u) => /q=Nightfall/.test(u)), 'found: no second search');
+  const h = t.html();
+  assert.ok(h.includes('<span class="kin-t">Nightfall Vow</span>') && h.includes('<strong>Glass Moon Rising (Special Edition)</strong>'), h);
+  t.act('kin-fix', { 'data-id': t.ctx.KIN.items[0].id });
+  assert.ok(t.sheet.includes('Screenshot says: ' + VOW) && t.sheet.includes('value="Nightfall Vow Lola Fenn"'), t.sheet);
+});
+test('Change keeps the series from the screenshot only for the same book', async () => {
+  const t = page(); await t.review([{ title: VOW, author: 'Lola Fenn' }], () => []);
+  const it = t.ctx.KIN.items[0], got = () => { const d = C.kindleDoc(it, 'owned', 'k', 1); return [d.title, d.series, d.seriesNumber]; };
+  const pick = (b) => { t.act('kin-fix', { 'data-id': it.id }); t.ctx.KFIX.results = [plain(b)]; t.act('kin-pick', { 'data-i': '0', 'data-seq': String(t.ctx.KFIX.seq) }); };
+  pick(found('Glass Moon Rising', 'Lola Fenn'));
+  assert.deepEqual(got(), ['Glass Moon Rising', '', null]);
+  pick(found('Nightfall Vow', 'Hal Brandt'));
+  assert.deepEqual(got(), ['Nightfall Vow', '', null]);
+  pick(found('Nightfall Vow (Court of Glass, #1)', 'Lola Fenn'));
+  assert.deepEqual(got(), ['Nightfall Vow (Court of Glass, #1)', '', null], 'another number is another book');
+  pick(found('Nightfall Vow: A Novel', 'Lola Fenn'));
+  assert.deepEqual(got(), ['Nightfall Vow: A Novel', 'Court of Glass', 2]);
+  t.act('kin-fix', { 'data-id': it.id }); t.act('kin-text'); t.ctx.setKinDraft('title', 'Nightfall Oath (Court of Glass Book 3)'); t.act('kin-text-use');
+  assert.deepEqual(got(), ['Nightfall Oath', 'Court of Glass', 3]);
+  assert.equal(C.kindleKeeps(row(VOW), found('Nightfall Vow', 'Lola Fenn')), true, 'no author on the screenshot: the titles decide');
+});
 test('Skip: the rest are kept as not looked up', async () => {
   const t = page({ google: (url) => (/Lantern/.test(url) ? matchAll(url) : new Promise(() => {})) });
   t.pick(1); await flush();
@@ -512,6 +625,14 @@ test('Add: backup first, then only new books, as Kindle books in Want to read', 
   assert.ok(h.includes('2 books added') && h.includes('They\'re in Want to read. One isn\'t out yet, so it\'s in Coming soon.'), h);
   assert.ok(h.includes('data-act="home-see" data-v="want"') && h.includes('Add more screenshots'));
   assert.equal(C.backupNote('2026-12-24-pre-restore-120000', 'kindle'), ' · before adding Kindle books at 12:00:00');
+});
+test('Add: series take her spelling, and one spelling within the batch', async () => {
+  const rows = [{ title: VOW, author: 'Lola Fenn' }, { title: 'Ember Tide (Tides Book 1)', author: 'Rowan Ash' }, { title: 'Ember Fall (TIDES Book 2)', author: 'Rowan Ash' }];
+  const t = page({ onBackup: (ctx, disk, show) => { disk.h1 = C.normalizeBook({ id: 'h1', title: 'Glass Oath', authors: ['Lola Fenn'], series: 'Court Of Glass', seriesNumber: 1 }); show(); } });
+  await t.review(rows, () => []);
+  await t.ctx.addKindle();
+  assert.deepEqual(Object.values(t.disk).filter((b) => b.id !== 'h1').map((b) => [b.title, b.series, b.seriesNumber]),
+    [['Nightfall Vow', 'Court Of Glass', 2], ['Ember Tide', 'Tides', 1], ['Ember Fall', 'Tides', 2]]);
 });
 test('no backup: nothing is written, and the list stays', async () => {
   const t = page({ backup: false }); await t.review(ROWS, matchAll);

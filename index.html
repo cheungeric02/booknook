@@ -3236,13 +3236,48 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const swap = given !== '' && (words(last) === 1 || words(given) === 1 || / \p{L}\.?$/u.test(given));
     return tidyText(swap ? given + ' ' + last : last, 200);
   }
-  // The model's answer (object or JSON text) -> [{title, author, cutOff}]; garbage -> [].
+  // A title without its last bracket group: "Title (Series Book 2)" -> "Title". null: none, or nothing before it.
+  function dropGroup(title) {
+    const s = title.trim(), close = s.slice(-1), open = close === ')' ? '(' : close === ']' ? '[' : '';
+    if (!open) return null;
+    for (let i = s.length - 1, deep = 0; i >= 0; i--) {
+      if (s[i] === close) deep++;
+      else if (s[i] === open && --deep === 0) return normKey(s.slice(0, i)) === '' ? null : s.slice(0, i).trim();
+    }
+    return null;
+  }
+  // The title without any closing bracket groups: what is looked up and compared.
+  Core.kindleBare = function (title) {
+    let s = str(title).trim();
+    for (let t = dropGroup(s); t !== null; t = dropGroup(s)) s = t;
+    return s;
+  };
+  // Where a bracket opens that never closes, with a title before it; -1: none.
+  function openBracket(s) {
+    const open = [];
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === '(' || s[i] === '[') open.push(i);
+      else if ((s[i] === ')' || s[i] === ']') && open.length && s[open[open.length - 1]] === (s[i] === ')' ? '(' : '[')) open.pop();
+    }
+    const at = open.find(function (i) { return normKey(s.slice(0, i)) !== ''; });
+    return at === undefined ? -1 : at;
+  }
+  // The series in a title's closing brackets, whichever group has it: {title, series, number}, or null.
+  function seriesIn(title) {
+    for (let s = str(title); s !== null; s = dropGroup(s)) { const hit = Core.seriesFromTitle(s); if (hit) return hit; }
+    return null;
+  }
+  // What an item's series is read from: the screenshot's title, unless she picked another book (then printed is '').
+  function itemSeries(it) { return seriesIn(typeof it.printed === 'string' ? it.printed : dropDots(str(it.title))); }
+  // The model's answer (object or JSON text) -> [{title, author, cutOff}]; garbage -> []. A title cut off inside a closing
+  // bracket is itself complete: "Title (Seri…" -> "Title".
   Core.kindleRows = function (json) {
     const out = [];
     arr(obj(typeof json === 'string' ? bkJson(json) : json).books).forEach(function (raw) {
       const r = obj(raw), title = tidyText(r.title, 300);
       if (dropDots(title) === '' || out.length >= KINDLE_ROWS) return;
-      out.push({ title: title, author: kindleAuthor(r.author), cutOff: r.cutOff === true || dropDots(title) !== title });
+      const cut = r.cutOff === true || dropDots(title) !== title, at = cut ? openBracket(title) : -1;
+      out.push({ title: at < 0 ? title : title.slice(0, at).trim(), author: kindleAuthor(r.author), cutOff: cut && at < 0 });
     });
     return out;
   };
@@ -3264,42 +3299,56 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     });
     return out.map(function (o) { return o.row; });
   };
-  // The looked-up book for a row. ok: the same book. check: probably, she decides. none: no match.
+  // The looked-up book for a row. ok: the same book. check: probably, she decides. none: no match. Closing brackets don't
+  // count, except that another number in the series is another book.
   Core.kindleMatch = function (row, candidates) {
-    const r = obj(row), want = { title: str(r.title), authors: str(r.author) ? [r.author] : [] }, sn = surname(want);
-    const cut = r.cutOff === true, key = normKey(want.title), stem = normKey(dropDots(want.title));
+    const r = obj(row), cut = r.cutOff === true, title = Core.kindleBare(cut ? dropDots(str(r.title)) : r.title);
+    const want = { title: title, authors: str(r.author) ? [r.author] : [] }, sn = surname(want), key = normKey(title), vol = seriesIn(dropDots(str(r.title)));
     let best = null, score = -1;
     arr(candidates).forEach(function (raw) {
-      const c = obj(raw), t = normKey(c.title);
-      if (t === '') return;
-      const fits = cut ? sn !== '' && stem !== '' && (t.indexOf(stem) === 0 || normKey(c.title + ' ' + str(c.subtitle)).indexOf(stem) === 0)
+      const c = obj(raw), t = normKey(c.title), cv = seriesIn(c.title), bare = Object.assign({}, c, { title: Core.kindleBare(c.title) });
+      if (t === '' || (vol && cv && vol.number !== cv.number)) return;
+      const fits = cut ? sn !== '' && key !== '' && (t.indexOf(key) === 0 || normKey(c.title + ' ' + str(c.subtitle)).indexOf(key) === 0)
         && strArr(c.authors).some(function (n) { return lastWord(n) === sn; })
-        : sn !== '' ? Core.lookupAgrees(want, c) : titlesAgree(want, c);
+        : sn !== '' ? Core.lookupAgrees(want, bare) : titlesAgree(want, bare);
       const s = (Core.safeCover(c.cover) ? 2 : 0) + (t === key ? 1 : 0);
       if (fits && s > score) { best = raw; score = s; }
     });
     return { state: !best ? 'none' : cut || sn === '' ? 'check' : 'ok', book: best };
   };
-  function dupEntry(b) {   // b: normalized
-    return { b: b, key: normKey(b.title), sn: surname(b), all: b.authors.map(lastWord) };
+  // Does the book she picked fit the screenshot's row, so that the series printed there still holds?
+  Core.kindleKeeps = function (said, book) {
+    const s = obj(said), b = obj(book), sv = seriesIn(dropDots(str(s.title))), bv = seriesIn(b.title);
+    return !(sv && bv && sv.number !== bv.number) && Core.lookupAgrees({ title: Core.kindleBare(s.title), authors: str(s.author) ? [s.author] : strArr(b.authors) }, Object.assign({}, b, { title: Core.kindleBare(b.title) }));
+  };
+  function dupEntry(b) {   // b: normalized. Compared without closing brackets; num: its number in a series, if known
+    const title = Core.kindleBare(b.title), hit = b.seriesNumber === null ? seriesIn(b.title) : null;
+    return { b: Object.assign({}, b, { title: title }), key: normKey(title), sn: surname(b), all: b.authors.map(lastWord), num: hit ? hit.number : b.seriesNumber };
+  }
+  function itemEntry(b, it) {   // an item's own number counts for every form of it
+    const e = dupEntry(b), hit = itemSeries(it);
+    if (hit) e.num = hit.number;
+    return e;
   }
   function dupOf(entries, item) {
     const it = obj(item), text = str(it.title), book = it.book ? obj(it.book) : null, cut = it.cutOff === true;
-    const list = entries.map(function (e) { return e.b; });
-    const said = text ? dupEntry(Core.normalizeBook({ title: text, authors: str(it.author) ? [it.author] : [] })) : null;
-    const probes = (cut || !said ? [] : [said]).concat(book && str(book.title) ? [dupEntry(Core.normalizeBook(book))] : []);
-    const have = probes.some(function (p) {
-      return !!dupIn(list, p.b) || entries.some(function (e) { return p.key !== '' && e.key === p.key && e.sn === p.sn; });
-    });
+    const said = text ? itemEntry(Core.normalizeBook({ title: text, authors: str(it.author) ? [it.author] : [] }), it) : null;
+    const probes = (cut || !said ? [] : [said]).concat(book && str(book.title) ? [itemEntry(Core.normalizeBook(book), it)] : []);
+    const hits = function (p, list) {
+      return !!dupIn(list.map(function (e) { return e.b; }), p.b) || list.some(function (e) { return p.key !== '' && e.key === p.key && e.sn === p.sn; });
+    };
+    // Two different known numbers in a series are two books, whatever else agrees: maybe at most.
+    const have = probes.some(function (p) { return hits(p, entries.filter(function (e) { return p.num === null || e.num === null || e.num === p.num; })); });
     if (have) return 'have';
     const near = probes.some(function (p) {
+      if (hits(p, entries)) return true;
       return entries.some(function (e) {
         return (p.sn !== '' && e.all.indexOf(p.sn) >= 0 && Core.lookupAgrees(p.b, e.b)) || (e.sn !== '' && p.all.indexOf(e.sn) >= 0 && Core.lookupAgrees(e.b, p.b));
       });
     });
     if (near) return 'maybe';
     // A cut-off title nothing was found for: any title of hers it could be the start of.
-    const stem = cut && !book && said ? normKey(dropDots(text)) : '';
+    const stem = cut && !book && said ? normKey(Core.kindleBare(dropDots(text))) : '';
     return stem && said.sn !== '' && entries.some(function (e) { return e.key.indexOf(stem) === 0 && e.all.indexOf(said.sn) >= 0; }) ? 'maybe' : '';
   }
   // Is a found book ({title, author, cutOff, book}) in the library? Both what the screenshot says and the matched book are tried.
@@ -3311,19 +3360,23 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       const dup = dupOf(mine, it);
       if (dup === 'have') return dup;
       if (dupOf(before, it) === 'have') return 'twin';
-      const e = dupEntry(Core.kindleDoc(it, '', '', 0));
+      const e = itemEntry(Core.kindleDoc(it, '', '', 0), obj(it));
       if (obj(it).cutOff === true && !obj(it).book) e.key = '';   // half a title is not a title to compare
       before.push(e);
       return dup;
     });
   };
-  // The new library book. source: 'ku' = Kindle Unlimited, anything else = Bought.
-  Core.kindleDoc = function (item, source, id, now) {
+  // The new library book. source: 'ku' = Kindle Unlimited, anything else = Bought. A series in the title's brackets is saved
+  // as the series, spelled as in books, and leaves the title; other brackets on an unmatched title stay.
+  Core.kindleDoc = function (item, source, id, now, books) {
     const it = obj(item), b = obj(it.book), shape = lookupShape(), out = {};
     Object.keys(shape).forEach(function (k) { out[k] = emptyVal(b[k]) ? shape[k] : b[k]; });
     if (!str(out.title)) out.title = str(it.title);
     if (!strArr(out.authors).length) out.authors = str(it.author) ? [it.author] : [];
+    const hit = itemSeries(it), named = hit !== null && hit.series !== '';
+    if (named) out.title = Core.kindleBare(out.title);
     return Core.normalizeBook(Object.assign(out, {
+      series: named ? Core.seriesSpelling(books, hit.series) : '', seriesNumber: named ? hit.number : null,
       id: id, cover: Core.safeCover(out.cover), status: 'want', formats: ['kindle'], unit: 'page', reads: [],
       source: source === 'ku' ? 'ku' : 'owned', owned: source !== 'ku', createdAt: now, updatedAt: now
     }));
@@ -9505,16 +9558,16 @@ async function gemAsk(body, mem, signal) {
 // async step checks KIN is still its own kin, so nothing lands after Start again or a sign-out.
 // phase: intro, reading, finding, review, done. shots: {file, state: wait|now|ok|bad, kind, rows}; a file is let go once it
 // is read, when she carries on without it, on Start again and on sign-out.
-// items: {id, title, author, cutOff, said: the screenshot's row, state: ok|check|none, book, skipped, resolved, on, dup}; id is
+// items: {id, title, author, cutOff, said: the screenshot's row, printed: the title its series is read from, state: ok|check|none, book, skipped, resolved, on, dup}; id is
 // the new book's id, made once, so adding again can't double up; on: her own tick, null = not touched; dup: Core.kindleMarks.
 const KIN_MAX = 10, KIN_EDGE = 2000;   // screenshots at a time; the longer side of a picture sent, in px
 const KIN_KEY_BAD = 'That key didn\'t work.';
 const KIN_MSG = {
   none: 'No books found', open: 'Couldn\'t open this picture', long: 'Too long. Take it in shorter pieces', key: 'The key didn\'t work', stop: 'Not read yet',
   offline: 'No internet. Connect and try again', timeout: 'Google took too long to answer',
-  busy: 'Google is busy, or the free limit is used up. Wait a minute and try again', other: 'Couldn\'t read this one'
+  busy: 'Google\'s free limit is used up for now. Wait a minute', overloaded: 'Google is busy. Try again in a minute', other: 'Couldn\'t read this one'
 };
-KIN_MSG.overloaded = KIN_MSG.model = KIN_MSG.busy;
+KIN_MSG.model = KIN_MSG.overloaded;
 const KIN_PROMPT = 'List every book in this Kindle library screenshot, in order from top to bottom.\n'
   + '- Copy each title and author exactly as printed. Never complete, correct or guess a title. No author shown: an empty author.\n'
   + '- cutOff is true when the title is cut or ends in "…".\n'
@@ -9554,7 +9607,8 @@ function kinFiles(files) {
   kinShow(kin, true);
   return kinRun(kin);
 }
-// The waiting screenshots, one at a time. All read: on to the details. A refused key stops the rest and asks for a new one.
+// The waiting screenshots, one at a time. All read: on to the details. A used-up free limit or a refused key stops
+// the rest; the key is then asked for.
 async function kinRun(kin) {
   if (kin.running) return;   // the running one picks up a retried screenshot itself
   kin.running = true;
@@ -9572,13 +9626,14 @@ async function kinRun(kin) {
     shot.state = kind ? 'bad' : 'ok'; shot.kind = kind; shot.rows = rows;
     if (!kind) shot.file = null;
     if (kind === 'key') { kinNeedKey(kin, KIN_KEY_BAD); break; }
+    if (kind === 'busy') { kinStopRest(kin); break; }
   }
   kin.running = false;
   if (kin.shots.every(function (s) { return s.state === 'ok'; })) return kinFind(kin);
   kinShow(kin);
 }
-function kinNeedKey(kin, err) {
-  kin.keyAsk = true; kin.keyErr = err;
+function kinNeedKey(kin, err) { kin.keyAsk = true; kin.keyErr = err; kinStopRest(kin); }
+function kinStopRest(kin) {
   kin.shots.forEach(function (s) { if (s.state === 'wait') { s.state = 'bad'; s.kind = 'stop'; } });
 }
 async function kinReadShot(kin, file) {
@@ -9615,7 +9670,7 @@ async function kinFind(kin) {
   const rows = Core.kindleMerge([].concat.apply([], kin.shots.map(function (s) { return s.rows; })));
   kin.shots.forEach(function (s) { s.file = null; });
   kin.items = rows.map(function (r) {
-    return { id: Core.uid(), title: r.title, author: r.author, cutOff: r.cutOff, said: r, state: 'none', book: null, skipped: false, resolved: false, on: null, dup: '' };
+    return { id: Core.uid(), title: r.title, author: r.author, cutOff: r.cutOff, said: r, printed: r.title, state: 'none', book: null, skipped: false, resolved: false, on: null, dup: '' };
   });
   kin.keyAsk = false; kin.phase = 'finding'; kin.found = 0;
   const ctl = kin.ctl = new AbortController();
@@ -9633,18 +9688,20 @@ async function kinFind(kin) {
   kin.phase = 'review';
   kinShow(kin, true);
 }
+// A complete title with an author: the import's lookup. Otherwise, or if that finds nothing that fits: Add's search.
 async function kinLookup(it, signal) {
   if (!it.cutOff && it.author) {
-    const f = await lookupImported({ title: it.title, authors: [it.author], isbn13: '', isbn10: '' }, signal);
-    return f ? [f] : [];
+    const f = await lookupImported({ title: Core.kindleBare(it.title), authors: [it.author], isbn13: '', isbn10: '' }, signal);
+    if (signal.aborted || (f && Core.kindleMatch(it, [f]).book)) return f ? [f] : [];
   }
   const r = await searchBooks(kinWords(it), signal);
   return r ? r.results : [];
 }
-// What to search for: the title and author, without a cut-off title's dots and its last word, which may be half a word.
+// What to search for: the title (no closing brackets) and author, without a cut-off title's dots and its last word, which
+// may be half a word.
 function kinWords(it) {
-  let t = it.title;
-  if (it.cutOff) { t = t.replace(/[\s.…]+$/, ''); if (/\s/.test(t)) t = t.replace(/\s+\S+$/, ''); }
+  let t = Core.kindleBare(it.title);
+  if (it.cutOff) { t = Core.kindleBare(t.replace(/[\s.…]+$/, '')); if (/\s/.test(t)) t = t.replace(/\s+\S+$/, ''); }
   return (t + ' ' + it.author).trim();
 }
 function kinFindLine(kin) { return 'Finding details… ' + kin.found + ' of ' + kin.items.length; }
@@ -9668,9 +9725,7 @@ function kinLocked(it) { return it.dup === 'have' || it.dup === 'twin'; }
 function kinTicked(it) { return !kinLocked(it) && (it.on === null ? it.dup !== 'maybe' : it.on); }
 function kinDoubt(it) { return !it.resolved && it.state !== 'ok' && !it.dup; }   // in "Have a quick look"
 function kinItem(id) { return KIN ? KIN.items.find(function (it) { return it.id === id; }) || null : null; }
-function kinShown(it) {   // title, author and cover as they will be added
-  return { id: it.id, title: it.book && it.book.title || it.title, authors: it.book && it.book.authors.length ? it.book.authors : it.author ? [it.author] : [], cover: it.book ? it.book.cover : '' };
-}
+function kinShown(it) { return Core.kindleDoc(it, '', it.id, 0); }   // title, author and cover as they will be added
 function kinNoMatch(it) { return it.skipped ? 'Not looked up' : 'No match found, adding as read'; }
 function kinAddLabel(kin) {
   const n = kin.items.filter(kinTicked).length;
@@ -9697,13 +9752,14 @@ async function addKindle() {
       if (!live()) return;
       const marks = Core.kindleMarks(liveState().books, kin.items);   // again: the library may have changed since the list was drawn
       const todo = picked.filter(function (it) { const d = marks[kin.items.indexOf(it)]; return d !== 'have' && d !== 'twin' && !S.booksById[it.id]; });
-      const now = Date.now();
+      const now = Date.now(), shelf = liveState().books.slice();
+      const docs = todo.map(function (it, i) { const d = Core.kindleDoc(it, kin.source, it.id, now + i, shelf); shelf.push(d); return d; });   // the batch shares one spelling of a series
       let done = 0;
       const step = function () { kin.msg = 'Adding… ' + done + ' / ' + todo.length; paintKinMsg(kin); };
       step();
       renderEvery = 500;
       await runPool(todo, 8, async function (it, i) {
-        const doc = Core.kindleDoc(it, kin.source, it.id, now + i);
+        const doc = docs[i];
         try {
           if (!live()) throw new Error('The library was closed');
           await Store.set('books', it.id, doc);
@@ -9779,7 +9835,7 @@ function kinReadingHtml(kin) {
       const say = s.state === 'wait' ? 'Waiting' : s.state === 'now' ? 'Reading…' : s.state === 'ok' ? nounCount(s.rows.length, 'book', 'books') + ' found' : KIN_MSG[s.kind] || KIN_MSG.other;
       return '<div class="kin-shot"><span class="kin-ph" aria-hidden="true"></span><span class="kin-shot-l">Screenshot ' + (i + 1) + '<br><span class="sub">' + esc(say) + '</span></span>'
         + (s.state === 'bad' ? kinBtn('kin-retry', 'btn tonal small', 'Try again', String(i), ' aria-label="Try again: screenshot ' + (i + 1) + '"') : '') + '</div>';
-    }).join('') + '</div><div class="row-acts">' + (bad && some && !kinReadingNow(kin) ? kinBtn('kin-carry', 'btn ghost', 'Carry on without ' + (bad === 1 ? 'it' : 'them')) : '')
+    }).join('') + '</div><div class="row-acts">' + (bad > 1 && !kinReadingNow(kin) ? kinBtn('kin-retry-all', 'btn tonal', 'Try all again') : '') + (bad && some && !kinReadingNow(kin) ? kinBtn('kin-carry', 'btn ghost', 'Carry on without ' + (bad === 1 ? 'it' : 'them')) : '')
     + kinBtn('kin-restart', 'btn ghost', 'Start again', '', busyAttr('kin-restart')) + '</div></section>';
 }
 function kinFindingHtml(kin) {
@@ -9866,7 +9922,7 @@ let KFIX = null;   // {id, q, title, author, text: typing it herself, results, s
 function openKinFix(id) {
   const it = kinItem(id);
   if (!it || KIN.phase !== 'review' || KIN.adding) return;
-  KFIX = { id: id, q: (it.title.replace(/\s*(?:…|\.{3})$/, '') + ' ' + it.author).trim(), title: it.said.title, author: it.said.author, text: false, results: [], state: 'idle', seq: 0, ctl: null, timer: null };
+  KFIX = { id: id, q: (Core.kindleBare(it.title.replace(/\s*(?:…|\.{3})$/, '')) + ' ' + it.author).trim(), title: it.said.title, author: it.said.author, text: false, results: [], state: 'idle', seq: 0, ctl: null, timer: null };
   sheet(kinFixHtml(it));
   kinFixSearch();
 }
@@ -9928,11 +9984,13 @@ function setKinDraft(k, v) {
   KFIX[k] = v;
   if (k === 'q') { clearTimeout(KFIX.timer); KFIX.timer = setTimeout(kinFixSearch, 400); }
 }
-// She said which book it is: that is what is compared with the library now, not the screenshot.
+// She said which book it is: that is what is compared with the library now, not the screenshot. The series printed there
+// stays only if it is the same book.
 function kinSettle(title, author, book) {
   const it = KFIX && kinItem(KFIX.id);
   if (it && !KIN.adding) {
     it.title = title; it.author = author; it.cutOff = false; it.book = book;
+    it.printed = !book ? title : Core.kindleKeeps(it.said, book) ? it.said.title : '';
     it.state = book ? 'ok' : 'none'; it.skipped = false; it.resolved = true; it.on = null;
     KIN.marked = null;
   }
@@ -9942,6 +10000,14 @@ function kinSettle(title, author, book) {
 function kinSetKey(v) {
   S.settings = Core.normalizeSettings(Object.assign({}, S.settings, { geminiKey: v }));   // used at once; the store confirms
   Store.updateSettings({ geminiKey: v }).catch(function () { console.error('Couldn\'t save the settings'); toast('Couldn\'t save. Try again.'); });
+}
+function kinRetry(which) {   // the failed screenshots which(shot, index) says
+  const kin = KIN, again = kin && kin.phase === 'reading' ? kin.shots.filter(function (s, i) { return s.state === 'bad' && which(s, i); }) : [];
+  if (!again.length) return;
+  again.forEach(function (s) { s.state = 'wait'; });
+  kin.keyAsk = false; kin.keyErr = ''; kin.keyText = '';
+  kinShow(kin);
+  kinRun(kin).catch(function (err) { console.error(err); });
 }
 // Yes, Add as is or Leave out: the book moves into the list, and focus to the next one to look at.
 function kinResolve(el, on) {
@@ -9978,13 +10044,8 @@ Object.assign(ACTIONS, {
     KIN.keyEdit = false; KIN.keyErr = ''; KIN.keyText = '';
     kinSetKey('');
   },
-  'kin-retry': function (el) {
-    const kin = KIN, shot = kin && kin.phase === 'reading' ? kin.shots[Number(el.getAttribute('data-id'))] : null;
-    if (!shot || shot.state !== 'bad') return;
-    shot.state = 'wait'; kin.keyAsk = false; kin.keyErr = ''; kin.keyText = '';
-    kinShow(kin);
-    kinRun(kin).catch(function (err) { console.error(err); });
-  },
+  'kin-retry': function (el) { kinRetry(function (s, i) { return i === Number(el.getAttribute('data-id')); }); },
+  'kin-retry-all': function () { if (KIN && !kinReadingNow(KIN)) kinRetry(function () { return true; }); },
   'kin-carry': function () {
     const kin = KIN;
     if (!kin || kin.phase !== 'reading' || kin.running || kinReadingNow(kin) || !kin.shots.some(function (s) { return s.state === 'ok'; })) return;
