@@ -33,6 +33,7 @@
   --text:#efe4cc; --muted:#b5a385; --green:#3a7350; --green-ink:#dff0e2; --green-soft:#24402f;
   --brass:#c9a45c; --wood1:#5a3b22; --wood2:#3b2615; --paper:#2a1f17;
   --danger:#b4493a; --danger-ink:#fff3ee; --danger-text:#e8907f;
+  --hl-yellow:#ecc94b; --hl-blue:#7fb2ea; --hl-pink:#ee93b8; --hl-orange:#ee9a4d; --hl-aqua:#5ccbc2;
   --spice:#e58368;
 }
 [data-theme=light]{
@@ -40,6 +41,7 @@
   --text:#2b2118; --muted:#6c5d47; --green:#2f5d43; --green-ink:#f3f8f2; --green-soft:#d6e6d6;
   --brass:#83622a; --wood1:#8a5f3a; --wood2:#5e3e24; --paper:#fffaf0;
   --danger:#a1392b; --danger-ink:#fff6f0; --danger-text:#a1392b;
+  --hl-yellow:#947200; --hl-blue:#3a78bd; --hl-pink:#c94f80; --hl-orange:#c2620f; --hl-aqua:#12857d;
   --spice:#b3402a;
 }
 @media (prefers-reduced-motion:reduce){:root{--dur-1:0ms; --dur-2:0ms; --dur-3:0ms}}
@@ -403,7 +405,7 @@ a.btn{text-decoration:none}
 .highlights .hl{display:flex;flex-direction:column;gap:4px;padding-top:10px;border-top:1px solid var(--line)}
 .highlights h3+.hl{padding-top:0;border-top:0}
 .hl p{white-space:pre-line;overflow-wrap:anywhere}
-.hl.q p{font-family:var(--serif);font-size:18px;font-style:italic;border-left:3px solid var(--brass);padding-left:10px}
+.hl.q p{font-family:var(--serif);font-size:18px;font-style:italic;border-left:3px solid var(--mark,var(--brass));padding-left:10px}
 .hl-book{align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;text-align:left}
 .nxt-res{display:flex;gap:14px;align-items:center}
 .nxt-res .meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
@@ -444,8 +446,12 @@ a.btn{text-decoration:none}
 .note{display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--line);min-width:0}
 .rows .note:first-child{border-top:0;padding-top:0}
 .note-text{white-space:pre-line;overflow-wrap:anywhere}
-.note.q .note-text{font-family:var(--serif);font-size:18px;font-style:italic;border-left:3px solid var(--brass);padding-left:10px}
+.note.q .note-text{font-family:var(--serif);font-size:18px;font-style:italic;border-left:3px solid var(--mark,var(--brass));padding-left:10px}
 .note.t .note-text:before{content:"\270E\00a0";color:var(--muted);font-style:normal}
+/* a Kindle highlight (2.9): its colour, and her own note on it */
+.mk-yellow{--mark:var(--hl-yellow)} .mk-blue{--mark:var(--hl-blue)} .mk-pink{--mark:var(--hl-pink)} .mk-orange{--mark:var(--hl-orange)} .mk-aqua{--mark:var(--hl-aqua)}
+.note-mine{display:block;white-space:pre-line;overflow-wrap:anywhere}
+.note-mine:before{content:"\270E\00a0";color:var(--muted)}
 .note-meta{display:flex;flex-wrap:wrap;gap:4px 10px}
 .note-book{align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;text-align:left;font-weight:600;color:var(--text);overflow-wrap:anywhere}
 .note-photo{align-self:flex-start;width:96px;height:96px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--surface2)}
@@ -723,6 +729,21 @@ body:has(.upd):has(.kin-foot) .toast{bottom:calc(300px + env(safe-area-inset-bot
   body:has(.upd) #app:has(.kin-foot){padding-bottom:112px}
   body:has(.upd):has(.kin-foot) .toast{bottom:240px}
 }
+/* Kindle highlights (2.9): the card on All notes, the paste box, which book, the summary. The steps and cards are .kin-* */
+.hil-entry{margin:0 0 14px}
+.hil-ic{flex:none;height:28px;font-family:var(--serif);font-size:44px;line-height:1;color:var(--brass)}
+.hil-steps a{padding:12px 0}   /* a 44px target inside the line */
+.hil-book{overflow-wrap:anywhere}
+textarea.hil-box{min-height:64px}
+.hil-msg{padding:0;overflow-wrap:anywhere}
+.hil-msg:empty{display:none}
+.hil-first{font-family:var(--serif);font-size:18px;font-style:italic;border-left:3px solid var(--mark,var(--brass));padding-left:10px;margin:6px 0 10px;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.hil-find{position:sticky;top:0;z-index:4;margin:0 -18px;padding:8px 18px;background:var(--bg)}   /* stays at the top, over the list, while she types */
+.hil-room{padding:10px 0 70vh}   /* room to bring the search box to the top, however few books match */
+.hil-num{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}
+.hil-big{font-family:var(--serif);font-size:56px;font-weight:700;line-height:1}
+.hil-dot{flex:none;width:12px;height:12px;border-radius:50%;background:var(--mark)}
+.hil-sum .meta strong,.hil-list{overflow-wrap:anywhere}
 /* Library → Series and Settings → Series (2.0) */
 .lib-mode{margin-bottom:12px}
 .bar.thin{display:block;height:4px;margin-top:4px}
@@ -774,8 +795,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 27;
+const APP_VERSION = 28;
 const PATCH_NOTES = [
+  {v:28, ver:'2.9', date:'2026-12-24', title:'Kindle highlights', notes:['Bring your Kindle highlights into Book Nook: copy a book\'s highlights from Amazon\'s notebook page and paste them in.','Find it under All notes, or on a Kindle book\'s page. Colours and your own Kindle notes come along.','Paste the same book again any time. Only new highlights are added.']},
   {v:27, ver:'2.8', date:'2026-12-24', title:'Kindle screenshots', notes:['Add lots of unread Kindle books at once: take screenshots of your Kindle list, and Book Nook reads the titles for you.','Find it under Add a book. You check the list before anything is added.','It needs a one-time setup with a free Google key. The steps are on the screen.']},
   {v:26, ver:'2.7', date:'2026-12-24', title:'Spice level', notes:['Give a book a spice level, from 1 to 5 peppers, or mark it No spice. It\'s on every book\'s page and on the Finished! screen.','Change a book\'s published date to one in the future and it moves to Coming soon by itself, if you haven\'t started it yet.','If Book Nook can\'t read a published date, it now tells you.']},
   {v:25, ver:'2.6', date:'2026-12-24', title:'One list of notes', notes:['Notes to Eric are now saved to your account, so your phone and your computer show the same list.','Notes you already wrote on each device are added together the first time you open Book Nook there.','Send them all from either one.']},
@@ -1740,7 +1762,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  function wordCount(v) { return (str(v).match(/\S*[\p{L}\p{N}]\S*/gu) || []).length; }
+  function wordCount(v) { return str(v).split(/\s+/).filter(function (w) { return /[\p{L}\p{N}]/u.test(w); }).length; }
   // Notes with text created before dayKey, in a shuffle seeded by dayKey (stable all day). Kindle highlights of under
   // 6 words (names, fragments) don't come up.
   Core.dailyHighlights = function (notes, dayKey, n, dayEndsHour) {
@@ -3408,7 +3430,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   const HL_ITEMS = 5000, HL_CHARS = 2 * 1024 * 1024;
   // "Aqua highlight | Location: 1,076Options": colour, or "Note" for a note of hers on its own; what it counts in; where.
   const HL_HEAD = /^(?:(?:([^|]{1,24}) )?(highlight)|note) ?\| ?(location|page) ?: ?(\d[\d,]{0,11}|[ivxlcdm]{1,12})? ?(options)?$/i;
-  const HL_FOOT = /^(?:© ?1996\b.*|(?:(?:Conditions of Use(?: ?(?:&|and) Sale)?|Privacy Notice|Your Ads Privacy Choices|Interest-Based Ads(?: Notice)?) ?)+(?:©.*)?)$/;
+  const HL_FOOT = /^(?:© ?1996\b.*|(?:(?:Conditions of Use(?: ?(?:&|and) Sale)?|Privacy Notice|Your Ads Privacy Choices|Interest-Based Ads(?: Notice)?) ?)+(?:©.*)?|Conditions of Use.*(?:Privacy Notice|© ?1996).*)$/;
   // A pasted line with ordinary single spaces.
   function hlLine(v) { return v.replace(/[\u200B\uFEFF]/g, '').replace(/\s+/g, ' ').trim(); }
   // {items: [{color, unit, position, text, comment}], empty: headers with nothing under them, before: the lines above the
@@ -4475,10 +4497,11 @@ const GATE = { mode: TEST_MODE ? null : 'loading' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'kindle', 'tags', 'series', 'seriesmgr', 'year', 'soon'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', kindle: 'Kindle books', tags: 'Tags', series: 'Series', seriesmgr: 'Series', year: 'Year in Books', soon: 'Coming soon' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'kindle', 'highlights', 'tags', 'series', 'seriesmgr', 'year', 'soon'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', kindle: 'Kindle books', highlights: 'Kindle highlights', tags: 'Tags', series: 'Series', seriesmgr: 'Series', year: 'Year in Books', soon: 'Coming soon' };
 let IMP = null;   // the pending Bookmory import: in memory only (a reload drops it)
 let KIN = null;   // the Kindle screenshots being added (2.8): in memory only
+let HIL = null;   // the Kindle highlights being added (2.9): in memory only
 const NAV = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['calendar', '▦', 'Calendar'], ['stats', '◔', 'Stats']];
 const ICON_GEAR = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>';
 
@@ -4762,6 +4785,7 @@ function keepScroll(r) {
 }
 try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {}   // the browser's own restore would move the old screen under the snapshot
 
+let goPart = '';   // the id of the part to show first on the next screen, set just before go()
 // kind: 'tab' | 'forward' | 'back' | 'none' (Core.navKind); callers that do not say get a forward move.
 function showRoute(r, kind) {
   const from = route, live = !fadeTimer && !navPending;   // live: the DOM shows `from`, not a screen still waiting to be replaced
@@ -4781,11 +4805,14 @@ function showRoute(r, kind) {
   const y = kind === 'back' ? scrollPos.get(routeKey(r)) || 0 : 0;   // Back returns to where the screen was left
   // The one place a route change renders, on every path below. Anything that should happen once per
   // navigation, right after the new screen is in the DOM (never on a store re-render), belongs here.
+  const part = goPart; goPart = '';
   function paint() {
     updateNav();   // here, not before the transition: the old snapshot keeps the old nav (so it can fade when the timer hides it)
     render();
     window.scrollTo(0, y);
     enterStagger();
+    const el = part && document.getElementById(part);
+    if (el) window.scrollTo(0, el.offsetTop - 12);
   }
   const app = $('#app');
   clearTimeout(fadeTimer); fadeTimer = null;   // nulled here: render() waits while fadeTimer is set
@@ -5415,24 +5442,31 @@ SCREENS.book = function () {
 };
 
 // ---- Notes ----
-// NOTE is the open note sheet's draft: {id (null = new), bookId, type, unit, text, pos, tags, photo}.
+// NOTE is the open note sheet's draft: {id (null = new), bookId, type, unit, text, pos, tags, photo, comment (null = no field)}.
 // Typed text writes into it via data-draft="note.<key>", so a redraw never loses it.
 let NOTE = null;
 const NOTES_UI = { q: '', sort: 'date', bookSort: 'position' };   // all-notes search/sort, per-book sort
 const NOTE_PHOTO_MAX = 200 * 1024;   // a photo's JPEG data URL, in characters
 function safePhoto(src) { return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(src || '')) ? src : ''; }
 function noteById(id) { return S.notes.find(function (n) { return n.id === id; }) || null; }
+function colorName(c) { return c.charAt(0).toUpperCase() + c.slice(1); }
+function markClass(n) { return n.color ? ' mk-' + n.color : ''; }   // a highlight's colour (--mark)
+function notePlace(n) { return (n.position !== null ? [posShort(n.unit, n.position)] : []).concat(n.color ? [colorName(n.color)] : []); }
+function noteWords(n) {   // the text, and her own note on a highlight
+  return (n.text ? '<p class="note-text"><span class="vh">' + (n.type !== 'note' ? 'Quote: ' : 'Thought: ') + '</span>' + esc(n.text) + '</p>' : '') + noteMine(n);
+}
+function noteMine(n) { return n.comment ? '<span class="note-mine"><span class="vh">Your note: </span>' + esc(n.comment) + '</span>' : ''; }
 function noteMeta(n) {
-  const bits = n.createdAt > 0 ? [fmtDate(n.createdAt) + ', ' + clockTime(n.createdAt)] : [];
-  if (n.position !== null) bits.push(posShort(n.unit, n.position));
+  const bits = n.createdAt > 0 ? [n.source === 'kindle' ? 'Added ' + fmtDate(n.createdAt) : fmtDate(n.createdAt) + ', ' + clockTime(n.createdAt)] : [];
+  bits.push.apply(bits, notePlace(n));
   if (n.editedAt > 0) bits.push('edited');
   return bits.join(' · ');
 }
 function noteHtml(n, withBook) {
   const id = esc(n.id), quote = n.type !== 'note', photo = safePhoto(n.photo), b = withBook ? S.booksById[n.bookId] : null;
-  return '<li class="note ' + (quote ? 'q' : 't') + '">'
+  return '<li class="note ' + (quote ? 'q' : 't') + markClass(n) + '">'
     + (withBook ? (b ? '<button type="button" class="note-book" data-go="book" data-id="' + esc(b.id) + '">' + esc(b.title || 'Untitled') + '</button>' : '<span class="sub">Deleted book</span>') : '')
-    + (n.text ? '<p class="note-text"><span class="vh">' + (quote ? 'Quote: ' : 'Thought: ') + '</span>' + esc(n.text) + '</p>' : '')
+    + noteWords(n)
     + (photo ? '<button type="button" class="note-photo" data-act="note-photo-view" data-id="' + id + '" aria-label="View photo"><img src="' + esc(photo) + '" alt=""></button>' : '')
     + (n.tags.length ? '<div class="chips wrap">' + n.tags.map(function (t) { return '<span class="chip tag note-tag"><span>' + esc(t) + '</span></span>'; }).join('') + '</div>' : '')
     + '<span class="sub note-meta">' + esc(noteMeta(n)) + '</span>'
@@ -5449,7 +5483,8 @@ function noteSortSeg(scope, cur) {
 function bookNotesCard(b) {
   const list = S.notes.filter(function (n) { return n.bookId === b.id; });
   return '<section class="card" id="book-notes"><div class="card-h"><h3>Notes</h3>'
-    + '<button type="button" class="btn tonal small" data-act="note-add" data-id="' + esc(b.id) + '">' + icon('plus', 18) + 'Add a note</button></div>'
+    + '<div class="row-acts"><button type="button" class="btn tonal small" data-act="note-add" data-id="' + esc(b.id) + '">' + icon('plus', 18) + 'Add a note</button>'
+    + (b.formats.indexOf('kindle') >= 0 ? '<button type="button" class="btn ghost small" data-act="hil-open" data-id="' + esc(b.id) + '" aria-label="From Kindle: add this book\'s highlights">From Kindle</button>' : '') + '</div></div>'
     + (list.length > 1 ? noteSortSeg('book', NOTES_UI.bookSort) : '')
     + (list.length ? '<ul class="rows">' + Core.sortNotes(list, NOTES_UI.bookSort).map(function (n) { return noteHtml(n, false); }).join('') + '</ul>' : '<p class="sub">No notes yet.</p>')
     + '</section>';
@@ -5466,7 +5501,7 @@ function paintNotes() {
   if (el && route.name === 'notes') el.innerHTML = notesListHtml();
 }
 SCREENS.notes = function () {
-  return backHeader(TITLES.notes) + '<div class="notes-all">'
+  return backHeader(TITLES.notes) + '<div class="notes-all">' + hilEntryHtml()
     + (S.notes.length ? '<div class="search notes-search"><span class="sic">' + icon('search', 20) + '</span>'
       + '<input id="notes-q" class="input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search notes, tags or book titles" aria-label="Search your notes" value="' + esc(NOTES_UI.q) + '"></div>'
       + noteSortSeg('all', NOTES_UI.sort) : '')
@@ -5497,13 +5532,14 @@ function openNoteSheet(bookId, n) {
   if (!b && !n) return;
   NOTE = n
     ? { id: n.id, bookId: n.bookId, type: n.type, unit: n.position !== null ? n.unit : (b ? b.unit : n.unit), text: n.text,
-        pos: n.position === null ? '' : String(n.position), tags: n.tags.join(', '), photo: n.photo }
-    : { id: null, bookId: b.id, type: 'note', unit: b.unit, text: '', pos: '', tags: '', photo: '' };
+        pos: n.position === null ? '' : String(n.position), tags: n.tags.join(', '), photo: n.photo, comment: n.comment || null }
+    : { id: null, bookId: b.id, type: 'note', unit: b.unit, text: '', pos: '', tags: '', photo: '', comment: null };
   const hint = b && b.unit === NOTE.unit && b.currentPos > 0 ? 'last: ' + posShort(b.unit, b.currentPos) : '';
   sheet('<h3>' + (n ? 'Edit note' : 'New note') + '</h3><p class="sub">' + esc(b ? b.title || 'Untitled' : 'Deleted book') + '</p>'
     + '<div class="seg" role="group" aria-label="Kind of note">' + noteTypeBtn('quote', 'Quote') + noteTypeBtn('note', 'Thought') + '</div>'
     + '<label class="field"><span>Note</span><textarea class="input" id="note-text" rows="4" data-draft="note.text">' + esc(NOTE.text) + '</textarea></label>'
     + '<div class="row-acts"><button type="button" class="btn tonal small" data-act="note-paste">Paste</button></div>'
+    + (NOTE.comment === null ? '' : '<label class="field"><span>Your note</span><textarea class="input" id="note-comment" rows="2" data-draft="note.comment">' + esc(NOTE.comment) + '</textarea></label>')
     + '<div class="row2"><label class="field"><span>' + esc(UNIT_WORD[NOTE.unit] || 'Page') + ' (optional)</span>'
     + '<input class="input" id="note-pos" type="number" inputmode="decimal" min="0" step="any" data-draft="note.pos" placeholder="' + esc(hint) + '" value="' + esc(NOTE.pos) + '"></label>'
     + '<label class="field"><span>Tags</span><input class="input" id="note-tags" autocomplete="off" placeholder="comma, separated" data-draft="note.tags" value="' + esc(NOTE.tags) + '"></label></div>'
@@ -5582,6 +5618,7 @@ Object.assign(ACTIONS, {
     const raw = String(d.pos).trim(), pos = raw === '' ? null : readPos(raw);   // R1: saved only if filled
     if (raw !== '' && pos === null) { toast('Type a number'); focusSheetField('note-pos'); return; }
     const fields = { type: d.type, text: text, position: pos, unit: d.unit, tags: splitList(d.tags), photo: d.photo };
+    if (d.comment !== null) fields.comment = d.comment;
     let doc;
     if (d.id) {
       const old = noteById(d.id);
@@ -6678,6 +6715,7 @@ let PICK = null;   // add-sheet draft: {cand, formats, status, owned, manual}
 function setDraft(path, v) {
   if (path === 'q' || path === 'isbn') { ADD[path] = v; return; }
   if (path.indexOf('kin.') === 0) { setKinDraft(path.slice(4), v); return; }
+  if (path.indexOf('hil.') === 0) { setHilDraft(path.slice(4), v); return; }
   if (path.indexOf('set.') === 0) { SET.d[path.slice(4)] = v; return; }
   if (path.indexOf('manual.') === 0) {
     const k = path.slice(7);
@@ -6701,7 +6739,7 @@ function setDraft(path, v) {
   if (path === 'goal.v') { if (GOAL) GOAL.v = v; return; }
   if (path.indexOf('note.') === 0) {
     const k = path.slice(5);
-    if (NOTE && (k === 'text' || k === 'pos' || k === 'tags')) NOTE[k] = v;
+    if (NOTE && (k === 'text' || k === 'pos' || k === 'tags' || k === 'comment')) NOTE[k] = v;
     return;
   }
   if (path === 'dnf.reason') { if (DNF) DNF.reason = v; return; }
@@ -7290,7 +7328,7 @@ function homeHighlights(todayKey) {
   if (!list.length) return '';
   return '<section class="card highlights" data-o="hl"><h3>From your notes</h3>' + list.map(function (n) {
     const b = S.booksById[n.bookId];
-    return '<blockquote class="hl' + (n.type === 'note' ? '' : ' q') + '"><p>' + esc(n.text) + '</p>'
+    return '<blockquote class="hl' + (n.type === 'note' ? '' : ' q') + markClass(n) + '"><p>' + esc(n.text) + '</p>' + noteMine(n)
       + (b ? '<button type="button" class="sub hl-book" data-go="book" data-id="' + esc(b.id) + '">' + esc(b.title || 'Untitled') + '</button>' : '') + '</blockquote>';
   }).join('') + '</section>';
 }
@@ -7683,7 +7721,7 @@ function openDaySheet(key) {
   const list = S.sessions.filter(function (s) { return s.start > 0 && !s.needsReview && Core.dayKey(s.start, h) === key; })
     .sort(function (a, b) { return a.start - b.start; });
   const real = list.filter(function (s) { return s.source !== 'tick'; }), ticked = list.length > real.length;
-  const notes = S.notes.filter(function (n) { return n.createdAt > 0 && Core.dayKey(n.createdAt, h) === key; })
+  const notes = S.notes.filter(function (n) { return n.source !== 'kindle' && n.createdAt > 0 && Core.dayKey(n.createdAt, h) === key; })   // not the Kindle highlights added that day
     .sort(function (a, b) { return a.createdAt - b.createdAt; });
   const date = new Date(+m[1], +m[2] - 1, +m[3], 12).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   let body = '';
@@ -8268,6 +8306,17 @@ document.addEventListener('input', function (e) {
   if (d === 'q') { queueSearch(); paintKinEntry(); }
   if (d === 'edit.tags' || d === 'manual.tags') paintTagHints(d.slice(0, -5), t.value);
   if (d === 'edit.series' || d === 'manual.series') paintSeriesHints(d.slice(0, -7), t.value);
+});
+// Pasted into the box on Kindle highlights: read at once, never shown there.
+document.addEventListener('paste', function (e) {
+  const t = e.target, text = t && t.id === 'hil-box' && HIL && e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+  if (!text) return;
+  e.preventDefault();
+  hilTake(HIL, text);
+});
+// Which book? The search box goes to the top of the screen, so the books show above the keyboard.
+document.addEventListener('focusin', function (e) {
+  if (e.target && e.target.id === 'hil-q') { const box = document.getElementById('hil-find'); const y = box ? box.getBoundingClientRect().top : 0; if (y > 0) window.scrollBy(0, y); }
 });
 // The Published field's calendar button (≥44px) + a visually covered native date input it opens.
 function dateBtn() {
@@ -10006,27 +10055,34 @@ function kinSayText(kin) {
   if (kin.phase === 'review') return 'Found ' + nounCount(kin.items.length, 'book', 'books');
   return kin.phase === 'done' ? nounCount(kin.added, 'book', 'books') + ' added' : '';
 }
+// Before a redraw: focus goes back to the same control afterwards (kinFocusBack). Also used by Kindle highlights.
+function kinFocusKeep() {
+  const a = document.activeElement, app = $('#app');
+  if (KIN_FOCUS || !a || !app || !app.contains(a) || !app.querySelector('.kin')) return;
+  const fk = a.getAttribute('data-focus-key'), act = a.getAttribute('data-act');
+  if (fk) kinFocusNext(fk); else KIN_FOCUS = act ? '[data-act="' + CSS.escape(act) + '"]' : '';
+}
+function kinFocusBack() {
+  const sel = KIN_FOCUS, app = $('#app');
+  KIN_FOCUS = '';
+  const n = sel ? app.querySelector(sel) || app.querySelector('.kin-h') : null;
+  if (n && !n.disabled) n.focus({ preventScroll: true });
+}
 SCREENS.kindle = function () {
-  const kin = KIN || (KIN = newKin()), a = document.activeElement, app = $('#app');
-  if (!KIN_FOCUS && a && app && app.contains(a) && app.querySelector('.kin')) {   // drawn again: focus goes back to the same control
-    const fk = a.getAttribute('data-focus-key'), act = a.getAttribute('data-act');
-    if (fk) kinFocusNext(fk); else KIN_FOCUS = act ? '[data-act="' + CSS.escape(act) + '"]' : '';
-  }
+  const kin = KIN || (KIN = newKin());
+  kinFocusKeep();
   return backHeader(TITLES.kindle) + '<div class="kin"><p class="vh" id="kin-say" role="status">' + esc(kin.said) + '</p>'
     + (kin.phase === 'reading' ? kinReadingHtml(kin) : kin.phase === 'finding' ? kinFindingHtml(kin) : kin.phase === 'review' ? kinReviewHtml(kin)
       : kin.phase === 'done' ? kinDoneHtml(kin) : kinIntroHtml(kin)) + '</div>';
 };
 AFTER_RENDER.kindle = function () {
-  const kin = KIN, app = $('#app'), key = document.getElementById('kin-key'), say = kinSayText(kin), sel = KIN_FOCUS;
-  KIN_FOCUS = '';
+  const kin = KIN, key = document.getElementById('kin-key'), say = kinSayText(kin);
   if (key) key.value = kin.keyText;   // set here, so a typed key is never in the page's HTML
   if (kin.top) { kin.top = false; window.scrollTo(0, 0); }
   if (say !== kin.said) {   // a moment later: a live region speaks only for what changes once it is there
     setTimeout(function () { const el = document.getElementById('kin-say'); if (KIN === kin && el) { kin.said = say; el.textContent = say; } }, 60);
   }
-  if (!sel) return;
-  const n = app.querySelector(sel) || app.querySelector('.kin-h');
-  if (n && !n.disabled) n.focus({ preventScroll: true });
+  kinFocusBack();
 };
 
 // -- Change: which book is it? KFIX is the open sheet's draft --
@@ -10210,6 +10266,317 @@ Object.assign(ACTIONS, {
     kinSettle(t, KFIX.author.replace(/\s+/g, ' ').trim(), null);
   },
   'kin-fix-close': function () { closeSheet(); }
+});
+
+// ---- Kindle highlights (2.9): copied from Amazon's notebook page -> pasted here -> notes on one book ----
+// HIL (declared with the routes) is the whole state, in memory only: it survives redraws, Back and tab changes. Every
+// async step checks HIL is still its own hil, so nothing lands after the next book or a sign-out.
+// phase: paste, book (which one?), sum, done. items: Core.kindleNotes' items plus n (place in the paste) and id (the new
+// note's, made once per book, so adding again can't double up). off: colours left out. plan: Core.kindleNotesPlan for
+// bookId. at: the time the new notes carry. added: the new notes' ids, for Undo.
+let HIL_BACKUP = null;   // {uid, at}: the last backup made before adding highlights. One covers an hour of books
+const HIL_BACKUP_MS = 3600000, HIL_LINK = 'https://read.amazon.com/notebook';
+const HIL_NONE = 'Couldn\'t find any highlights in that. On the notebook page, open a book, select everything and copy it.';
+function newHil(bookId) {
+  return { phase: 'paste', bookId: bookId || '', text: '', items: [], empty: 0, q: '', newFrom: 0, off: {}, open: false, plan: null, planOf: null, planIn: null, warn: '',
+    adding: false, at: 0, added: [], msg: '', said: '', top: false };
+}
+function dropHighlights() { HIL = null; HIL_BACKUP = null; }   // sign-out
+function hilShow(hil, top) {
+  if (HIL !== hil) return;
+  if (top) { hil.top = true; if (route.name === 'highlights') kinFocusNext('kin-h'); }   // a new step: shown from its top
+  if (route.name === 'highlights') render();
+}
+// The same after a wait: never under a press, and focus is left alone while a sheet is open.
+function hilLater(hil, top, fk) {
+  if (HIL !== hil) return;
+  if (top) hil.top = true;
+  if (route.name !== 'highlights') return;
+  const a = document.activeElement;
+  if (!sheetOpen() && (top || !a || a === document.body)) kinFocusNext(fk);
+  requestRender();
+}
+function hilBook(hil) { return S.booksById[hil.bookId] || null; }
+function hilPhase(hil) { return hil.phase === 'sum' && !hilBook(hil) ? 'book' : hil.phase; }   // its book was deleted meanwhile
+
+// -- the pasted text --
+function hilTake(hil, text) {
+  if (!hil || HIL !== hil || hil.phase !== 'paste') return;
+  const p = Core.kindleNotes(text);
+  if (!allLoaded || !p.items.length) {
+    hil.msg = !p.items.length ? (p.empty ? hilEmptyText(p.empty) + '.' : HIL_NONE) : 'Your library is still loading. Try again in a moment.';
+    paintHilMsg(hil);
+    return;
+  }
+  hil.items = p.items.map(function (it, n) { return Object.assign({ n: n, id: '' }, it); });
+  hil.empty = p.empty; hil.text = ''; hil.msg = '';
+  const id = hilBook(hil) ? hil.bookId : Core.kindleNotesBook(S.books, S.notes, p);
+  if (id) hilSetBook(hil, id); else hil.phase = 'book';
+  hilShow(hil, true);
+}
+// The notes are for this book. Another book than before: other notes, so other ids.
+function hilSetBook(hil, id) {
+  hil.bookId = id; hil.phase = 'sum'; hil.msg = ''; hil.off = {}; hil.at = 0; hil.added = []; hil.planOf = null;
+  hil.items.forEach(function (it) { it.id = Core.uid(); });
+}
+function setHilDraft(k, v) {
+  const hil = HIL;
+  if (!hil) return;
+  if (k === 'q') { hil.q = v; paintHilBooks(); return; }
+  if (k !== 'text') return;
+  const grew = v.length - hil.text.length;
+  hil.text = v;
+  if (grew > 30) { hilTake(hil, v); if (hil.phase !== 'paste') return; }   // a phone keyboard's own paste button types it all at once
+  const use = document.getElementById('hil-use');
+  if (use) use.hidden = !v.trim();
+}
+
+// -- what is new --
+// Worked out again when the notes, the library or the book change (not while adding: the new ones would show up as ones she already had).
+function hilPlan(hil) {
+  if (hil.adding || (hil.planOf === S.notes && hil.planIn === S.books)) return hil.plan;
+  hil.plan = Core.kindleNotesPlan(S.notes, hil.bookId, hil.items);
+  hil.warn = Core.kindleNotesOn(S.books, S.notes, hil.items, hil.bookId);
+  hil.planOf = S.notes; hil.planIn = S.books;
+  return hil.plan;
+}
+function hilChosen(hil) { return hilPlan(hil).add.filter(function (it) { return !hil.off[it.color]; }); }   // no colour, no chip: always in
+function hilColors(hil) {   // [[colour, how many]], in the order Kindle has them
+  const n = {};
+  hilPlan(hil).add.forEach(function (it) { if (it.color) n[it.color] = (n[it.color] || 0) + 1; });
+  return ['yellow', 'blue', 'pink', 'orange', 'aqua'].filter(function (c) { return n[c]; }).map(function (c) { return [c, n[c]]; });
+}
+function hilCount(n) { return nounCount(n, 'highlight', 'highlights'); }
+function hilEmptyText(n) { return n + ' had no text, so Amazon may be limiting this book'; }
+
+// -- adding --
+// Backup first (one an hour), then new notes only. What can't be saved stays, and Add tries again.
+async function addHighlights() {
+  const hil = HIL, who = S.user;
+  if (!hil || !who || hil.phase !== 'sum' || hil.adding || !hilBook(hil)) return;
+  if (!allLoaded) { toast('Your library is still loading. Try again in a moment.'); return; }
+  const picked = hilChosen(hil), bookId = hil.bookId;
+  if (!picked.length) return;
+  // Asked before every write: never another account's library, one that hasn't loaded, or a book that is gone.
+  const live = function () { return HIL === hil && S.user === who && allLoaded && !!hilBook(hil); };
+  let outcome = 'error', failed = 0;
+  hil.adding = true; hil.msg = '';
+  if (!hil.at) hil.at = Date.now();
+  hilShow(hil);
+  try {
+    await holdLibrary(async function () {
+      if (!live()) return;
+      const age = HIL_BACKUP && HIL_BACKUP.uid === who.uid ? Date.now() - HIL_BACKUP.at : -1;
+      if (!(age >= 0 && age < HIL_BACKUP_MS)) {
+        hil.msg = 'Saving a backup first…'; paintHilMsg(hil);
+        if (!(await backupFirst('highlights'))) { outcome = 'nobackup'; return; }
+        if (!live()) return;
+        HIL_BACKUP = { uid: who.uid, at: Date.now() };
+      }
+      const notes = liveState().notes, have = new Set(notes.map(function (n) { return n.id; }));   // again: the notes may have changed since
+      const todo = Core.kindleNotesPlan(notes, bookId, picked).add.filter(function (it) { return !have.has(it.id); });
+      let done = 0;
+      const step = function () { hil.msg = 'Adding… ' + done + ' / ' + todo.length; paintHilMsg(hil, true); };
+      step();
+      renderEvery = 500;
+      await runPool(todo, 8, async function (it) {
+        try {
+          if (!live()) throw new Error('The library was closed');
+          await Store.set('notes', it.id, Core.kindleNoteDoc(it, bookId, it.id, hil.at - it.n));
+          hil.added.push(it.id); done++;
+        } catch (err) { console.error(err); failed++; }
+        step();
+      });
+      outcome = 'done';
+    });
+  } catch (err) { console.error('Adding Kindle highlights failed', err); }
+  finally { renderEvery = 0; hil.adding = false; }
+  if (HIL !== hil || S.user !== who) return;
+  hil.planOf = null; hil.msg = '';
+  if (outcome === 'nobackup') hil.msg = 'Couldn\'t save a backup first, so nothing was added. Try again.';
+  else if (outcome !== 'done') hil.msg = 'Couldn\'t save. Try again.';
+  else if (failed) hil.msg = 'Couldn\'t save ' + hilCount(failed) + '. Tap Add to try again.';
+  else if (hil.added.length) hil.phase = 'done';   // else nothing new after all: the summary now says she has them
+  if (hil.phase === 'done') hilLater(hil, true, 'kin-h'); else hilLater(hil, false, 'hil-add');   // Add was disabled meanwhile
+}
+// The notes this step added that are still there and that she hasn't edited.
+function hilUndoable(hil) {
+  const mine = new Set(hil.added);
+  return liveState().notes.filter(function (n) { return mine.has(n.id) && n.source === 'kindle' && !(n.editedAt > 0); }).map(function (n) { return n.id; });
+}
+async function undoHighlights() {
+  const hil = HIL, who = S.user;
+  if (!hil || !who || hil.phase !== 'done' || !allLoaded) return;
+  const n = hilUndoable(hil).length;
+  if (!n) { toast('Nothing left to undo'); return; }
+  const ok = await confirmSheet('Undo? This removes the ' + hilCount(n) + ' you just added to ' + titleOf(hil.bookId) + '.', 'Undo');
+  if (HIL !== hil || S.user !== who || !allLoaded) return;
+  if (!ok) return;
+  let gone = 0, failed = 0;
+  try {
+    await holdLibrary(async function () {
+      renderEvery = 500;
+      await runPool(hilUndoable(hil), 8, async function (id) {
+        try {
+          if (S.user !== who || !allLoaded) throw new Error('The library was closed');
+          const n = noteById(id);
+          if (!n || n.editedAt > 0) return;   // deleted or edited meanwhile
+          await Store.remove('notes', id); gone++;
+        } catch (err) { console.error(err); failed++; }
+      });
+    });
+  } catch (err) { console.error('Undo failed', err); failed++; }
+  finally { renderEvery = 0; }
+  if (S.user !== who) return;
+  if (gone) toast(hilCount(gone) + ' removed');
+  if (HIL !== hil) return;
+  if (failed) { hil.msg = 'Couldn\'t remove ' + hilCount(failed) + '. Tap Undo to try again.'; hilLater(hil, false, 'hil-undo'); return; }
+  if (hilBook(hil)) hilSetBook(hil, hil.bookId); else hil.phase = 'book';   // back to the summary: this book again, or another one
+  hilLater(hil, true, 'kin-h');
+}
+
+// -- the screens --
+function paintHilMsg(hil, quiet) {   // quiet: a count that runs, not read out
+  if (HIL !== hil || route.name !== 'highlights') return;
+  const el = document.getElementById('hil-msg'), say = document.getElementById('hil-say');
+  if (el) el.textContent = hil.msg;
+  if (quiet || !say) return;
+  say.textContent = ''; hil.said = '';   // emptied first, so the same message is read out again
+  hilSay(hil);
+}
+// What a screen reader hears; a moment later, as a live region speaks only for what changes once it is there.
+function hilSay(hil) {
+  const text = hil.phase === 'done' && !hil.msg ? hilCount(hil.added.length) + ' added' : hil.adding && /^Adding/.test(hil.msg) ? 'Adding…' : hil.msg;
+  if (text === hil.said) return;
+  setTimeout(function () { const el = document.getElementById('hil-say'); if (HIL === hil && el) { hil.said = text; el.textContent = text; } }, 60);
+}
+function hilMsgHtml(hil) { return '<p class="status hil-msg" id="hil-msg">' + esc(hil.msg) + '</p>'; }   // read out by #hil-say
+// At the top of All notes.
+function hilEntryHtml() {
+  return '<button type="button" class="kin-entry hil-entry" data-act="hil-open"><span class="hil-ic" aria-hidden="true">“</span><span><b>Add Kindle highlights</b>'
+    + '<span class="sub">Copy them from Amazon\'s notebook page</span></span></button>';
+}
+function hilPasteHtml(hil) {
+  const b = hilBook(hil);
+  return '<section class="card" data-form>' + kinHead('Add your Kindle highlights') + (b ? '<p class="hil-book">For <b>' + esc(b.title || 'Untitled') + '</b></p>' : '')
+    + '<ol class="kin-steps hil-steps"><li>Open <a href="' + HIL_LINK + '" target="_blank" rel="noopener noreferrer" data-focus-key="hil-link">your Kindle notebook</a> in your browser and tap a book.</li>'
+    + '<li>Scroll to the end so every highlight loads, then press and hold on one, tap Select all, and Copy.</li><li>Come back here and paste.</li></ol>'
+    + kinBtn('hil-paste', 'btn', 'Paste')
+    + '<textarea class="input hil-box" id="hil-box" rows="2" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Or press and hold here, then Paste" aria-label="Or press and hold here, then Paste"'
+    + ' data-draft="hil.text" data-focus-key="hil-box">' + esc(hil.text) + '</textarea>'
+    + kinBtn('hil-use', 'btn tonal', 'Use this text', '', ' id="hil-use"' + (hil.text.trim() ? '' : ' hidden'))
+    + hilMsgHtml(hil) + '<p class="sub">One book at a time, because that\'s how Amazon shows them.</p></section>';
+}
+// Kindle books first, the last read first; a book added just now (Add the book first) before those.
+function hilBooks(hil) {
+  const rank = function (b) { return hil.newFrom && b.createdAt >= hil.newFrom ? 0 : b.formats.indexOf('kindle') >= 0 ? 1 : 2; };
+  return Core.filterBooks(S.books, { q: hil.q }, 'recent').sort(function (a, b) { return rank(a) - rank(b) || b.lastReadAt - a.lastReadAt; }).slice(0, hil.q.trim() ? 30 : 8);
+}
+function hilBooksHtml(hil) {
+  const list = hilBooks(hil);
+  return list.length ? '<div class="lib-list">' + list.map(function (b) {
+    return bookRowHtml(b, 'data-act="hil-pick" data-id="' + esc(b.id) + '" data-focus-key="' + esc('hil-pick-' + b.id) + '"');
+  }).join('') + '</div>' : '<p class="status">' + (S.books.length ? 'No books match' : 'No books yet') + '</p>';
+}
+function paintHilBooks() {
+  const el = document.getElementById('hil-books');
+  if (el && HIL && route.name === 'highlights') el.innerHTML = hilBooksHtml(HIL);
+}
+function hilBookHtml(hil) {
+  const first = hil.items[0];
+  return kinHead('Found ' + hilCount(hil.items.length) + '. Which book are they from?')
+    + '<p class="hil-first' + markClass(first) + '">' + esc(first.text || first.comment) + '</p>'
+    + '<div class="hil-find" id="hil-find"><div class="search"><span class="sic">' + icon('search', 20) + '</span><input id="hil-q" class="input" type="search" autocomplete="off" enterkeyhint="search"'
+    + ' placeholder="Search your library" aria-label="Search your library" data-draft="hil.q" data-focus-key="hil-q" value="' + esc(hil.q) + '"></div></div>'
+    + '<div id="hil-books" aria-live="polite">' + hilBooksHtml(hil) + '</div>'
+    + '<div class="row-acts hil-room">' + kinBtn('hil-add-book', 'btn ghost', 'Not here? Add the book first') + '</div>';
+}
+function hilSumHtml(hil) {
+  const b = hilBook(hil), plan = hilPlan(hil), list = hilChosen(hil), n = list.length, dis = hil.adding ? ' disabled' : '';
+  const mine = list.filter(function (it) { return it.comment; }).length, colors = hilColors(hil);
+  const line = [mine ? mine + ' with your own note' : '', plan.had ? plan.had + ' already in Book Nook, skipped' : ''].filter(Boolean).join(' · ');
+  const warn = hil.warn ? '<p class="kin-warn hil-book">Most of these are already on ' + esc(titleOf(hil.warn)) + '.</p>' : '';
+  const subs = (hil.empty ? '<p class="sub">' + hilEmptyText(hil.empty) + '</p>' : '')
+    + '<p class="sub">Fewer than Amazon shows? Scroll to the end there and copy again. Only the missing ones are added.</p>';
+  const head = '<div class="pick-head">' + coverEl(b, 's') + '<div class="meta"><strong>' + esc(b.title || 'Untitled') + '</strong>' + kinBy(b)
+    + '<div class="row-acts">' + kinBtn('hil-wrong', 'btn ghost small', 'Wrong book?', '', dis) + '</div></div></div>' + warn;
+  if (!plan.add.length) {
+    return '<section class="card hil-sum">' + head + kinHead('You already have all of these') + subs + hilMsgHtml(hil) + kinBtn('hil-next', 'btn', 'Paste another book') + '</section>';
+  }
+  const chips = colors.length < 2 && !colors.some(function (c) { return hil.off[c[0]]; }) ? '' : '<div class="chips wrap" role="group" aria-label="Colours to add">' + colors.map(function (c) {
+    const on = !hil.off[c[0]];
+    return '<button type="button" class="chip mk-' + c[0] + (on ? ' on' : '') + '" data-act="hil-color" data-v="' + c[0] + '" aria-pressed="' + on + '" data-focus-key="hil-color-' + c[0] + '"' + dis + '>'
+      + '<span class="hil-dot" aria-hidden="true"></span>' + colorName(c[0]) + ' ' + c[1] + '</button>';
+  }).join('') + '</div>';
+  return '<section class="card hil-sum">' + head
+    + '<div class="hil-num kin-h" tabindex="-1" data-focus-key="kin-h"><span class="hil-big">' + n + '</span> <span>new ' + (n === 1 ? 'highlight' : 'highlights') + '</span></div>'
+    + (line ? '<p class="sub">' + line + '</p>' : '') + subs + chips + hilMsgHtml(hil)
+    + kinBtn('hil-add', 'btn', n ? 'Add ' + hilCount(n) : 'Nothing ticked', '', n ? dis : ' disabled')
+    + kinBtn('hil-list', 'btn ghost', hil.open ? 'Hide them' : 'Show them', '', ' aria-expanded="' + hil.open + '"') + '</section>'
+    + (hil.open && n ? '<section class="card hil-list"><ul class="rows">' + list.map(function (it) {
+      const d = Core.kindleNoteDoc(it, hil.bookId, it.id, 0), where = notePlace(d).join(' · ');
+      return '<li class="note ' + (d.type === 'note' ? 't' : 'q') + markClass(d) + '">' + noteWords(d) + (where ? '<span class="sub note-meta">' + esc(where) + '</span>' : '') + '</li>';
+    }).join('') + '</ul></section>' : '');
+}
+function hilDoneHtml(hil) {
+  const n = hil.added.length;
+  return '<section class="card kin-done"><h2 tabindex="-1" class="kin-h" data-focus-key="kin-h">' + hilCount(n) + ' added</h2><p class="hil-book">' + (n === 1 ? 'It\'s' : 'They\'re') + ' in the notes of ' + esc(titleOf(hil.bookId)) + '.</p>'
+    + hilMsgHtml(hil) + '<div class="row-acts">' + kinBtn('hil-next', 'btn', 'Paste the next book') + (hilBook(hil) ? kinBtn('hil-see', 'btn tonal', 'See them') : '')
+    + kinBtn('hil-undo', 'btn ghost', 'Undo', '', busyAttr('hil-undo')) + '</div></section>';
+}
+SCREENS.highlights = function () {
+  const hil = HIL || (HIL = newHil('')), phase = hilPhase(hil);
+  kinFocusKeep();
+  return backHeader(TITLES.highlights) + '<div class="kin hil"><p class="vh" id="hil-say" role="status">' + esc(hil.said) + '</p>'
+    + (phase === 'book' ? hilBookHtml(hil) : phase === 'sum' ? hilSumHtml(hil) : phase === 'done' ? hilDoneHtml(hil) : hilPasteHtml(hil)) + '</div>';
+};
+AFTER_RENDER.highlights = function () {
+  const hil = HIL;
+  if (hil.top) { hil.top = false; window.scrollTo(0, 0); }
+  hilSay(hil);
+  kinFocusBack();
+};
+Object.assign(ACTIONS, {
+  // From All notes (no id): on with what was pasted, else a fresh start. From a book: that book, unless it is already the one.
+  'hil-open': function (el) {
+    const id = el.getAttribute('data-id') || '', h = HIL;
+    if (!(h && (h.adding || (id ? h.bookId === id && h.phase !== 'done' : h.phase === 'book' || h.phase === 'sum')))) HIL = newHil(id);
+    go({ name: 'highlights' });
+  },
+  'hil-paste': function () {
+    const hil = HIL;
+    if (!hil || hil.phase !== 'paste') return;
+    const fail = function () { toast('Paste didn\'t work — long-press the box to paste'); };
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') { fail(); return; }
+    navigator.clipboard.readText().then(function (text) {
+      if (HIL !== hil || hil.phase !== 'paste') return;
+      if (!text) { fail(); return; }
+      hilTake(hil, text);
+    }, fail);
+  },
+  'hil-use': function () { if (HIL) hilTake(HIL, HIL.text); },
+  'hil-pick': function (el) {
+    const hil = HIL, id = el.getAttribute('data-id');
+    if (!hil || hil.adding || hilPhase(hil) !== 'book' || !S.booksById[id]) return;
+    haptic();
+    hil.q = '';
+    if (id === hil.bookId) hil.phase = 'sum'; else hilSetBook(hil, id);
+    hilShow(hil, true);
+  },
+  'hil-wrong': function () { const hil = HIL; if (!hil || hil.phase !== 'sum' || hil.adding) return; hil.phase = 'book'; hil.q = ''; hil.msg = ''; hilShow(hil, true); },
+  'hil-add-book': function () { if (HIL) HIL.newFrom = Date.now(); go({ name: 'add' }); },   // the paste waits here; saving the book comes back
+  'hil-color': function (el) {
+    const hil = HIL, c = el.getAttribute('data-v');
+    if (!hil || hil.adding) return;
+    haptic();
+    hil.off[c] = !hil.off[c];
+    render();
+  },
+  'hil-list': function () { if (HIL) { HIL.open = !HIL.open; render(); } },
+  'hil-add': function () { addHighlights().catch(function (err) { console.error(err); }); },   // not returned: hil.adding guards repeats
+  'hil-next': function () { if (!HIL || HIL.adding || isBusy('hil-undo')) return; HIL = newHil(''); hilShow(HIL, true); },
+  'hil-see': function () { if (HIL && hilBook(HIL)) { goPart = 'book-notes'; go({ name: 'book', id: HIL.bookId }); } },
+  'hil-undo': function () { const p = undoHighlights(); holdFocus('hil-undo', p); return p; }
 });
 
 // ---- Settings → Tags (1.3): rename, merge, delete and fix the spacing of book tags ----
@@ -11219,7 +11586,7 @@ function leaveLibrary(mode) {
   S.settings = Core.normalizeSettings({});
   RESTORE = { cloud: [], device: [] };
   keptGoing.clear(); lastForgotCheck = 0; snapFailedDay = '';
-  NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; NEXT = null; SR_ADD = null; dropImport(); dropKindle();
+  NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; NEXT = null; SR_ADD = null; dropImport(); dropKindle(); dropHighlights();
   NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi(); YEAR_UI.y = 0;
   resetSettingsDrafts();
   route = { name: 'home' };
