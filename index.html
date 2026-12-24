@@ -714,8 +714,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 24;
+const APP_VERSION = 25;
 const PATCH_NOTES = [
+  {v:25, ver:'2.6', date:'2026-12-24', title:'One list of notes', notes:['Notes to Eric are now saved to your account, so your phone and your computer show the same list.','Notes you already wrote on each device are added together the first time you open Book Nook there.','Send them all from either one.']},
   {v:24, ver:'2.5', date:'2026-12-21', title:'Your real Bookmory sessions', notes:['Settings can now read a Bookmory backup (.bookmory) and bring in your real reading sessions, with their times and pages.','Estimated reading days from the earlier import are swapped for the real ones. Anything you added yourself stays as it is.','Missing series and covers are filled in too.']},
   {v:23, ver:'2.4', date:'2026-12-21', title:'Tidier dates', notes:['Type a book\'s published date any way you like: Oct 16 2026, 16/10/2026, 2026-10-16 or just 2026. It tidies itself up when you leave the box.','Every book now shows its date the same way, like Oct 16, 2026.','Tapping outside a pop-up no longer closes it. Use its buttons, or your phone\'s Back, to close it.']},
   {v:22, ver:'2.3', date:'2026-12-19', title:'Coming soon', notes:['Books that aren\'t out yet get their own Coming soon shelf, with a countdown.','Tap See all to see them month by month.','On release day, an Out now! card lets you move it to Up next.','Pick a release date with the new calendar button.','Lots of small fixes around tags, series, Up next and the year recap.','Bigger stars on the book page.','Editing a session can start from where your last session ended.','Stopping the timer starts with a blank page box.']},
@@ -3503,16 +3504,19 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return Number.isInteger(i) && Number.isInteger(cur) && i > cur;
   };
 
-  // ---- "Tell Eric" feedback notes (2.2): kept on this device only, never in the store ----
+  // ---- "Tell Eric" feedback notes (2.2): one list in her account, with an outbox on each device (2.6) ----
   Core.FEEDBACK_KINDS = { wrong: "Something's wrong", idea: 'Idea', looks: 'Looks off' };
   const FEEDBACK_MAX = 100;
-  // Any stored value -> clean notes in saved order, at most 100 (unsent kept before sent; see cap below).
-  Core.normalizeFeedback = function (raw) {
+  // Cut to max characters without splitting an emoji. Cutting the result again changes nothing: a text that
+  // changed on its way to the cloud and back would look like another note.
+  function cutText(s, max) { return s.trim().slice(0, max).replace(/[\uD800-\uDBFF]$/, '').trim(); }
+  // Any stored value -> clean notes in saved order, all of them.
+  function cleanFeedback(raw) {
     if (!Array.isArray(raw)) return [];
     const out = [];
     raw.forEach(function (n, idx) {
       if (!n || typeof n !== 'object' || Array.isArray(n) || typeof n.text !== 'string') return;
-      const text = n.text.trim().slice(0, 2000);
+      const text = cutText(n.text, 2000);
       if (!text) return;
       const at = typeof n.at === 'number' && isFinite(n.at) ? n.at : 0;
       out.push({
@@ -3525,6 +3529,11 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
         sent: n.sent === true
       });
     });
+    return out;
+  }
+  // The same, at most 100 (unsent kept before sent; see below). For showing only: what is stored is never capped.
+  Core.normalizeFeedback = function (raw) {
+    const out = cleanFeedback(raw);
     if (out.length <= FEEDBACK_MAX) return out;
     // Over the cap: drop the oldest SENT notes first; never an unsent note while sent ones remain.
     // Only if unsent notes alone exceed the cap, keep the newest unsent.
@@ -3535,6 +3544,47 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const keep = {};
     unsent.concat(sent).forEach(function (x) { keep[x.i] = true; });
     return out.filter(function (n, i) { return keep[i] === true; });
+  };
+  // This device's outbox, ready to compare with the cloud list: clean, not capped, each note once (sent if any
+  // copy is). A note whose id is taken by another text (in the cloud, or earlier in the outbox) gets a new id
+  // made from both, the same one every time, so neither note replaces the other.
+  Core.feedbackOutbox = function (cloud, raw) {
+    const texts = new Map(), mine = new Map(), out = [];
+    cleanFeedback(cloud).forEach(function (n) { texts.set(n.id, n.text); });
+    cleanFeedback(raw).forEach(function (n) {
+      const taken = function () { return texts.has(n.id) && texts.get(n.id) !== n.text; };
+      while (taken() && n.id.split('~').length < 4) n.id += '~' + hash36(n.text);
+      const twin = mine.get(n.id);
+      if (twin && twin.text === n.text) { twin.sent = twin.sent || n.sent; return; }
+      out.push(n);
+      if (!taken()) { texts.set(n.id, n.text); mine.set(n.id, n); }
+    });
+    return out;
+  };
+  // The one list she sees: cloud + outbox, each note once, sent if either copy is, oldest first.
+  Core.feedbackMerge = function (cloud, outbox) {
+    const out = cleanFeedback(cloud), byId = new Map();
+    out.forEach(function (n) { byId.set(n.id, n); });
+    Core.feedbackOutbox(cloud, outbox).forEach(function (o) {
+      const c = byId.get(o.id);
+      if (c && c.text === o.text) c.sent = c.sent || o.sent; else out.push(o);
+    });
+    out.sort(function (a, b) { return a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
+    return Core.normalizeFeedback(out);
+  };
+  // What to do with the outbox: set = notes the cloud doesn't have; update = ids to mark sent there;
+  // clear = ids the cloud has as they are here (they may leave the outbox once that is confirmed saved).
+  Core.feedbackPlan = function (cloud, outbox) {
+    const plan = { set: [], update: [], clear: [] }, byId = new Map();
+    cleanFeedback(cloud).forEach(function (n) { byId.set(n.id, n); });
+    Core.feedbackOutbox(cloud, outbox).forEach(function (o) {
+      const c = byId.get(o.id);
+      if (!c) plan.set.push(o);
+      else if (c.text !== o.text) return;   // no free id found: it stays in the outbox
+      else if (o.sent && !c.sent) plan.update.push(o.id);
+      else plan.clear.push(o.id);
+    });
+    return plan;
   };
   // The text sent to Eric: every unsent note in saved order; '' when there are none.
   // fmtWhen(at) formats a timestamp (passed in, so tests do not depend on locale or time zone).
@@ -3670,12 +3720,12 @@ const ART = (function () {
 //                               and the server hasn't answered yet, so the defaults may not be the real ones)
 //   updateSettings(patch) · mergeSetting(key, sub, value)
 // Collections: books, sessions, openSessions, notes, backups (backup heads), backupParts (backup parts,
-//   read and deleted by id only; shapes in Core "dated backups").
+//   read and deleted by id only; shapes in Core "dated backups"), feedback (notes to Eric; never in a backup).
 // update(): shallow merge of the patch's top-level fields + updatedAt; a missing doc is a no-op.
 // updateSettings(): each top-level field of the patch replaces that setting as a whole; an undefined value
 //   resets that setting to its default. mergeSetting(): sets one entry of a map setting (settings[key][sub]);
 //   the map's other entries, perhaps written by another device, are kept.
-const STORE_COLS = ['books', 'sessions', 'openSessions', 'notes', 'backups', 'backupParts'];
+const STORE_COLS = ['books', 'sessions', 'openSessions', 'notes', 'backups', 'backupParts', 'feedback'];
 function storeIsObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 function storeCheckCol(col) { if (STORE_COLS.indexOf(col) < 0) throw new Error('Unknown collection: ' + col); }
 function storeCheckId(id) { if (typeof id !== 'string' || !id) throw new Error('A document id must be a non-empty string'); }
@@ -3687,6 +3737,7 @@ function storeNormDoc(col, id, raw) {
     return typeof b.id === 'string' && b.id ? b : null;
   }
   if (col === 'openSessions') return Object.assign(Core.normalizeOpenSession(raw), { bookId: id });
+  if (col === 'feedback') return Core.normalizeFeedback([Object.assign({}, raw, { id: id })])[0] || null;   // no text: no note
   const n = col === 'books' ? Core.normalizeBook(raw) : col === 'sessions' ? Core.normalizeSession(raw) : Core.normalizeNote(raw);
   n.id = id;
   return n;
@@ -4054,7 +4105,8 @@ async function seedDemoRun() {
 
 <script id="ui">
 // ---- app state: rebuilt from the store watchers. Never hold a reference into S across an await. ----
-const S = { user: null, books: [], sessions: [], opens: [], notes: [], settings: Core.normalizeSettings({}), booksById: {} };
+// feedback: the account's notes to Eric; feedbackLoaded: that list has arrived for this user.
+const S = { user: null, books: [], sessions: [], opens: [], notes: [], settings: Core.normalizeSettings({}), booksById: {}, feedback: [], feedbackLoaded: false };
 // Sign-in gate (never in TEST_MODE): 'loading' until the first auth answer, 'signin' signed out,
 // 'denied' when this Google account may not open the library, null once the library is open.
 const GATE = { mode: TEST_MODE ? null : 'loading' };
@@ -4457,9 +4509,11 @@ function updateNav() {
   });
 }
 
-// Tell Eric (2.2) state; declared before any render so the top-bar button can read it (helpers: see fbLoad).
-const FB_KEY = TEST_MODE ? 'booknook-test:feedback' : 'booknook:feedback';
-const FB = { kind: 'idea', where: '', busy: false };   // kind: the last pick, for this session
+// Tell Eric (2.2) state; declared before any render so the top-bar button can read it (helpers: see fbOutbox).
+// FB_KEY: this device's outbox. In test mode LocalStore keeps the feedback collection under 'booknook-test:feedback'.
+const FB_KEY = TEST_MODE ? 'booknook-test:feedback-outbox' : 'booknook:feedback';
+// kind: the last pick, for this session; syncing/again/tried: see fbSync; shown/wait: see fbRefresh.
+const FB = { kind: 'idea', where: '', busy: false, syncing: false, again: false, tried: {}, shown: '', wait: null };
 // ---- screens (placeholders until their tasks) ----
 function header(title, extra) {
   return '<header class="topbar"><h1>' + esc(title) + '</h1>' + (extra || '') + (GATE.mode ? '' : feedbackBtn()) + '</header>';
@@ -9272,14 +9326,76 @@ Object.assign(ACTIONS, {
   'tags-fix-go': function () { return fixTagSpacing(); }
 });
 
-// ---- Tell Eric (2.2): notes about the app, kept in this device's localStorage only (never the store) ----
-function fbLoad() {
-  try { return Core.normalizeFeedback(JSON.parse(localStorage.getItem(FB_KEY) || '[]')); } catch (e) { return []; }
+// ---- Tell Eric (2.2): notes about the app. One list in her account (2.6) ----
+// S.feedback is the account's list. FB_KEY in localStorage is this device's outbox: every note is written there
+// first, fbSync() copies it to the account, and only once the server has it does it move to the archive key.
+const FB_MOVED = FB_KEY + '-moved';
+// This device's outbox, not capped. Notes get the ids they have (or will have) in the account.
+function fbOutbox() {
+  try { return Core.feedbackOutbox(S.feedback, JSON.parse(localStorage.getItem(FB_KEY) || '[]')); } catch (e) { return []; }
 }
 function fbStore(list) {
   try { localStorage.setItem(FB_KEY, JSON.stringify(list)); return true; } catch (e) { console.error(e); return false; }
 }
-function fbUnsent(list) { return (list || fbLoad()).filter(function (n) { return !n.sent; }); }
+// Adds the notes to the archive (never pruned: a safety net). False when they could not be written.
+function fbArchive(notes) {
+  try {
+    const old = JSON.parse(localStorage.getItem(FB_MOVED) || '[]');
+    if (!Array.isArray(old)) return false;
+    const add = notes.filter(function (n) { return !old.some(function (o) { return o && o.id === n.id && o.text === n.text; }); });
+    if (add.length) localStorage.setItem(FB_MOVED, JSON.stringify(old.concat(add)));
+    return true;
+  } catch (e) { console.error(e); return false; }
+}
+// What she sees: the account's notes and the outbox as one list.
+function fbAll() { return Core.feedbackMerge(S.feedback, fbOutbox()); }
+function fbUnsent(list) { return (list || fbAll()).filter(function (n) { return !n.sent; }); }
+// The account's list arrived or changed.
+function fbDelivered(list) {
+  S.feedback = list; S.feedbackLoaded = true;
+  scheduleRender(); fbRefresh(); fbSync();
+}
+// Copy the outbox to the account. Only after the account's list has arrived, so an account that may not open the
+// library never gets a note. One run at a time; asked again meanwhile, it runs once more. FB.tried holds the
+// writes already issued: a refused one is not repeated until the next 'online', sign-in or reload, so the changes
+// a run causes in the list can't keep it going.
+function fbSync() {
+  if (FB.syncing) { FB.again = true; return; }
+  if (!S.user || !S.feedbackLoaded) return;
+  FB.syncing = true; FB.again = false;
+  fbSyncRun().catch(function (err) { console.error('Feedback sync failed', err); }).then(function () {
+    FB.syncing = false;
+    if (FB.again) fbSync();
+  });
+}
+async function fbSyncRun() {
+  const uid = S.user.uid, mine = {};   // mine: the notes this run may take out of the outbox
+  const same = function () { return !!S.user && S.user.uid === uid && S.feedbackLoaded; };
+  const plan = Core.feedbackPlan(S.feedback, fbOutbox()), mark = Store.saveMark();
+  plan.clear.forEach(function (id) { mine[id] = true; });
+  for (const p of plan.set) {
+    if (!same()) return;
+    const n = fbOutbox().find(function (x) { return x.id === p.id; });   // as it is now: deleted or sent meanwhile?
+    if (!n || FB.tried['set:' + n.id]) continue;
+    FB.tried['set:' + n.id] = true; mine[n.id] = true;
+    try { await Store.set('feedback', n.id, n); } catch (err) { console.error(err); }
+  }
+  for (const id of plan.update) {
+    if (!same()) return;
+    if (FB.tried['sent:' + id]) continue;
+    FB.tried['sent:' + id] = true; mine[id] = true;
+    try { await Store.update('feedback', id, { sent: true }); } catch (err) { console.error(err); }
+  }
+  if (!Object.keys(mine).length) return;
+  if (!(await Store.settled(mark, 15000)) || !same()) return;
+  // Everything is read again here: notes may have been typed, deleted or sent while this waited.
+  const gone = {};
+  Core.feedbackPlan(S.feedback, fbOutbox()).clear.forEach(function (id) { if (mine[id] === true) gone[id] = true; });
+  const moving = fbOutbox().filter(function (n) { return gone[n.id] === true; });
+  if (!moving.length || !fbArchive(moving)) return;
+  fbStore(fbOutbox().filter(function (n) { return gone[n.id] !== true; }));
+}
+window.addEventListener('online', function () { FB.tried = {}; fbSync(); });
 function fbVer() { return 'Book Nook ' + APP_DISPLAY + ' (build ' + APP_VERSION + ')'; }
 function feedbackBtn() {
   const n = fbUnsent().length;
@@ -9306,35 +9422,75 @@ function fbRowHtml(n) {
     + '<span class="fb-kind">' + esc(Core.FEEDBACK_KINDS[n.kind]) + '</span><p class="fb-txt">' + esc(n.text) + '</p></div>'
     + (n.sent ? '' : '<button type="button" class="btn ghost small" data-act="fb-del" data-id="' + esc(n.id) + '">Delete</button>') + '</li>';
 }
-function fbSheetHtml(text) {
-  const list = fbLoad(), unsent = fbUnsent(list);
+// The notes in the sheet: every unsent one, then the last five sent. '' when there are none.
+function fbListHtml(list) {
   const sent = list.filter(function (n) { return n.sent; });
-  const rows = unsent.slice().reverse().concat(sent.slice(-5).reverse());
+  const rows = fbUnsent(list).reverse().concat(sent.slice(-5).reverse());
+  return rows.length ? '<ul class="fb-list">' + rows.map(fbRowHtml).join('') + '</ul>' : '';
+}
+function fbSendLabel(n) { return 'Send to Eric (' + n + ')'; }
+function fbSendHtml(n) { return n ? '<button type="button" class="btn tonal" data-act="fb-send">' + fbSendLabel(n) + '</button>' : ''; }
+function fbSheetHtml(text) {
+  const list = fbAll();
   const kinds = Object.keys(Core.FEEDBACK_KINDS).map(function (k) { return chip('fb-kind', k, Core.FEEDBACK_KINDS[k], FB.kind === k); }).join('');
-  return '<h3>Tell Eric</h3><p class="sub">Something off, or an idea? Write it here. It\'s saved on this phone until you send it.</p>'
+  FB.shown = fbListHtml(list);
+  return '<h3>Tell Eric</h3><p class="sub">Something off, or an idea? Write it here. Your notes are saved to your account, so they show on your phone and your computer. Eric gets them when you tap Send.</p>'
     + '<div class="chips wrap" role="group" aria-label="Kind of note">' + kinds + '</div>'
     + '<textarea class="input" id="fb-text" rows="4" aria-label="Note for Eric" placeholder="e.g. The Series page should show when the next book comes out">' + esc(text || '') + '</textarea>'
     + '<p class="sub fb-ctx">Attached automatically: <b>' + esc(FB.where) + '</b> · ' + esc(fbVer()) + '</p>'
-    + (rows.length ? '<ul class="fb-list">' + rows.map(fbRowHtml).join('') + '</ul>' : '')
+    + FB.shown
     + '<div class="sheet-actions wrap">'
-    + (unsent.length ? '<button type="button" class="btn tonal" data-act="fb-send">Send to Eric (' + unsent.length + ')</button>' : '')
+    + fbSendHtml(fbUnsent(list).length)
     + '<button type="button" class="btn" data-act="fb-save">Save note</button></div>';
 }
 function fbPaint(text) { sheet(fbSheetHtml(text)); }
-// Saves the typed note: true when saved, false when there is nothing typed, null when storage failed.
+// The open sheet's notes and Send button follow the list, in place: the text box, its focus and the kind stay.
+function fbRefresh() {
+  if (!sheetOpen() || !document.getElementById('fb-text')) return;
+  if (pointerActive) { clearTimeout(FB.wait); FB.wait = setTimeout(fbRefresh, 100); return; }   // never replace a button being pressed
+  const list = fbAll(), rows = fbListHtml(list), n = fbUnsent(list).length;
+  if (rows !== FB.shown) {
+    const ul = document.querySelector('#sheet .fb-list');
+    if (!ul) document.querySelector('#sheet .fb-ctx').insertAdjacentHTML('afterend', rows);
+    else if (rows) ul.outerHTML = rows;
+    else ul.remove();
+    FB.shown = rows;
+  }
+  const btn = document.querySelector('#sheet [data-act="fb-send"]');
+  if (!btn) { if (n) document.querySelector('#sheet .sheet-actions').insertAdjacentHTML('afterbegin', fbSendHtml(n)); }
+  else if (!n) btn.remove();
+  else if (btn.textContent !== fbSendLabel(n)) btn.textContent = fbSendLabel(n);
+}
+// Saves the typed note: false when there is nothing typed, null when it can't be saved (toast shown), otherwise
+// {note, saved}. saved is true once it is in the outbox. With this device's storage full or blocked the note goes
+// straight to the account, and saved is a promise: true, or false after the toast (her text then stays in the box).
 function fbAddTyped() {
   const t = document.getElementById('fb-text'), text = t ? t.value.trim() : '';
   if (!text) return false;
-  const list = fbLoad();
-  list.push({ id: Core.uid(), kind: FB.kind, text: text, where: FB.where, ver: fbVer(), at: Date.now(), sent: false });
-  if (!fbStore(Core.normalizeFeedback(list))) { toast('Couldn\'t save the note. Try again.'); return null; }
-  t.value = '';
-  return true;
+  const note = Core.normalizeFeedback([{ id: Core.uid(), kind: FB.kind, text: text, where: FB.where, ver: fbVer(), at: Date.now(), sent: false }])[0];
+  if (fbStore(fbOutbox().concat(note))) { t.value = ''; fbSync(); return { note: note, saved: true }; }
+  if (!S.user || !S.feedbackLoaded) { toast('Couldn\'t save the note. Try again.'); return null; }
+  return { note: note, saved: Store.set('feedback', note.id, note).then(function () {
+    if (!S.feedback.some(function (n) { return n.id === note.id; })) S.feedback = S.feedback.concat(note);
+    if (t.value.trim() === text) t.value = '';
+    fbRefresh();
+    return true;
+  }, function (err) { console.error(err); toast('Couldn\'t save the note. Try again.'); return false; }) };
 }
-function fbMarkSent(ids) {
-  const set = {};
-  ids.forEach(function (id) { set[id] = true; });
-  fbStore(fbLoad().map(function (n) { return set[n.id] === true ? Object.assign({}, n, { sent: true }) : n; }));
+// Marks the notes that were in the message as sent, in the outbox and in the account. The text is compared too:
+// if the account's list arrived meanwhile, a note may have got a new id (Core.feedbackOutbox).
+function fbMarkSent(notes) {
+  const hit = function (x) {
+    return !x.sent && notes.some(function (n) { return n.text === x.text && (x.id === n.id || x.id.indexOf(n.id + '~') === 0); });
+  };
+  const mark = function (n) { return hit(n) ? Object.assign({}, n, { sent: true }) : n; };
+  const box = fbOutbox();
+  if (box.some(hit)) fbStore(box.map(mark));
+  S.feedback.filter(hit).forEach(function (n) {
+    Store.update('feedback', n.id, { sent: true }).catch(function (err) { console.error(err); });
+  });
+  S.feedback = S.feedback.map(mark);   // at once; the watcher brings the same
+  fbSync();
 }
 function fbWhen(at) { return new Date(at).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }); }
 Object.assign(ACTIONS, {
@@ -9356,7 +9512,21 @@ Object.assign(ACTIONS, {
     if (FB.busy) return;
     const id = el.getAttribute('data-id'), t = document.getElementById('fb-text');
     const typed = t ? t.value : '';
-    if (!fbStore(fbLoad().filter(function (n) { return n.sent || n.id !== id; }))) { toast('Couldn\'t delete the note. Try again.'); return; }
+    const failed = function () { toast('Couldn\'t delete the note. Try again.'); };
+    const note = fbAll().find(function (n) { return n.id === id; });
+    if (note && note.sent) { fbRefresh(); return; }   // sent from the other device meanwhile
+    const box = fbOutbox(), rest = box.filter(function (n) { return n.id !== id; });
+    if (rest.length < box.length && !fbStore(rest)) { failed(); return; }
+    const had = S.feedback.filter(function (n) { return n.id === id; });
+    if (S.user) {   // also when the list doesn't show it: it may be on its way up
+      S.feedback = S.feedback.filter(function (n) { return n.id !== id; });   // at once; the watcher brings the same
+      Store.remove('feedback', id).catch(function (err) {
+        console.error(err);
+        if (!had.length || !S.feedbackLoaded || S.feedback.some(function (n) { return n.id === id; })) return;
+        S.feedback = S.feedback.concat(had);
+        failed(); fbRefresh(); render();
+      });
+    }
     fbPaint(typed);
     if (typed) focusSheetField('fb-text');
     toast('Note deleted.');
@@ -9367,16 +9537,22 @@ Object.assign(ACTIONS, {
     const r = fbAddTyped();
     if (r === false) { toast('Write a note first.'); return; }
     if (r === null) return;
-    closeSheet();
-    toast('Saved. Send them to Eric whenever you like.');
-    render();
+    const done = function () {
+      closeSheet();
+      toast('Saved. Send them to Eric whenever you like.');
+      render();
+    };
+    if (r.saved === true) { done(); return; }
+    FB.busy = true;
+    return r.saved.then(function (ok) { FB.busy = false; if (ok) done(); });
   },
-  'fb-send': async function () {
+  'fb-send': async function () {   // no await before navigator.share: it only works straight from her tap
     if (FB.busy) return;
     const r = fbAddTyped();
     if (r === null) return;
-    if (r === true) { fbPaint(''); render(); }   // the new note shows in the list (and stays saved) if sharing is cancelled
-    const unsent = fbUnsent(), ids = unsent.map(function (n) { return n.id; });
+    if (r && r.saved === true) { fbPaint(''); render(); }   // the new note shows in the list (and stays saved) if sharing is cancelled
+    // Exactly the notes in the message (the cap applied here too). A note still on its way to the account is added.
+    const unsent = Core.normalizeFeedback(fbUnsent().concat(r && r.saved !== true ? r.note : []));
     const msg = Core.feedbackMessage(unsent, fbWhen);
     if (!msg) { toast('Write a note first.'); return; }
     FB.busy = true;
@@ -9390,7 +9566,8 @@ Object.assign(ACTIONS, {
       }
       if (!how) { try { await navigator.clipboard.writeText(msg); how = 'copy'; } catch (err) { console.error(err); } }
       if (!how) { toast('Couldn\'t open sharing on this device.'); return; }
-      fbMarkSent(ids);
+      if (r && r.saved !== true) await r.saved;
+      fbMarkSent(unsent);
       closeSheet();
       toast(how === 'share' ? 'Sent to Eric. Thank you!' : 'Copied. Paste it in a message to Eric.');
       render();
@@ -9899,6 +10076,7 @@ function stopWatchers() {
   watchOffs.forEach(function (off) { try { off(); } catch (e) { console.error(e); } });
   watchOffs = [];
   dataReady = false; allLoaded = false; allLoadedSet.clear();
+  S.feedback = []; S.feedbackLoaded = false; FB.tried = {};   // the outbox in localStorage stays, also after a sign-out
 }
 function startWatchers() {
   stopWatchers();
@@ -9918,6 +10096,7 @@ function startWatchers() {
     watchOffs.push(Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); allReady('sessions'); }));
     watchOffs.push(Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); allReady('opens'); }));
     watchOffs.push(Store.watch('notes', function (list) { S.notes = list; scheduleRender(); allReady('notes'); }));
+    watchOffs.push(Store.watch('feedback', fbDelivered));   // not one of the five data sets: nothing waits for it
     watchOffs.push(Store.watchSettings(function (s, info) {
       S.settings = s;
       // The saved theme wins; nothing is written back. Defaults from a cache that hasn't heard from the
