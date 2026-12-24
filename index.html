@@ -33,12 +33,14 @@
   --text:#efe4cc; --muted:#b5a385; --green:#3a7350; --green-ink:#dff0e2; --green-soft:#24402f;
   --brass:#c9a45c; --wood1:#5a3b22; --wood2:#3b2615; --paper:#2a1f17;
   --danger:#b4493a; --danger-ink:#fff3ee; --danger-text:#e8907f;
+  --spice:#e58368;
 }
 [data-theme=light]{
   --bg:#f3ead6; --bg2:#ebe0c8; --surface:#fffaf0; --surface2:#f6eedc; --line:#dccdaa;
   --text:#2b2118; --muted:#6c5d47; --green:#2f5d43; --green-ink:#f3f8f2; --green-soft:#d6e6d6;
   --brass:#83622a; --wood1:#8a5f3a; --wood2:#5e3e24; --paper:#fffaf0;
   --danger:#a1392b; --danger-ink:#fff6f0; --danger-text:#a1392b;
+  --spice:#b3402a;
 }
 @media (prefers-reduced-motion:reduce){:root{--dur-1:0ms; --dur-2:0ms; --dur-3:0ms}}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -288,6 +290,10 @@ a.btn{text-decoration:none}
 .stars.big{font-size:52px;padding:4px 0;min-height:56px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
 .stars.big .stars-fg{top:4px}
 .rate-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.spice{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.pep{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:10px;color:var(--line)}
+.pep.on{color:var(--spice)}
+#fin-spice{display:flex;flex-direction:column;gap:12px}   /* spaced as in a .card */
 .banner{border:1px solid var(--brass);color:var(--brass);border-radius:12px;padding:10px 14px;font-family:var(--serif);font-size:20px;font-weight:700;text-align:center}
 
 /* home: one column (hero, tiles, shelves, highlights, today, picker) <700px; shelves left + side panel wider */
@@ -714,8 +720,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 25;
+const APP_VERSION = 26;
 const PATCH_NOTES = [
+  {v:26, ver:'2.7', date:'2026-12-24', title:'Spice level', notes:['Give a book a spice level, from 1 to 5 peppers, or mark it No spice. It\'s on every book\'s page and on the Finished! screen.','Change a book\'s published date to one in the future and it moves to Coming soon by itself, if you haven\'t started it yet.','If Book Nook can\'t read a published date, it now tells you.']},
   {v:25, ver:'2.6', date:'2026-12-24', title:'One list of notes', notes:['Notes to Eric are now saved to your account, so your phone and your computer show the same list.','Notes you already wrote on each device are added together the first time you open Book Nook there.','Send them all from either one.']},
   {v:24, ver:'2.5', date:'2026-12-21', title:'Your real Bookmory sessions', notes:['Settings can now read a Bookmory backup (.bookmory) and bring in your real reading sessions, with their times and pages.','Estimated reading days from the earlier import are swapped for the real ones. Anything you added yourself stays as it is.','Missing series and covers are filled in too.']},
   {v:23, ver:'2.4', date:'2026-12-21', title:'Tidier dates', notes:['Type a book\'s published date any way you like: Oct 16 2026, 16/10/2026, 2026-10-16 or just 2026. It tidies itself up when you leave the box.','Every book now shows its date the same way, like Oct 16, 2026.','Tapping outside a pop-up no longer closes it. Use its buttons, or your phone\'s Back, to close it.']},
@@ -839,6 +846,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       }).map(Core.normalizeRead) : [],
       createdAt: num(b.createdAt), updatedAt: num(b.updatedAt),
       importedFrom: oneOf(b.importedFrom, IMPORTED_FROM),    // '' = added in Book Nook
+      spice: intIn(b.spice, 0, 5, null),   // 2.7: null = not rated, 0 = No spice, 1-5 peppers; the book's, not a read's
       releaseSeen: str(b.releaseSeen)   // 2.3: the publishedDate whose Out now! card she dismissed ('' = none)
     };
   };
@@ -2832,12 +2840,12 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   }
   const CSV = {
     books: {
-      cols: ['id', 'title', 'authors', 'status', 'formats', 'pageCount', 'owned', 'tags', 'rating', 'review', 'started', 'finished'],
+      cols: ['id', 'title', 'authors', 'status', 'formats', 'pageCount', 'owned', 'tags', 'rating', 'spice', 'review', 'started', 'finished'],
       list: 'books', norm: Core.normalizeBook,
       row: function (b) {
         const r = b.reads.length ? b.reads[b.reads.length - 1] : null, done = ratedRead(b);
         return [b.id, b.title, b.authors.join('; '), b.status, b.formats.join('; '), b.pageCount, b.owned,
-          b.tags.join('; '), done ? done.rating : '', done ? done.review : '', r ? iso(r.start) : '', r ? iso(r.finish) : ''];
+          b.tags.join('; '), done ? done.rating : '', b.spice, done ? done.review : '', r ? iso(r.start) : '', r ? iso(r.finish) : ''];
       }
     },
     sessions: {
@@ -3456,6 +3464,15 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     if (b.status !== 'want') return false;
     const r = Core.releaseInfo(b.publishedDate, todayKey);
     return !!r && r.soon;
+  };
+  // 2.7: changing the published date to one after today moves a reading/paused book to Coming soon (want),
+  // but only when nothing was read yet. An unchanged date never moves it, so a status she sets later stays.
+  Core.shouldMoveToSoon = function (book, newDate, sessions, todayKey) {
+    const b = Core.normalizeBook(book), r = Core.releaseInfo(newDate, todayKey);
+    if (!r || !r.soon || Core.normPubDate(newDate) === Core.normPubDate(b.publishedDate)) return false;
+    if ((b.status !== 'reading' && b.status !== 'paused') || b.currentPos !== 0) return false;
+    if (b.reads.some(function (x) { return x.status === 'read' || x.status === 'dnf'; })) return false;
+    return !arr(sessions).some(function (s) { return s.bookId === b.id; });
   };
   function relCmp(ra, rb, a, b) {
     if (ra.groupKey !== rb.groupKey) return ra.groupKey < rb.groupKey ? -1 : 1;   // a year-only book after that year's months
@@ -4928,6 +4945,21 @@ function starsHtml(v) {
 function starsStatic(v, size) {
   return '<span class="stars ' + (size === 'md' ? 'md' : 'sm') + '" role="img" aria-label="' + fmtNum(v) + ' stars">' + starsHtml(v) + '</span>';
 }
+const SPICE_SVG = '<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">'
+  + '<path fill="currentColor" d="M12.5 6.5c2-1.3 5.5-.6 6 2 .7 4.5-4.5 11.5-14.5 11.5 5-1.5 6-5 6.3-8.5.2-2.3.7-4 2.2-5z"/>'
+  + '<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M15 6c0-2 1-3 3-3.5"/></svg>';
+function spicePick(cur, v) { return cur === v ? null : v; }   // the current choice again clears it
+// Spice level: five peppers and a "No spice" chip. act: the data-act of every button; labelId: its heading; id: the book ('' in a sheet).
+function spiceControl(value, act, labelId, id) {
+  function btn(v, cls, label, inner) {
+    return '<button type="button" class="' + cls + '" data-act="' + act + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + ' data-v="' + v + '"' + (label ? ' aria-label="' + label + '"' : '')
+      + ' aria-pressed="' + (value === v) + '" data-focus-key="' + act + '-' + v + '"' + (id ? busyAttr(act + ':' + id) : '') + '>' + inner + '</button>';
+  }
+  return '<div class="spice" role="group" aria-labelledby="' + labelId + '">'
+    + [1, 2, 3, 4, 5].map(function (n) { return btn(n, 'pep' + (value >= n ? ' on' : ''), n + (n === 1 ? ' pepper' : ' peppers'), SPICE_SVG); }).join('')
+    + btn(0, 'chip' + (value === 0 ? ' on' : ''), '', 'No spice') + '</div>'
+    + '<p class="sub">' + (value === null ? 'Not rated yet' : (value === 0 ? 'No spice' : value + ' of 5') + ' · tap again to clear') + '</p>';
+}
 function hasOpenTimer(id) { return S.opens.some(function (o) { return o.bookId === id; }); }
 function readRow(b, r) {
   const head = r.status === 'read' ? 'Finished' : STATUS_LABELS[r.status] || '';
@@ -5006,6 +5038,7 @@ SCREENS.book = function () {
       : b.status === 'want' ? '<div class="bk-actions"><button type="button" class="btn tonal" data-act="book-pin" data-id="' + id + '" data-focus-key="book-pin"'
       + busyAttr('book-pin:' + b.id) + '>' + (b.pinned ? 'Take off Up next' : 'Move to Up next') + '</button></div>' : '')
     + '</section>';
+  const spice = '<section class="card"><h3 id="bk-sp-l">Spice level</h3>' + spiceControl(b.spice, 'book-spice', 'bk-sp-l', b.id) + '</section>';
   // More shows only when the clamped text overflows (AFTER_RENDER.book measures it); an open one stays open across redraws.
   const descOpen = DESC_OPEN === b.id;
   const about = b.description ? '<section class="card about"><h3>About this book</h3><p class="desc' + (descOpen ? '' : ' clamp') + '" id="bk-desc">' + esc(b.description) + '</p>'
@@ -5029,7 +5062,7 @@ SCREENS.book = function () {
     + (sess.length ? '<ul class="rows">' + sess.map(sessionRow).join('') + '</ul>' : '<p class="sub">No reading sessions yet.</p>') + '</section>';
   const notesCard = bookNotesCard(b);
   return backHeader(b.title || 'Untitled', '<button type="button" class="iconbtn" data-act="book-edit" data-id="' + id + '" aria-label="Edit book" title="Edit book">' + icon('edit', 20) + '</button>')
-    + head + about + progress + status + details + readsCard + sessCard + notesCard
+    + head + about + progress + status + spice + details + readsCard + sessCard + notesCard
     + '<button type="button" class="btn ghost bk-del" data-act="book-delete" data-id="' + id + '">Delete book</button>';
 };
 
@@ -5709,7 +5742,7 @@ document.addEventListener('visibilitychange', function () {
 
 // -- sheets: progress, Finished!, Did not finish. Drafts live here so a redraw never loses typing. --
 let POS = null;   // {bookId, v}
-let FIN = null;   // {bookId, rating, review, finish:'YYYY-MM-DD'}
+let FIN = null;   // {bookId, rating, spice, spiceTouched, review, finish:'YYYY-MM-DD'}
 let DNF = null;   // {bookId, reason}
 function openPosSheet(b) {
   POS = { bookId: b.id, v: String(b.currentPos ? Math.round(b.currentPos * 10) / 10 : '') };
@@ -5735,6 +5768,7 @@ function finSheetHtml() {
     + '<p class="label" id="fin-rate-l">Rating</p><div class="rate-row">'
     + '<span class="stars big" data-stars role="slider" tabindex="0" aria-labelledby="fin-rate-l" aria-valuemin="0" aria-valuemax="5" aria-valuenow="' + FIN.rating + '" aria-valuetext="' + (FIN.rating ? fmtNum(FIN.rating) + ' stars' : 'No rating') + '" data-focus-key="fin-stars">' + starsHtml(FIN.rating) + '</span>'
     + '<button type="button" class="btn ghost small" data-act="fin-clear" data-focus-key="fin-clear"' + (FIN.rating ? '' : ' hidden') + '>Clear</button></div>'
+    + '<p class="label" id="fin-spice-l">Spice level</p><div id="fin-spice">' + spiceControl(FIN.spice, 'fin-spice', 'fin-spice-l', '') + '</div>'
     + '<label class="field"><span>Review (optional)</span><textarea class="input" id="fin-review" rows="3" data-draft="fin.review">' + esc(FIN.review) + '</textarea></label>'
     + '<label class="field"><span>Finished on</span><input class="input" id="fin-date" type="date" max="' + localKey(Date.now()) + '" data-draft="fin.finish" value="' + esc(FIN.finish) + '"></label>'
     + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
@@ -5780,7 +5814,7 @@ function nextInSeriesHtml() {
 function openFinished(b) {
   const last = b.reads[b.reads.length - 1];   // an undone finish keeps its rating/review: offer them again
   const keep = last && last.status !== 'read' && b.status !== 'read' ? last : null;
-  FIN = { bookId: b.id, rating: keep ? keep.rating : 0, review: keep ? keep.review : '', finish: localKey(Date.now()) };
+  FIN = { bookId: b.id, rating: keep ? keep.rating : 0, spice: b.spice, spiceTouched: false, review: keep ? keep.review : '', finish: localKey(Date.now()) };
   sheet(finSheetHtml());
 }
 function setFinRating(v) {
@@ -5792,6 +5826,14 @@ function setFinRating(v) {
   el.setAttribute('aria-valuenow', FIN.rating);
   el.setAttribute('aria-valuetext', FIN.rating ? fmtNum(FIN.rating) + ' stars' : 'No rating');
   const c = document.querySelector('#sheet [data-act="fin-clear"]'); if (c) c.hidden = !FIN.rating;
+}
+// Only the spice control is redrawn: the stars and the typed review stay as they are.
+function setFinSpice(v) {
+  if (!FIN) return;
+  FIN.spice = spicePick(FIN.spice, v); FIN.spiceTouched = true;
+  const box = document.getElementById('fin-spice'); if (!box) return;
+  box.innerHTML = spiceControl(FIN.spice, 'fin-spice', 'fin-spice-l', '');
+  const n = box.querySelector('[data-focus-key="fin-spice-' + v + '"]'); if (n) n.focus({ preventScroll: true });
 }
 function ratingAt(el, clientX) {
   const r = el.querySelector('.stars-bg').getBoundingClientRect();
@@ -6105,6 +6147,14 @@ Object.assign(ACTIONS, {
       .then(function (stopped) { return Store.update('books', b.id, patch).then(function () { if (stopped) toast('Timer stopped and saved'); }); })
       .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
   },
+  'book-spice': function (el) {
+    const b = bookFromEl(el); if (!b) return;
+    haptic();
+    const p = Store.update('books', b.id, { spice: spicePick(b.spice, Number(el.getAttribute('data-v'))) })
+      .catch(function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+    holdFocus(el.getAttribute('data-focus-key'), p);   // the buttons are disabled while it saves
+    return p;
+  },
   'book-edit': function (el) { const b = bookFromEl(el); if (!b) return; EDIT = initEdit(b); go({ name: 'edit', id: b.id }); },
   'book-delete': async function (el) {
     const b = bookFromEl(el); if (!b) return;
@@ -6139,6 +6189,7 @@ Object.assign(ACTIONS, {
     else closeSheet();
   },
   'fin-clear': function () { setFinRating(0); const s = document.querySelector('#sheet [data-stars]'); if (s) s.focus({ preventScroll: true }); },
+  'fin-spice': function (el) { haptic(); setFinSpice(Number(el.getAttribute('data-v'))); },
   'fin-save': async function (el) {
     if (!FIN) return;
     const b = S.booksById[FIN.bookId]; if (!b) { FIN = null; closeSheet(); return; }
@@ -6148,6 +6199,7 @@ Object.assign(ACTIONS, {
     try {
       stopped = await stopOpenForStatus(b, Core.total(b));   // R2: a running timer is saved at the end of the book first
       patch = Core.finishRead(b, { rating: f.rating, review: f.review.trim(), finish: keyToTs(f.finish) || now }, now);
+      if (f.spiceTouched) patch.spice = f.spice;   // untouched: a level set meanwhile on another device stays
       await Store.update('books', b.id, patch);
     } catch (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; return; }
     FIN = null;
@@ -6245,10 +6297,14 @@ Object.assign(ACTIONS, {
     const b = S.booksById[EDIT.id]; if (!b) return;
     const patch = editPatch(b);
     if (typeof patch === 'string') { toast(patch); return; }
+    const unread = pubDateUnread(EDIT.f.publishedDate);
+    // An unstarted book given a future date goes to Coming soon (markWant sets status and reads; position 0 stays from editPatch).
+    const toSoon = !hasOpenTimer(b.id) && Core.shouldMoveToSoon(b, patch.publishedDate, S.sessions, todayKeyNow());
+    if (toSoon) Object.assign(patch, Core.markWant(b), { pinned: false });
     try { await Store.update('books', b.id, patch); } catch (err) { console.error(err); toast('Couldn\'t save the book. Try again.'); return; }
     const id = EDIT.id;
     EDIT = null;
-    toast('Saved');
+    toast(toSoon ? 'Saved. Moved to Coming soon' : unread ? 'Saved, but ' + PUB_UNREAD : 'Saved');
     const offer = seriesAddOffer(b, patch);   // from the saved book
     afterHistory(function () {
       if (route.name !== 'edit' || route.id !== id) return;
@@ -6270,7 +6326,7 @@ function blankManual() {
     kindleLocations: '', tags: '', language: '', description: '', series: '', seriesNumber: '' };
 }
 const ADD = { tab: 'search', q: '', isbn: '', results: [], state: 'idle', seq: 0, manual: blankManual() };
-let PICK = null;   // add-sheet draft: {cand, formats, status, owned}
+let PICK = null;   // add-sheet draft: {cand, formats, status, owned, manual}
 function setDraft(path, v) {
   if (path === 'q' || path === 'isbn') { ADD[path] = v; return; }
   if (path.indexOf('set.') === 0) { SET.d[path.slice(4)] = v; return; }
@@ -6602,10 +6658,10 @@ function paintPick() {
   const n = fk && box.querySelector('[data-focus-key="' + CSS.escape(fk) + '"]');
   if (n) n.focus({ preventScroll: true });
 }
-function openAddSheet(cand) {
+function openAddSheet(cand, manual) {   // manual: typed in, not a search result
   const dup = Core.findDuplicate(S.books, cand);
   if (dup) { dupSheet(dup); return; }
-  PICK = { cand: cand, formats: [], status: 'want', owned: true };
+  PICK = { cand: cand, formats: [], status: 'want', owned: true, manual: !!manual };
   paintPick();
 }
 function manualCandidate() {
@@ -6677,7 +6733,7 @@ Object.assign(ACTIONS, {
     }
     const c = manualCandidate();
     if (typeof c === 'string') { toast(c); return; }
-    openAddSheet(c);
+    openAddSheet(c, true);
   },
   'pick-format': function (el) {
     if (!PICK) return;
@@ -6711,7 +6767,7 @@ Object.assign(ACTIONS, {
     }
     clearAddDrafts();
     closeSheet();
-    toast('Added to your library');
+    toast(p.manual && pubDateUnread(c.publishedDate) ? 'Added, but ' + PUB_UNREAD : 'Added to your library');
     afterHistory(function () { if (route.name === 'add') history.back(); });   // back to where Add was opened
   }
 });
@@ -6730,6 +6786,9 @@ function readingByRecent() {
 function pinnedWantCount() { return S.books.filter(function (b) { return b.status === 'want' && b.pinned; }).length; }
 // 2.3 Coming soon: a want book whose publishedDate is after today (Core.releaseInfo reads the date).
 const NOT_OUT_MSG = 'It\'s not out yet. You can add it to Up next once it\'s out.';
+// 2.7: a typed published date Book Nook can't read is saved as typed, with this hint in the toast.
+const PUB_UNREAD = 'the published date couldn\'t be read. Try Oct 16, 2026.';
+function pubDateUnread(text) { return !!String(text || '').trim() && !Core.releaseInfo(text, todayKeyNow()); }
 function todayKeyNow() { return Core.dayKey(Date.now(), S.settings.dayEndsHour); }
 function soonInfo(b, todayKey) {   // release info while the book is coming soon, else null
   if (!b || b.status !== 'want') return null;

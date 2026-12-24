@@ -33,10 +33,10 @@ test('bookRating and the books CSV show rating/review only for finished books', 
   assert.equal(C.bookRating(reading), 0); assert.equal(C.bookRating(dnf), 0); assert.equal(C.bookRating(done), 4.5);
   const rows = C.exportCSV('books', { books: [reading, dnf, done] }).split('\r\n');
   const cols = rows[0].split(','), ri = cols.indexOf('rating');
-  assert.equal(cols[ri + 1], 'review');
-  assert.deepEqual(rows[1].split(',').slice(ri, ri + 2), ['', '']);
-  assert.deepEqual(rows[2].split(',').slice(ri, ri + 2), ['', '']);
-  assert.deepEqual(rows[3].split(',').slice(ri, ri + 2), ['4.5', 'Loved it']);
+  assert.equal(cols[ri + 1], 'spice'); assert.equal(cols[ri + 2], 'review');
+  assert.deepEqual(rows[1].split(',').slice(ri, ri + 3), ['', '', '']);
+  assert.deepEqual(rows[2].split(',').slice(ri, ri + 3), ['', '', '']);
+  assert.deepEqual(rows[3].split(',').slice(ri, ri + 3), ['4.5', '', 'Loved it']);
 });
 
 // R13: formula-looking text is neutralised in CSVs; numbers are left alone.
@@ -186,8 +186,8 @@ test('ratedRead is the one rule behind bookRating and the books CSV', () => {
   assert.equal(C.ratedRead(mixed), null); assert.equal(C.bookRating(mixed), 0);
   assert.equal(C.ratedRead(done).rating, 4); assert.equal(C.bookRating(done), 4);
   const rows = C.exportCSV('books', { books: [mixed, done] }).split('\r\n'), ri = rows[0].split(',').indexOf('rating');
-  assert.deepEqual(rows[1].split(',').slice(ri, ri + 2), ['', '']);
-  assert.deepEqual(rows[2].split(',').slice(ri, ri + 2), ['4', 'ok']);
+  assert.deepEqual(rows[1].split(',').slice(ri, ri + 3), ['', '', '']);
+  assert.deepEqual(rows[2].split(',').slice(ri, ri + 3), ['4', '', 'ok']);
 });
 
 // M-d: the streak "as of" date must exist.
