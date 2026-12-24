@@ -678,6 +678,7 @@ body:has(.upd) .imp-bar{bottom:calc(144px + env(safe-area-inset-bottom))}
 .kin-ph{flex:none;width:34px;height:60px;border-radius:6px;background:repeating-linear-gradient(var(--surface2) 0 8px,var(--line) 8px 10px)}
 .kin-h:focus{outline:none}   /* focused by code only, so a screen reader starts at the new step */
 .kin-steps{padding-left:20px;display:flex;flex-direction:column;gap:8px}
+.kin-steps a{color:var(--brass);font-weight:600;text-decoration:underline}
 .kin-self{align-self:flex-start}
 .kin-shot{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
 .kin-shot:first-child{border-top:0}
@@ -775,7 +776,7 @@ const BN_FB_CONFIG = {
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
 const APP_VERSION = 27;
 const PATCH_NOTES = [
-  {v:27, ver:'2.8', date:'2026-12-24', title:'Kindle screenshots', notes:['Add lots of unread Kindle books at once: take screenshots of your Kindle list, and Book Nook reads the titles for you.','Find it under Add a book. You check the list before anything is added.','It needs a one-time setup with a free Google key. Ask Eric for one.']},
+  {v:27, ver:'2.8', date:'2026-12-24', title:'Kindle screenshots', notes:['Add lots of unread Kindle books at once: take screenshots of your Kindle list, and Book Nook reads the titles for you.','Find it under Add a book. You check the list before anything is added.','It needs a one-time setup with a free Google key. The steps are on the screen.']},
   {v:26, ver:'2.7', date:'2026-12-24', title:'Spice level', notes:['Give a book a spice level, from 1 to 5 peppers, or mark it No spice. It\'s on every book\'s page and on the Finished! screen.','Change a book\'s published date to one in the future and it moves to Coming soon by itself, if you haven\'t started it yet.','If Book Nook can\'t read a published date, it now tells you.']},
   {v:25, ver:'2.6', date:'2026-12-24', title:'One list of notes', notes:['Notes to Eric are now saved to your account, so your phone and your computer show the same list.','Notes you already wrote on each device are added together the first time you open Book Nook there.','Send them all from either one.']},
   {v:24, ver:'2.5', date:'2026-12-21', title:'Your real Bookmory sessions', notes:['Settings can now read a Bookmory backup (.bookmory) and bring in your real reading sessions, with their times and pages.','Estimated reading days from the earlier import are swapped for the real ones. Anything you added yourself stays as it is.','Missing series and covers are filled in too.']},
@@ -9807,7 +9808,9 @@ function paintKinEntry() {
 }
 function kinKeyHtml(kin) {
   const cancel = kin.keyEdit || kin.keyAsk;
-  return '<section class="card" data-form>' + kinHead('One-time setup') + '<p>Reading screenshots uses Google\'s Gemini, which needs a free key. Eric can make one for you.</p>'
+  return '<section class="card" data-form>' + kinHead('One-time setup') + '<p>Reading screenshots uses Google\'s Gemini, which needs a free key. It takes a few minutes, once.</p>'
+    + '<ol class="kin-steps"><li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" data-focus-key="kin-key-link">Google\'s key page</a> and sign in with your own Google account.</li>'
+    + '<li>Create an API key and copy it. You don\'t need to turn on billing.</li><li>Paste it here and save. Keep it private, like a password.</li></ol>'
     + '<label class="field"><span>Gemini key</span><input class="input" type="password" id="kin-key" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done"'
     + ' data-draft="kin.key" data-enter="kin-key-save" data-focus-key="kin-key"' + (kin.keyErr ? ' aria-invalid="true" aria-describedby="kin-key-err"' : '') + '></label>'
     + (kin.keyErr ? '<p class="set-err" id="kin-key-err" role="alert">' + esc(kin.keyErr) + '</p>' : '')

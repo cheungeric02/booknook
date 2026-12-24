@@ -688,7 +688,7 @@ test('another account, a closed library or one still loading is never written to
 test('no key: the setup card; the key is saved, never shown back, and can be changed or removed', async () => {
   const t = page({ key: '' });
   let h = t.html();
-  assert.ok(h.includes('One-time setup') && h.includes('Eric can make one for you.') && !h.includes('Choose screenshots'));
+  assert.ok(h.includes('One-time setup') && h.includes('href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"') && !h.includes('Choose screenshots'));
   const input = h.match(/<input[^>]*id="kin-key"[^>]*>/)[0];
   assert.match(input, /type="password"/); assert.match(input, /autocomplete="off"/); assert.ok(!/value=/.test(input));
   t.act('kin-key-save');
