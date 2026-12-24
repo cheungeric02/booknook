@@ -413,8 +413,10 @@ test('titles, authors and ids are escaped everywhere', () => {
 });
 
 // ---- wiring ----
-test('route and title', () => {
+test('route, title, Settings row, version', () => {
   assert.match(html, /const ROUTES = \[[^\]]*'spice'[^\]]*\]/); assert.match(html, /const TITLES = \{[^\n]*spice: 'Spice levels'/);
+  assert.match(html, /const APP_VERSION = 29;/); assert.match(fs.readFileSync('sw.js', 'utf8'), /'booknook-v29'/);
+  assert.match(html, /const PATCH_NOTES = \[\n  \{v:29, ver:'2\.10', date:'2026-12-24', title:'Spice levels', notes:\['Look a book\\'s spice level up on romance\.io, from its page or when you finish it\.','Change the level after reading and Book Nook still shows what it was before\.','See peppers in your Library, filter by spice, and rate your unrated books in one list\.'\]\},\n/);
   assert.match(html, /const APP_DISPLAY = PATCH_NOTES\[0\]\.ver;/);
   assert.ok(!/(?:Number|parseFloat|parseInt)\((?:APP_DISPLAY|[a-z]\w*\.ver\b)|\+(?:APP_DISPLAY|p\.ver)\b(?! )/.test(html), '2.10 is never read as a number');
   const note = C.normalizeFeedback([{ id: 'f1', text: 'Hi', at: NOW, ver: 'Book Nook 2.10 (build 29)' }])[0]; assert.equal(note.ver, 'Book Nook 2.10 (build 29)');

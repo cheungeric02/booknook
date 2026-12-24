@@ -23,16 +23,16 @@ test('update banner: reload without a waiting worker, timeout fallback, hidden o
 // 1.3 / build 12: book page Up next button and visible description.
 test('1.3: version, top patch note, Up next button and About card wiring', () => {
   const html = fs.readFileSync('index.html','utf8');
-  // 2.9 (build 28) is now on top, then 2.8 (build 27), 2.7 (build 26), 2.6 (build 25), 2.5 (build 24), 2.4 (build 23), 2.3 (build 22), then 2.2, 2.1, 2.0 and 1.4; the 1.3 note follows 1.4.
-  assert.match(html, /const APP_VERSION = 28;/);
-  assert.match(html, /const PATCH_NOTES = \[\n  \{v:28, ver:'2\.9', date:'2026-12-24', title:'Kindle highlights'[^\n]*\]\},\n  \{v:27, ver:'2\.8', date:'2026-12-24', title:'Kindle screenshots'[^\n]*\]\},\n  \{v:26, ver:'2\.7', date:'2026-12-24', title:'Spice level'[^\n]*\]\},\n  \{v:25, ver:'2\.6', date:'2026-12-24', title:'One list of notes'[^\n]*\]\},\n  \{v:24, ver:'2\.5', date:'2026-12-21', title:'Your real Bookmory sessions'[^\n]*\]\},\n  \{v:23, ver:'2\.4', date:'2026-12-21', title:'Tidier dates'[^\n]*\]\},\n  \{v:22, ver:'2\.3', date:'2026-12-19', title:'Coming soon'/);
+  // 2.10 (build 29) is now on top, then 2.9 (build 28), 2.8 (build 27), 2.7 (build 26), 2.6 (build 25), 2.5 (build 24), 2.4 (build 23), 2.3 (build 22), then 2.2, 2.1, 2.0 and 1.4; the 1.3 note follows 1.4.
+  assert.match(html, /const APP_VERSION = 29;/);
+  assert.match(html, /const PATCH_NOTES = \[\n  \{v:29, ver:'2\.10', date:'2026-12-24', title:'Spice levels'[^\n]*\]\},\n  \{v:28, ver:'2\.9', date:'2026-12-24', title:'Kindle highlights'[^\n]*\]\},\n  \{v:27, ver:'2\.8', date:'2026-12-24', title:'Kindle screenshots'[^\n]*\]\},\n  \{v:26, ver:'2\.7', date:'2026-12-24', title:'Spice level'[^\n]*\]\},\n  \{v:25, ver:'2\.6', date:'2026-12-24', title:'One list of notes'[^\n]*\]\},\n  \{v:24, ver:'2\.5', date:'2026-12-21', title:'Your real Bookmory sessions'[^\n]*\]\},\n  \{v:23, ver:'2\.4', date:'2026-12-21', title:'Tidier dates'[^\n]*\]\},\n  \{v:22, ver:'2\.3', date:'2026-12-19', title:'Coming soon'/);
   assert.match(html, /'Pick a release date with the new calendar button\.','Lots of small fixes around tags, series, Up next and the year recap\.','Bigger stars on the book page\.','Editing a session can start from where your last session ended\.','Stopping the timer starts with a blank page box\.'\]\},\n  \{v:18,/);
   assert.match(html, /title:'Coming soon'[^\n]*\]\},\n  \{v:18, ver:'2\.2', date:'2026-12-16', title:'Tell Eric'/);
   assert.match(html, /title:'Tell Eric'[^\n]*\]\},\n  \{v:17, ver:'2\.1', date:'2026-12-15', title:'Year in Books'/);
   assert.match(html, /title:'Year in Books'[^\n]*\]\},\n  \{v:14, ver:'2\.0', date:'2026-12-14', title:'Series'/);
   assert.match(html, /title:'Series'[^\n]*\]\},\n  \{v:13, ver:'1\.4', date:'2026-12-14', title:'Smoother moves'/);
   assert.match(html, /title:'Smoother moves'[^\n]*\]\},\n  \{v:12, ver:'1\.3', date:'2026-12-14', title:'Tidier tags'/);
-  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v28';/);
+  assert.match(fs.readFileSync('sw.js','utf8'), /const CACHE = 'booknook-v29';/);
   assert.match(html, /data-act="book-pin" data-id="' \+ id \+ '"[^\n]*\n\s*\+ busyAttr\('book-pin:' \+ b\.id\)/);
   assert.match(html, /'book-pin': function \(el\) \{[\s\S]*?pinnedWantCount\(\) >= MAX_PINS\) \{ toast\('Up next holds ' \+ MAX_PINS \+ ' books\. Take one off first\.'\); return; \}/);
   assert.match(html, /const patch = pin \? \{ pinned: true, order: Core\.pinOrder\(S\.books, b\.id\) \} : \{ pinned: false \};\n\s*const p = Store\.update\('books', b\.id, patch\)/);

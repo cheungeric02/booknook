@@ -528,7 +528,6 @@ test('each colour reads on both themes', () => {
     assert.ok(html.includes('.mk-' + c + '{--mark:var(--hl-' + c + ')}'));
   }));
 });
-test('2.9: the version and the patch note', () => {
-  assert.match(html, /const APP_VERSION = 28;/);
-  assert.match(html, /const PATCH_NOTES = \[\n  \{v:28, ver:'2\.9', date:'2026-12-24', title:'Kindle highlights', notes:\['Bring your Kindle highlights into Book Nook: copy a book\\'s highlights from Amazon\\'s notebook page and paste them in\.','Find it under All notes, or on a Kindle book\\'s page\. Colours and your own Kindle notes come along\.','Paste the same book again any time\. Only new highlights are added\.'\]\},/);
+test('2.9: the patch note', () => {
+  assert.match(html, /\n  \{v:28, ver:'2\.9', date:'2026-12-24', title:'Kindle highlights', notes:\['Bring your Kindle highlights into Book Nook: copy a book\\'s highlights from Amazon\\'s notebook page and paste them in\.','Find it under All notes, or on a Kindle book\\'s page\. Colours and your own Kindle notes come along\.','Paste the same book again any time\. Only new highlights are added\.'\]\},/);
 });
