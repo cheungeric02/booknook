@@ -2752,11 +2752,13 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   function surname(b) { return lastWord(strArr(obj(b).authors)[0]); }
   function noArticle(k) { return k.replace(/^(?:the|a|an) /, ''); }
   function titlesMatch(ta, ba, tf, bf) { return ta !== '' && tf !== '' && (ta === tf || ba === tf || ta === bf); }
+  function titlesAgree(a, f) {
+    const ta = normKey(a.title), tf = normKey(f.title), ba = titleBase(a.title), bf = titleBase(f.title);
+    return titlesMatch(ta, ba, tf, bf) || titlesMatch(noArticle(ta), noArticle(ba), noArticle(tf), noArticle(bf));
+  }
   Core.lookupAgrees = function (imported, found) {
     const a = obj(imported), f = obj(found), sa = surname(a);
-    const ta = normKey(a.title), tf = normKey(f.title), ba = titleBase(a.title), bf = titleBase(f.title);
-    const titled = titlesMatch(ta, ba, tf, bf) || titlesMatch(noArticle(ta), noArticle(ba), noArticle(tf), noArticle(bf));
-    return titled && sa !== '' && strArr(f.authors).some(function (n) { return lastWord(n) === sa; });
+    return titlesAgree(a, f) && sa !== '' && strArr(f.authors).some(function (n) { return lastWord(n) === sa; });
   };
   // The first candidate that agrees with the book and has a usable (https / inline) cover, else null.
   Core.pickCovered = function (book, candidates) {
@@ -2905,7 +2907,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return { books: arr(s.books).length, sessions: arr(s.sessions).length, notes: arr(s.notes).length };
   };
   // What a pre-restore-style snapshot was saved before (head.why): the restore list names it (Core.backupNote).
-  const BACKUP_WHY = { restore: 'a restore', tags: 'tag changes' };
+  const BACKUP_WHY = { restore: 'a restore', tags: 'tag changes', kindle: 'adding Kindle books' };
   // Everything to write for one backup: {id, json, head, parts:[{id, doc}]}. why: a BACKUP_WHY key, kept in the head.
   Core.makeBackup = function (id, state, now, size, why) {
     const t = finiteTs(now) ? now : Date.now(), date = str(id).slice(0, 10);
@@ -3151,7 +3153,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return r && r.finish > 0 ? new Date(r.finish).getFullYear() : 0;
   };
   Core.findDuplicate = function (books, candidate) {
-    const c = Core.normalizeBook(candidate), list = (Array.isArray(books) ? books : []).map(Core.normalizeBook);
+    return dupIn((Array.isArray(books) ? books : []).map(Core.normalizeBook), Core.normalizeBook(candidate));
+  };
+  function dupIn(list, c) {   // both already normalized
     const i13 = digits(c.isbn13), i10 = digits(c.isbn10);
     let hit = null;
     if (i13) hit = list.find(function (b) { return digits(b.isbn13) === i13; });
@@ -3159,6 +3163,130 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const t = lc(c.title), a = lc(c.authors[0]);
     if (!hit && t) hit = list.find(function (b) { return lc(b.title) === t && lc(b.authors[0]) === a; });
     return hit || null;
+  }
+
+  // ---- Kindle screenshots (2.8): what the model read off them -> rows -> books ----
+  const KINDLE_ROWS = 200;
+  function tidyText(v, max) { return cutText(str(v).replace(/\s+/g, ' '), max); }
+  // The text without a closing "…" or "..." (and the spaces and dots around it).
+  function dropDots(s) {
+    const m = /[\s.…]+$/.exec(s);
+    return m && /…|\.\.\./.test(m[0]) ? s.slice(0, m.index) : s;
+  }
+  // The first author as "First Last": Kindle lists print "Last, First", and several names with ; & "and" or commas.
+  function kindleAuthor(v) {
+    const first = tidyText(v, 1000).replace(/^by /i, '').split(/ ?[;&|] ?| (?:and|with) /i)[0];
+    const parts = first.split(',').map(function (p) { return p.trim(); })
+      .filter(function (p) { return p && !/^(?:jr|sr|ii|iii|iv|phd|md)\.?$/i.test(p); });
+    const last = parts[0] || '', given = dropDots(parts[1] || '');
+    const words = function (s) { return s.split(' ').length; };
+    // Two full names are two authors; one word on either side, or a closing initial, is "Last, First".
+    const swap = given !== '' && (words(last) === 1 || words(given) === 1 || / \p{L}\.?$/u.test(given));
+    return tidyText(swap ? given + ' ' + last : last, 200);
+  }
+  // The model's answer (object or JSON text) -> [{title, author, cutOff}]; garbage -> [].
+  Core.kindleRows = function (json) {
+    const out = [];
+    arr(obj(typeof json === 'string' ? bkJson(json) : json).books).forEach(function (raw) {
+      const r = obj(raw), title = tidyText(r.title, 300);
+      if (dropDots(title) === '' || out.length >= KINDLE_ROWS) return;
+      out.push({ title: title, author: kindleAuthor(r.author), cutOff: r.cutOff === true || dropDots(title) !== title });
+    });
+    return out;
+  };
+  // One row per book, in first-seen order (screenshots overlap). Parts of a series ("X: Part One", "X") stay apart.
+  Core.kindleMerge = function (rows) {
+    const out = [];
+    function same(a, b) { return a.key !== '' && a.key === b.key && a.sn === b.sn; }
+    function cutOf(a, b) {   // a is b's title cut short
+      return a.row.cutOff === true && a.text.length >= 6 && a.stem !== '' && b.key.indexOf(a.stem) === 0 && (a.sn === b.sn || a.sn === '' || b.sn === '');
+    }
+    arr(rows).forEach(function (row) {
+      const r = obj(row), text = dropDots(str(r.title)).trim();
+      const n = { row: r, text: text, key: normKey(r.title), stem: normKey(text), sn: lastWord(r.author) };
+      let i = out.findIndex(function (o) { return same(o, n); });
+      if (i >= 0) { if (out[i].row.cutOff === true && r.cutOff !== true) out[i] = n; return; }
+      i = out.findIndex(function (o) { return cutOf(n, o) || cutOf(o, n); });
+      if (i < 0) out.push(n);
+      else if (!cutOf(n, out[i])) out[i] = n;   // the fuller one takes the first one's place
+    });
+    return out.map(function (o) { return o.row; });
+  };
+  // The looked-up book for a row. ok: the same book. check: probably, she decides. none: no match.
+  Core.kindleMatch = function (row, candidates) {
+    const r = obj(row), want = { title: str(r.title), authors: str(r.author) ? [r.author] : [] }, sn = surname(want);
+    const cut = r.cutOff === true, key = normKey(want.title), stem = normKey(dropDots(want.title));
+    let best = null, score = -1;
+    arr(candidates).forEach(function (raw) {
+      const c = obj(raw), t = normKey(c.title);
+      if (t === '') return;
+      const fits = cut ? sn !== '' && stem !== '' && (t.indexOf(stem) === 0 || normKey(c.title + ' ' + str(c.subtitle)).indexOf(stem) === 0)
+        && strArr(c.authors).some(function (n) { return lastWord(n) === sn; })
+        : sn !== '' ? Core.lookupAgrees(want, c) : titlesAgree(want, c);
+      const s = (Core.safeCover(c.cover) ? 2 : 0) + (t === key ? 1 : 0);
+      if (fits && s > score) { best = raw; score = s; }
+    });
+    return { state: !best ? 'none' : cut || sn === '' ? 'check' : 'ok', book: best };
+  };
+  function dupEntry(b) {   // b: normalized
+    return { b: b, key: normKey(b.title), sn: surname(b), all: b.authors.map(lastWord) };
+  }
+  function dupOf(entries, item) {
+    const it = obj(item), text = str(it.title), book = it.book ? obj(it.book) : null, cut = it.cutOff === true;
+    const list = entries.map(function (e) { return e.b; });
+    const said = text ? dupEntry(Core.normalizeBook({ title: text, authors: str(it.author) ? [it.author] : [] })) : null;
+    const probes = (cut || !said ? [] : [said]).concat(book && str(book.title) ? [dupEntry(Core.normalizeBook(book))] : []);
+    const have = probes.some(function (p) {
+      return !!dupIn(list, p.b) || entries.some(function (e) { return p.key !== '' && e.key === p.key && e.sn === p.sn; });
+    });
+    if (have) return 'have';
+    const near = probes.some(function (p) {
+      return entries.some(function (e) {
+        return (p.sn !== '' && e.all.indexOf(p.sn) >= 0 && Core.lookupAgrees(p.b, e.b)) || (e.sn !== '' && p.all.indexOf(e.sn) >= 0 && Core.lookupAgrees(e.b, p.b));
+      });
+    });
+    if (near) return 'maybe';
+    // A cut-off title nothing was found for: any title of hers it could be the start of.
+    const stem = cut && !book && said ? normKey(dropDots(text)) : '';
+    return stem && said.sn !== '' && entries.some(function (e) { return e.key.indexOf(stem) === 0 && e.all.indexOf(said.sn) >= 0; }) ? 'maybe' : '';
+  }
+  // Is a found book ({title, author, cutOff, book}) in the library? Both what the screenshot says and the matched book are tried.
+  Core.kindleDup = function (books, item) { return dupOf(arr(books).map(function (b) { return dupEntry(Core.normalizeBook(b)); }), item); };
+  // kindleDup for a whole list, in order; 'twin' = the same book as an earlier one in the list.
+  Core.kindleMarks = function (books, items) {
+    const mine = arr(books).map(function (b) { return dupEntry(Core.normalizeBook(b)); }), before = [];
+    return arr(items).map(function (it) {
+      const dup = dupOf(mine, it);
+      if (dup === 'have') return dup;
+      if (dupOf(before, it) === 'have') return 'twin';
+      const e = dupEntry(Core.kindleDoc(it, '', '', 0));
+      if (obj(it).cutOff === true && !obj(it).book) e.key = '';   // half a title is not a title to compare
+      before.push(e);
+      return dup;
+    });
+  };
+  // The new library book. source: 'ku' = Kindle Unlimited, anything else = Bought.
+  Core.kindleDoc = function (item, source, id, now) {
+    const it = obj(item), b = obj(it.book), shape = lookupShape(), out = {};
+    Object.keys(shape).forEach(function (k) { out[k] = emptyVal(b[k]) ? shape[k] : b[k]; });
+    if (!str(out.title)) out.title = str(it.title);
+    if (!strArr(out.authors).length) out.authors = str(it.author) ? [it.author] : [];
+    return Core.normalizeBook(Object.assign(out, {
+      id: id, cover: Core.safeCover(out.cover), status: 'want', formats: ['kindle'], unit: 'page', reads: [],
+      source: source === 'ku' ? 'ku' : 'owned', owned: source !== 'ku', createdAt: now, updatedAt: now
+    }));
+  };
+  // A tall (scrolling) screenshot cut into overlapping pieces, in source pixels; [] = too long to read.
+  Core.sliceTall = function (w, h) {
+    if (!(w > 0 && h > 0 && isFinite(w) && isFinite(h))) return [];
+    if (h / w <= 2.6) return [{ y: 0, h: h }];
+    const size = Math.floor(2.2 * w), step = size - Math.ceil(0.25 * w), out = [];
+    if (step < 1) return [];
+    for (let y = 0; ; y += step) {
+      if (out.length === 8) return [];
+      out.push({ y: y, h: Math.min(size, h - y) });
+      if (y + size >= h) return out;
+    }
   };
   const SORTS = ['recent', 'title', 'author', 'rating', 'added'];
   function cmpStr(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
