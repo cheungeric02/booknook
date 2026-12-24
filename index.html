@@ -925,6 +925,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       createdAt: num(b.createdAt), updatedAt: num(b.updatedAt),
       importedFrom: oneOf(b.importedFrom, IMPORTED_FROM),    // '' = added in Book Nook
       spice: intIn(b.spice, 0, 5, null),   // 2.7: null = not rated, 0 = No spice, 1-5 peppers; the book's, not a read's
+      spiceBefore: intIn(b.spiceBefore, 0, 5, null),   // 2.10: the level it had when she first finished it (Core.spiceWas); null = none kept
       releaseSeen: str(b.releaseSeen)   // 2.3: the publishedDate whose Out now! card she dismissed ('' = none)
     };
   };
@@ -2928,12 +2929,12 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   }
   const CSV = {
     books: {
-      cols: ['id', 'title', 'authors', 'status', 'formats', 'pageCount', 'owned', 'tags', 'rating', 'spice', 'review', 'started', 'finished'],
+      cols: ['id', 'title', 'authors', 'status', 'formats', 'pageCount', 'owned', 'tags', 'rating', 'spice', 'spice_before', 'review', 'started', 'finished'],
       list: 'books', norm: Core.normalizeBook,
       row: function (b) {
         const r = b.reads.length ? b.reads[b.reads.length - 1] : null, done = ratedRead(b);
         return [b.id, b.title, b.authors.join('; '), b.status, b.formats.join('; '), b.pageCount, b.owned,
-          b.tags.join('; '), done ? done.rating : '', b.spice, done ? done.review : '', r ? iso(r.start) : '', r ? iso(r.finish) : ''];
+          b.tags.join('; '), done ? done.rating : '', b.spice, b.spiceBefore, done ? done.review : '', r ? iso(r.start) : '', r ? iso(r.finish) : ''];
       }
     },
     sessions: {
@@ -3530,6 +3531,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.filterBooks = function (books, filter, sort) {
     const f = obj(filter), q = lc(f.q), s = oneOf(sort, SORTS);
     const rating = num(f.rating), year = Number.isInteger(f.year) ? f.year : 0;
+    const spice = arr(f.spice).filter(function (v) { return v === 'none' || intIn(v, 0, 5, null) !== null; });   // 'none' = not rated
     const list = (Array.isArray(books) ? books : []).map(Core.normalizeBook).filter(function (b) {
       if (q && lc(b.title + ' ' + b.subtitle).indexOf(q) < 0 && !b.authors.some(function (x) { return lc(x).indexOf(q) >= 0; })) return false;
       if (f.status && b.status !== f.status) return false;
@@ -3537,6 +3539,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       if (f.tag && b.tags.indexOf(f.tag) < 0) return false;
       if (rating > 0 && Core.bookRating(b) < rating) return false;
       if (year && Core.bookYear(b) !== year) return false;
+      if (spice.length && spice.indexOf(b.spice === null ? 'none' : b.spice) < 0) return false;
       return true;
     });
     const title = function (a, b) { return cmpStr(lc(a.title), lc(b.title)); };
@@ -3548,6 +3551,16 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       added: function (a, b) { return b.createdAt - a.createdAt || title(a, b); }
     }[s];
     return list.sort(by);
+  };
+
+  // The books without a spice level (2.10) as [{status, books}], empty groups left out: what she is reading first, and inside a
+  // group the library's Recent order. Books that aren't out yet end Want to read.
+  Core.spiceTodo = function (books, todayKey) {
+    const list = Core.filterBooks(books, { spice: ['none'] }, 'recent');
+    return ['reading', 'paused', 'want', 'read', 'dnf'].map(function (s) {
+      const mine = list.filter(function (b) { return b.status === s; }), soon = function (b) { return Core.isComingSoon(b, todayKey); };
+      return { status: s, books: mine.filter(function (b) { return !soon(b); }).concat(mine.filter(soon)) };
+    }).filter(function (g) { return g.books.length > 0; });
   };
 
   // ---- reads and statuses ----
@@ -3625,6 +3638,12 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.timesRead = function (book) {
     return Core.normalizeBook(book).reads.filter(function (r) { return r.status === 'read'; }).length;
   };
+  // The spice level from before she read it: the one kept, else, while the book was never finished, the one it has now
+  // (finishing it keeps that one). null = none.
+  Core.spiceWas = function (book) {
+    const b = Core.normalizeBook(book);
+    return b.spiceBefore !== null || Core.timesRead(b) > 0 ? b.spiceBefore : b.spice;
+  };
   // Position of `from` expressed in `to`'s unit (keeps the fraction read when the unit changes).
   Core.convertPos = function (from, to) {
     const a = Core.normalizeBook(from), b = Core.normalizeBook(to);
@@ -3639,7 +3658,10 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   Core.lookupUrls = function (book) {
     const b = Core.normalizeBook(book), isbn = digits(b.isbn13);
     const q = encodeURIComponent(isbn || (b.title + (b.authors[0] ? ' ' + b.authors[0] : '')).trim());
-    return { goodreads: 'https://www.goodreads.com/search?q=' + q, amazon: 'https://www.amazon.ca/s?k=' + q };
+    // romance.io is only ever a link she taps (a web search of that site): Book Nook never asks it for anything.
+    const r = ['site:romance.io', Core.kindleBare(b.title), str(b.authors[0]).trim()].filter(Boolean).join(' ');
+    return { goodreads: 'https://www.goodreads.com/search?q=' + q, amazon: 'https://www.amazon.ca/s?k=' + q,
+      romance: 'https://www.google.com/search?q=' + encodeURIComponent(r) };
   };
 
   // ---- Home ----

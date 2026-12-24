@@ -51,11 +51,11 @@ test('spice survives JSON export/import, a cloud backup and a restore', () => {
   const plan = Core.restorePlan(now, back);
   assert.deepEqual(plain(plan.books.set.map(function (b) { return [b.id, b.spice]; })), [['a', 3], ['b', 0]]);
 });
-test('books CSV: spice comes right after rating, for any status', () => {
-  const rows = Core.exportCSV('books', { books: [reading({ id: 'a', spice: 3 }), reading({ id: 'b', spice: 0 }), reading({ id: 'c' })] }).split('\r\n');
+test('books CSV: spice comes right after rating, spice_before right after spice, for any status', () => {
+  const rows = Core.exportCSV('books', { books: [reading({ id: 'a', spice: 3, spiceBefore: 0 }), reading({ id: 'b', spice: 0, spiceBefore: 5 }), reading({ id: 'c' })] }).split('\r\n');
   const cols = rows[0].split(','), i = cols.indexOf('spice');
-  assert.equal(cols[i - 1], 'rating'); assert.equal(cols[i + 1], 'review');
-  assert.deepEqual(rows.slice(1, 4).map(function (r) { return r.split(',')[i]; }), ['3', '0', '']);
+  assert.equal(cols[i - 1], 'rating'); assert.equal(cols[i + 1], 'spice_before'); assert.equal(cols[i + 2], 'review');
+  assert.deepEqual(rows.slice(1, 4).map(function (r) { return r.split(',').slice(i, i + 2); }), [['3', '0'], ['0', '5'], ['', '']]);
   rows.slice(1, 4).forEach(function (r) { assert.equal(r.split(',').length, cols.length); });
 });
 
