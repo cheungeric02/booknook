@@ -201,6 +201,7 @@ select.input,.sel-btn{appearance:none;-webkit-appearance:none;min-height:44px;pa
 .chip.on{background:var(--green-soft);border-color:transparent}
 .chip.on:before{content:"\2713";font-weight:700}
 .filters{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;margin:8px 0 16px}
+@media (max-width:447.98px){ .filters>:last-child:nth-child(odd){grid-column:1/-1} }   /* two across, an odd one left: it takes the whole row */
 .lib-search{margin-bottom:10px}
 .lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:18px 14px}
 .lib-item{display:flex;flex-direction:column;gap:6px;text-align:left;min-width:0}
@@ -274,7 +275,7 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 .desc{white-space:pre-line;color:var(--muted);font-size:14px}
 .desc.clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .about .btn{align-self:flex-start}
-.chip.tag{cursor:default}
+.chip.tag{cursor:default;flex:0 1 auto;max-width:100%;min-width:0;overflow-wrap:anywhere}   /* a long tag wraps inside its card */
 .rows{list-style:none;display:flex;flex-direction:column}
 .row{display:flex;flex-direction:column;gap:4px;padding:10px 0;border-top:1px solid var(--line)}
 .row:first-child{border-top:0;padding-top:0}
@@ -473,7 +474,6 @@ label.btn{cursor:pointer;position:relative}
 .photo-in{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .photo-full{width:100%;max-height:70vh;object-fit:contain;border-radius:12px;background:#000}
 .notes-search{margin-bottom:10px}
-.chip.note-tag{flex:0 1 auto;max-width:100%;min-width:0}
 .chip.note-tag>span{min-width:0;overflow-wrap:anywhere}
 .notes-all .note-sort{margin-bottom:12px}
 
@@ -801,11 +801,17 @@ textarea.hil-box{min-height:64px}
 .col-tick{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--green);color:var(--green-ink);font-size:13px;font-weight:700}
 .col-w .col-tick{position:absolute;right:6px;top:6px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
 .col-n{flex:none;min-width:24px;text-align:center;font-family:var(--serif);font-size:20px;font-weight:700;color:var(--brass)}
-.col-mv{display:flex;gap:6px;flex:none}
+/* Move books: the picked row; the bar ends where it sticks, so it stays put also at the end of the page */
+#col-rows{overflow-anchor:none}
+.col-mvrow[aria-pressed=true]{background:var(--green-soft);outline:2px solid var(--green);outline-offset:-2px}
+.col-mvrow[aria-pressed=true]:focus-visible{outline-width:4px}
 #col-add-list .tick-l .sub{display:block}
 .col-addmore{margin-top:12px;text-align:center}
 .col-foot{padding:12px;border-radius:20px;background:var(--surface)}
 .col-foot .btn{width:100%}
+.col-mvbar{flex-wrap:nowrap;gap:8px;margin-bottom:-28px}
+.col-mvbar .btn{flex:1 1 0;width:auto;min-width:0;padding:8px 4px;gap:6px;white-space:nowrap}
+@media (min-width:701px){ .col-mvbar{margin-bottom:-24px} }
 #col-name-err:empty{display:none}
 .col-chip{flex:0 1 auto;max-width:100%;min-width:0;text-align:left;overflow-wrap:anywhere}
 
@@ -4977,7 +4983,7 @@ function showRoute(r, kind) {
   if (r.name === 'settings' && route.name !== 'settings') resetSettingsDrafts();
   if (r.name === 'series' && (route.name !== 'series' || route.id !== r.id)) { SERIES_UI.total = null; SERIES_UI.err = ''; SERIES_UI.copy = null; }   // a half-typed total never outlives its page
   if (r.name === 'spice' && route.name !== 'spice') resetSpiceUi();   // opened again: the books rated last time are gone
-  if (r.name === 'collection' && !sameRoute(r, route)) { COL_UI.mode = ''; if (!COL_UI.writing) COL_UI.hold = ''; }   // moving and taking out end with the visit
+  if (r.name === 'collection' && !sameRoute(r, route)) { COL_UI.mode = ''; COL_UI.pick = ''; if (!COL_UI.writing) COL_UI.hold = ''; }   // moving and taking out end with the visit
   if (r.name === 'coladd' && !sameRoute(r, route)) resetColAdd();
   if (route.name === 'import' && r.name !== 'import' && IMP && IMP.phase !== 'writing') dropImport();   // a pending import never outlives its screen
   if (route.name === 'kindle' && r.name !== 'kindle' && KIN && KIN.phase === 'done') dropKindle();   // finished: next time starts fresh. Anything else is kept
@@ -5497,8 +5503,9 @@ SCREENS.library = function () {
   return header(TITLES.library, '<button type="button" class="iconbtn" data-go="notes" aria-label="All notes" title="All notes">' + icon('note', 22) + '</button>'
     + (books ? '<button type="button" class="iconbtn" id="lib-view" data-act="lib-view" aria-label="Show as ' + other + '" title="Show as ' + other + '">' + icon(other, 22) + '</button>' : ''))
     + (S.books.length ? libModeHtml() + (books ? libFiltersHtml() : '') : '')
-    + '<div id="lib-list">' + libListHtml() + '</div><div class="fab-space"></div>'
-    + '<button type="button" class="fab" data-go="add" aria-label="Add a book" title="Add a book">' + icon('plus', 26) + '</button>';
+    + '<div id="lib-list">' + libListHtml() + '</div>'
+    + (LIB.mode === 'collections' ? '' : '<div class="fab-space"></div>'   // there it would cover New collection
+    + '<button type="button" class="fab" data-go="add" aria-label="Add a book" title="Add a book">' + icon('plus', 26) + '</button>');
 };
 
 // ---- Book page ----
@@ -11885,18 +11892,18 @@ Object.assign(ACTIONS, {
 // ---- Collections (2.11): her own lists of books ----
 // Library → Collections (the shelves), one collection (route { name: 'collection', id: <Core.collectionKey> }), Add books
 // (route 'coladd', the same id) and the Collections card on a book's page.
-// COL_UI: mode = '', 'move' or 'out' in the open collection; wait = settings entries the library hasn't caught up with yet,
+// COL_UI: mode = '', 'move' or 'out' in the open collection; pick = the book picked to move (its id); wait = settings entries the library hasn't caught up with yet,
 // key -> {v, saved} (v null: taken out); moved = renamed keys, old -> new, so Back and the Library filter still find it;
 // redo = a rename that didn't save every book {from, to}; drawn = the html the open collection was made from;
 // writing = a rename or delete is being saved; hold = the key whose page stays as it is while its books change.
-const COL_UI = { mode: '', wait: {}, moved: {}, redo: null, drawn: '', writing: false, hold: '' };
+const COL_UI = { mode: '', pick: '', wait: {}, moved: {}, redo: null, drawn: '', writing: false, hold: '' };
 const COL_STEP = 40;
 const COL_ADD = { q: '', picks: [], max: COL_STEP, drawn: '', busy: false, timer: null };   // Add books: picks = ticked book ids, in tap order
 let COL_NAME = null;   // the name sheet's draft {key ('' = a new one), put: back to the book's sheet after, v, busy}
 let COL_PUT = null;    // a book's sheet's draft {id, was, ticks: collection keys, busy}
 function resetColAdd() { clearTimeout(COL_ADD.timer); COL_ADD.q = ''; COL_ADD.picks = []; COL_ADD.max = COL_STEP; COL_ADD.drawn = ''; COL_ADD.busy = false; }
 function resetColUi() {
-  COL_UI.mode = ''; COL_UI.wait = {}; COL_UI.moved = {}; COL_UI.redo = null; COL_UI.drawn = ''; COL_UI.writing = false; COL_UI.hold = '';
+  COL_UI.mode = ''; COL_UI.pick = ''; COL_UI.wait = {}; COL_UI.moved = {}; COL_UI.redo = null; COL_UI.drawn = ''; COL_UI.writing = false; COL_UI.hold = '';
   COL_NAME = null; COL_PUT = null; resetColAdd();
 }
 // settings.collections with her latest taps on top. Also called when settings arrive, so no tap waits for a value that came and went.
@@ -11996,18 +12003,48 @@ function colNumberedHtml(c) {
       + '<span class="meta"><span class="t">' + esc(b.title || 'Untitled') + '</span>' + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '') + '</span>' + colTick(b) + '</button>';
   }).join('') + '</div>';
 }
-// Move books and Take books out: the same rows with other buttons.
-function colEditHtml(c, mode) {
-  const last = c.count - 1, off = COL_UI.writing ? ' disabled' : '';
-  function arrow(b, way, sign, end) {
-    return '<button type="button" class="iconbtn" data-act="col-' + way + '" data-id="' + esc(b.id) + '" data-focus-key="' + esc('col-' + way + '-' + b.id) + '" aria-label="' + esc('Move ' + (b.title || 'Untitled') + ' ' + way) + '"'
-      + (end ? ' disabled' : off) + '>' + sign + '</button>';
-  }
-  return '<p class="sub col-hint">' + (mode === 'move' ? 'Move books with the arrows.' : 'They stay in your library.') + '</p><p class="vh" id="col-say" role="status"></p><div class="lib-list" id="col-rows">' + c.books.map(function (b, i) {
+// Move books: tap a row to pick it, then move it with the bar's buttons, which stay where they are.
+const COL_WAYS = [['top', '⇑', 'To top', 'to the top'], ['up', '↑', 'Up', 'up'], ['down', '↓', 'Down', 'down']];
+// The picked book's place in the collection, or -1; one that has left it is let go.
+function colPickAt(c) {
+  const i = COL_UI.pick ? c.books.findIndex(function (b) { return b.id === COL_UI.pick; }) : -1;
+  if (i < 0) COL_UI.pick = '';
+  return i;
+}
+function colWayOff(way, i, n) { return COL_UI.writing || i < 0 || (way === 'down' ? i === n - 1 : i === 0); }
+function colWayLabel(w, b) { return b ? 'Move ' + (b.title || 'Untitled') + ' ' + w[3] : w[2]; }
+function colMoveHtml(c) {
+  const at = colPickAt(c);
+  return '<p class="sub col-hint">Tap a book, then move it.</p><p class="vh" id="col-say" role="status"></p><div class="lib-list" id="col-rows">' + c.books.map(function (b, i) {
+    return '<button type="button" class="lib-row col-mvrow" data-act="col-hold" data-b="' + esc(b.id) + '" data-focus-key="' + esc('col-hold-' + b.id) + '" aria-pressed="' + (i === at) + '" aria-label="' + esc((i + 1) + '. ' + bookLabel(b)) + '"'
+      + (COL_UI.writing ? ' disabled' : '') + '><span class="col-n">' + (i + 1) + '</span>' + coverEl(b, 's') + '<span class="meta"><span class="t">' + esc(b.title || 'Untitled') + '</span></span></button>';
+  }).join('') + '</div><div class="imp-bar col-foot col-mvbar" role="group" aria-label="Move the book">' + COL_WAYS.map(function (w) {
+    return '<button type="button" class="btn tonal small" data-act="col-' + w[0] + '" data-focus-key="col-' + w[0] + '" aria-label="' + esc(colWayLabel(w, c.books[at])) + '"' + (colWayOff(w[0], at, c.count) ? ' disabled' : '') + '>'
+      + '<span aria-hidden="true">' + w[1] + '</span>' + w[2] + '</button>';
+  }).join('') + '</div>';
+}
+// After a pick or a move: the numbers, the highlight and the bar follow in place, so covers, scroll and focus stay.
+function paintColMove() {
+  const c = colNow(), box = document.getElementById('col-rows'), rows = box ? Array.from(box.children) : [];
+  if (!c || rows.length !== c.count || !rows.every(function (n, k) { return n.getAttribute('data-b') === c.books[k].id; })) { render(); return; }   // not the books on screen: draw it whole
+  const at = colPickAt(c);
+  rows.forEach(function (n, k) {
+    n.setAttribute('aria-pressed', String(k === at));
+    n.setAttribute('aria-label', (k + 1) + '. ' + bookLabel(c.books[k]));
+    n.querySelector('.col-n').textContent = String(k + 1);
+  });
+  COL_WAYS.forEach(function (w) {
+    const btn = document.querySelector('#app [data-act="col-' + w[0] + '"]');
+    btn.setAttribute('aria-label', colWayLabel(w, c.books[at]));
+    btn.disabled = colWayOff(w[0], at, c.count);
+  });
+  COL_UI.drawn = colPageHtml();
+}
+function colEditHtml(c) {   // Take books out
+  return '<p class="sub col-hint">They stay in your library.</p><div class="lib-list" id="col-rows">' + c.books.map(function (b) {
     return '<div class="lib-row" data-b="' + esc(b.id) + '">' + coverEl(b, 's') + '<span class="meta"><span class="t">' + esc(b.title || 'Untitled') + '</span></span>'
-      + (mode === 'move' ? '<span class="col-mv">' + arrow(b, 'up', '↑', i === 0) + arrow(b, 'down', '↓', i === last) + '</span>'
-        : '<button type="button" class="btn tonal small" data-act="col-out" data-id="' + esc(b.id) + '" data-focus-key="' + esc('col-out-' + b.id) + '" aria-label="' + esc('Take out ' + (b.title || 'Untitled')) + '"'
-          + (off || busyAttr('col-out:' + b.id)) + '>Take out</button>') + '</div>';
+      + '<button type="button" class="btn tonal small" data-act="col-out" data-id="' + esc(b.id) + '" data-focus-key="' + esc('col-out-' + b.id) + '" aria-label="' + esc('Take out ' + (b.title || 'Untitled')) + '"'
+      + (COL_UI.writing ? ' disabled' : busyAttr('col-out:' + b.id)) + '>Take out</button></div>';
   }).join('') + '</div>';
 }
 function colPageHtml() {
@@ -12020,7 +12057,7 @@ function colPageHtml() {
     + (mode ? '<button type="button" class="btn ghost small" data-act="col-done" data-focus-key="col-done"' + off + '>Done</button>'
       : c.count > 1 ? '<button type="button" class="btn ghost small" data-act="col-order" data-focus-key="col-order" aria-label="Order: ' + sort + '" aria-haspopup="dialog"' + off + '>' + sort + '</button>' : '') + '</div>'
     + (!c.count ? '<div class="empty"><h2>Nothing in here yet</h2><p>Add books you already have. They stay in your library too.</p></div>'
-      : mode ? colEditHtml(c, mode) : c.sort === 'mine' ? colNumberedHtml(c) : colGridHtml(c)) + '</div>';
+      : mode === 'move' ? colMoveHtml(c) : mode ? colEditHtml(c) : c.sort === 'mine' ? colNumberedHtml(c) : colGridHtml(c)) + '</div>';
 }
 SCREENS.collection = function () { return (COL_UI.drawn = colPageHtml()); };
 // Nothing on the page would change (a move is already shown), or its books are changing under a rename: leave it, with its covers, scroll and focus.
@@ -12036,32 +12073,32 @@ function colFocus(fk) {
 }
 function setColMode(mode) {
   if (sheetOpen()) closeSheet();
-  COL_UI.mode = mode;
+  COL_UI.mode = mode; COL_UI.pick = '';
   render();
   if (!colFocus(mode ? 'col-done' : 'col-order')) colFocus('col-add');
 }
-// The other row steps over this one, so the button just tapped stays on the page and keeps the focus.
-function colMove(el, by) {
-  const c = colNow(), id = el.getAttribute('data-id');
+function colMove(way) {
+  const c = colNow();
   if (!c || COL_UI.writing) return;
-  const ids = c.books.map(function (b) { return b.id; }), i = ids.indexOf(id), j = i + by;
-  if (i < 0 || j < 0 || j >= ids.length) return;
+  const n = c.count, i = colPickAt(c), j = way === 'top' ? 0 : way === 'up' ? i - 1 : i + 1;
+  if (colWayOff(way, i, n)) return;
   haptic();
-  const box = document.getElementById('col-rows'), rows = box ? Array.from(box.children) : [];
-  const same = rows.length === ids.length && rows.every(function (n, k) { return n.getAttribute('data-b') === ids[k]; });
+  const ids = c.books.map(function (b) { return b.id; }), id = ids[i], box = document.getElementById('col-rows'), rows = box ? Array.from(box.children) : [];
   ids.splice(i, 1); ids.splice(j, 0, id);
   colTap(c, 'mine', ids);
-  if (same) {
-    if (by < 0) rows[i].after(rows[j]); else rows[i].before(rows[j]);
-    Array.from(box.children).forEach(function (n, k) {
-      n.querySelector('[data-act="col-up"]').disabled = k === 0;
-      n.querySelector('[data-act="col-down"]').disabled = k === ids.length - 1;
-    });
-    COL_UI.drawn = colPageHtml();
-  } else render();
-  const way = by < 0 ? ['up', 'down'] : ['down', 'up'], say = document.getElementById('col-say');
-  if (!colFocus('col-' + way[0] + '-' + id)) colFocus('col-' + way[1] + '-' + id);   // at the end: the other arrow
-  if (say) say.textContent = 'Now ' + (j + 1) + ' of ' + ids.length;
+  if (rows.length === n && rows[i].getAttribute('data-b') === id) { if (j < i) rows[j].before(rows[i]); else rows[j].after(rows[i]); }
+  paintColMove();
+  if (!colFocus('col-' + way)) colFocus('col-hold-' + id);   // at the end: the book itself
+  const say = document.getElementById('col-say'); if (say) say.textContent = 'Now ' + (j + 1) + ' of ' + n;
+  colShowPicked();
+}
+// The picked row wholly between the top edge and the bar; scrolls only when it isn't.
+function colShowPicked() {
+  const row = document.querySelector('#col-rows [aria-pressed="true"]'), bar = document.querySelector('#app .col-mvbar');
+  if (!row || !bar) return;
+  const r = row.getBoundingClientRect(), end = bar.getBoundingClientRect().top - 8;
+  const by = r.top < 8 ? r.top - 8 : r.bottom > end ? r.bottom - end : 0;
+  if (by) window.scrollBy({ top: by, behavior: reduceMQ && reduceMQ.matches ? 'auto' : 'smooth' });
 }
 function takeOut(el) {
   const c = colNow(), b = bookFromEl(el);
@@ -12317,8 +12354,16 @@ Object.assign(ACTIONS, {
   'col-sort': function (el) { setColSort(el.getAttribute('data-v') === 'mine' ? 'mine' : 'new'); },
   'col-move': function () { if (!COL_UI.writing) setColMode('move'); },
   'col-done': function () { setColMode(''); },
-  'col-up': function (el) { colMove(el, -1); },
-  'col-down': function (el) { colMove(el, 1); },
+  'col-hold': function (el) {   // the picked one again lets go
+    const id = el.getAttribute('data-b');
+    if (COL_UI.writing) return;
+    haptic();
+    COL_UI.pick = COL_UI.pick === id ? '' : id;
+    paintColMove();
+  },
+  'col-top': function () { colMove('top'); },
+  'col-up': function () { colMove('up'); },
+  'col-down': function () { colMove('down'); },
   'col-out': function (el) { return takeOut(el); },
   'col-pick': function (el) {   // changed in place, so a long list keeps its scroll
     const c = colNow(), id = el.getAttribute('data-v'), i = COL_ADD.picks.indexOf(id);

@@ -32,6 +32,7 @@ function uiAction(name) {
 const SECTION = html.slice(html.indexOf('// ---- Collections (2.11): her own lists of books ----'), html.indexOf('// All five data sets have loaded once')).replace(/^(const|let) /gm, 'var ');
 assert.ok(SECTION.length > 9000);
 const ENTER = uiFn('showRoute').split('\n').filter((l) => /r\.name === '(collection|coladd)'/.test(l)).join('\n');   // what opening these screens resets
+const LIBRARY = html.slice(html.indexOf('SCREENS.library = function'), html.indexOf('\n};\n', html.indexOf('SCREENS.library = function')) + 4);
 const INPUT = html.split('\n').filter((l) => /^  if \(t\.id === '(col-q|col-name)'\)/.test(l)).join('\n');
 const FNS = ['esc', '$', 'nounCount', 'hasProp', 'busyAttr', 'isBusy', 'busyKey', 'runAction', 'bookFromEl', 'backHeader', 'coverEl', 'hashStr', 'icon', 'formatIcons', 'chip', 'spiceMini', 'spiceLabel', 'soonInfo', 'todayKeyNow',
   'bookLabel', 'libFiltered', 'libSelect', 'libSpiceText', 'libFiltersHtml', 'libModeHtml', 'libListHtml', 'paintLib', 'render', 'renderKeep', 'holdFocus', 'restoreHeldFocus', 'tickRow', 'paintPart', 'sameRoute', 'cleanRoute',
@@ -50,7 +51,7 @@ const entry = (name, sort, order) => ({ [k(name)]: { name: name, sort: sort || '
 // t.failBooks: ids whose saves are refused; t.failSet: settings saves are refused; t.backup: false = no backup can be made;
 // t.hold: every save, and the library's news of it, waits for t.go().
 function page(books, info, at) {
-  const dom = tinyDom(), t = { toasts: [], updates: [], sets: [], log: [], whole: 0, failBooks: [], failSet: false, backup: true, hold: false, waiting: [], stack: [], stored: info || {} };
+  const dom = tinyDom(), t = { toasts: [], scrolls: [], updates: [], sets: [], log: [], whole: 0, failBooks: [], failSet: false, backup: true, hold: false, waiting: [], stack: [], stored: info || {} };
   dom.root.innerHTML = '<main id="app"></main><div id="sheet"></div>';
   const app = dom.document.getElementById('app'), host = dom.document.getElementById('sheet');
   const put = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(app), 'innerHTML');
@@ -65,7 +66,7 @@ function page(books, info, at) {
     POS: null, FIN: null, DNF: null, TD: null, NOTE: null, abortCoverSearch: () => {},
     SCREENS: {}, ACTIONS: {}, busy: new Set(), CSS: { escape: (x) => x }, document: dom.document, Date: FakeDate, console: { error: () => { t.logged = true; } }, setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 1)), clearTimeout: clearTimeout,
     endStagger: () => {}, stopTick: () => {}, startTick: () => {}, isWide: () => false, wakeRelease: () => {}, feedbackBtn: () => '', haptic: () => {}, header: (x, extra) => '<h1>' + x + '</h1>' + (extra || ''), localKey: () => '2026-12-25',
-    seriesNow: () => ({}), yearShown: () => 2026, libSeriesHtml: () => '', liveState: () => ({ books: S.books }), requestRender: () => ctx.render(), afterHistory: (f) => f(), histReplace: (s) => { t.replaced = plain(s); },
+    reduceMQ: null, window: { scrollBy: (o) => { t.scrolls.push(plain(o)); } }, seriesNow: () => ({}), yearShown: () => 2026, libSeriesHtml: () => '', liveState: () => ({ books: S.books }), requestRender: () => ctx.render(), afterHistory: (f) => f(), histReplace: (s) => { t.replaced = plain(s); },
     holdLibrary: (f) => f(), backupFirst: async (why) => { t.log.push('backup:' + why); return t.backup; },
     toast: (m) => { t.toasts.push(m); }, sheet: (h) => { if (ctx.sheetResolve) { const r = ctx.sheetResolve; ctx.sheetResolve = null; r(false); } host.innerHTML = '<div class="sheet">' + h + '</div>'; t.open = true; }, closeSheet: () => { t.open = false; }, sheetOpen: () => !!t.open,
     go: (r) => { if (ctx.sameRoute(r, ctx.route)) return; t.stack.push(ctx.route); t.show(r); }, history: { back: () => { t.backs = (t.backs || 0) + 1; if (t.stack.length) t.show(t.stack.pop()); } },
@@ -83,7 +84,7 @@ function page(books, info, at) {
   };
   t.settings = () => { S.settings = C.normalizeSettings({ collections: t.stored }); t.stored = plain(S.settings.collections); ctx.colInfo(); ctx.render(); };
   vm.runInNewContext(CONSTS.map(uiConst).join('') + FNS.map(uiFn).join('') + SECTION + ACTS.map((a) => 'ACTIONS[' + JSON.stringify(a) + '] = ' + uiAction(a) + ';\n').join('')
-    + "SCREENS.library = function () { var books = LIB.mode === 'books'; return libModeHtml() + (books ? libFiltersHtml() : '') + '<div id=\"lib-list\">' + libListHtml() + '</div>'; };\n"
+    + LIBRARY
     + "SCREENS.book = function () { return colCard(S.booksById[route.id]); };\n"
     + 'function enter(r) {\n' + ENTER + '\n}\nfunction typed(t) {\n' + INPUT + '\n}', ctx, { filename: 'index.html#collections' });
   t.show = (r) => { ctx.enter(r); ctx.route = ctx.cleanRoute(r); t.open = false; app.innerHTML = ''; ctx.render(); };
@@ -115,8 +116,9 @@ test('switch: Books, Series, Collections; filters and nothing else on Books', ()
   t.click(t.btn('lib-mode-collections'));
   assert.equal(t.ctx.LIB.mode, 'collections'); assert.equal(t.btn('lib-mode-collections').getAttribute('aria-pressed'), 'true'); assert.ok(t.focus() === t.btn('lib-mode-collections'));
   assert.equal(t.$('#lib-q'), null); assert.equal(t.$$('.col-shelf').length, 1);
-  t.click(t.btn('lib-mode-books')); assert.ok(t.$('#lib-q'));
-  assert.match(html, /books = LIB\.mode === 'books';/); assert.match(html, /\.lib-mode button\{padding:8px 4px;font-size:14px\}/);
+  assert.equal(t.$('.fab'), null, 'the round + would cover New collection'); assert.equal(t.$('#lib-view'), null);
+  t.click(t.btn('lib-mode-series')); assert.ok(t.$('.fab')); assert.equal(t.$('#lib-view'), null);
+  t.click(t.btn('lib-mode-books')); assert.ok(t.$('#lib-q') && t.$('.fab') && t.$('#lib-view')); assert.match(html, /\.lib-mode button\{padding:8px 4px;font-size:14px\}/);
 });
 test('shelves: by name, read counts, covers with "+N" for each width, an empty shelf, New collection', () => {
   const many = []; for (let i = 0; i < 12; i++) many.push(bk('m' + i, { status: i < 3 ? 'read' : 'want' }, { 'Vacation': NOW - i }));
@@ -164,6 +166,12 @@ test('the filter: only with a collection, filters, is cleared with the others, f
   t.library([bk('a'), bk('z')]); t.ctx.render(); assert.equal(t.ctx.LIB.collection, ''); assert.equal(sel(), null); assert.equal(shown(), 2);
 });
 
+test('six filters, seven with a collection: an odd last one takes the row when two are across; long tags wrap', () => {
+  const n = (t) => t.$('.filters').children.length; assert.equal(n(page([bk('a')])), 6); assert.equal(n(page(FIVE())), 7);
+  assert.match(html, /@media \(max-width:447\.98px\)\{ \.filters>:last-child:nth-child\(odd\)\{grid-column:1\/-1\} \}/);
+  assert.match(html, /\.chip\.tag\{[^}]*flex:0 1 auto;max-width:100%;min-width:0;overflow-wrap:anywhere\}/);
+});
+
 // ---- inside one ----
 test('newest added: the cover grid, ticks on read books, the count; books open', () => {
   const t = inside(FIVE(), {}, 'Cosy ones');
@@ -186,23 +194,49 @@ test('my order: the first time it starts from what is on screen and opens moving
   t.click(t.btn('col-order')); t.click(t.act('col-sort', 'mine')); await flush(); assert.equal(t.$('#col-rows'), null, 'and used again without moving'); assert.equal(t.ids(), 'a,b,c,d,e');
   t.click(t.btn('col-order')); t.click(t.act('col-move')); assert.equal(t.rows(), 'a,b,c,d,e'); assert.ok(t.focus() === t.btn('col-done'));
 });
-test('moving: shown at once, quick taps all count, the focus and the covers stay', async () => {
-  const t = inside(FIVE(), entry('Cosy ones', 'mine', ['a', 'b', 'c', 'd', 'e']), 'Cosy ones'); t.ctx.setColMode('move');
-  assert.ok(t.btn('col-up-a').disabled && t.btn('col-down-e').disabled && !t.btn('col-down-a').disabled); assert.equal(t.btn('col-up-b').getAttribute('aria-label'), 'Move Book b up');
-  const cover = t.$$('#col-rows .cover'); t.whole = 0; t.hold = true;
-  const up = t.btn('col-up-e'); t.click(up); t.click(up); t.click(up);
-  assert.equal(t.rows(), 'a,e,b,c,d'); assert.ok(t.focus() === up); assert.equal(t.$('#col-say').textContent, 'Now 2 of 5');
-  t.click(t.btn('col-down-a')); assert.equal(t.rows(), 'e,a,b,c,d'); assert.ok(t.btn('col-up-e').disabled && !t.btn('col-up-a').disabled && t.btn('col-down-d').disabled && !t.btn('col-down-e').disabled);
-  await flush(); t.waiting.shift()(); await flush(); assert.equal(t.rows(), 'e,a,b,c,d', 'the first save arriving never undoes the later taps');
-  t.click(t.btn('col-up-a')); assert.equal(t.rows(), 'a,e,b,c,d'); assert.ok(t.focus() === t.btn('col-down-a'), 'at the top: the other arrow');
+const ORDER = () => entry('Cosy ones', 'mine', ['a', 'b', 'c', 'd', 'e']);
+const moving = () => { const t = inside(FIVE(), ORDER(), 'Cosy ones'); t.ctx.setColMode('move'); t.pick = (id) => t.click(t.btn('col-hold-' + id)); t.held = () => t.$$('#col-rows [aria-pressed="true"]').map((n) => n.getAttribute('data-b')).join(); t.off = () => ['col-top', 'col-up', 'col-down'].filter((n) => t.btn(n).disabled).join(); return t; };
+test('moving: a tapped book is picked, one at a time, tapped again it is let go; the bar names it', () => {
+  const t = moving();
+  assert.equal(t.$('.col-hint').textContent, 'Tap a book, then move it.'); assert.equal(t.$$('#col-rows button').length, 5, 'no arrows in the rows'); assert.deepEqual(t.$$('.col-mvbar button').map((n) => n.textContent), ['⇑To top', '↑Up', '↓Down']);
+  assert.equal(t.$$('.col-mvbar [aria-hidden="true"]').length, 3); assert.equal(t.off(), 'col-top,col-up,col-down'); assert.equal(t.btn('col-up').getAttribute('aria-label'), 'Up');
+  t.whole = 0; const bar = t.btn('col-up');
+  t.pick('b'); assert.equal(t.held(), 'b'); assert.equal(t.off(), ''); assert.deepEqual(['col-top', 'col-up', 'col-down'].map((n) => t.btn(n).getAttribute('aria-label')), ['Move Book b to the top', 'Move Book b up', 'Move Book b down']);
+  t.pick('a'); assert.equal(t.held(), 'a'); assert.equal(t.off(), 'col-top,col-up'); t.pick('e'); assert.equal(t.off(), 'col-down');
+  t.pick('e'); assert.equal(t.held(), ''); assert.equal(t.off(), 'col-top,col-up,col-down'); assert.ok(t.focus() === t.btn('col-hold-e'));
+  t.ctx.ACTIONS['col-down'](); assert.equal(t.sets.length, 0, 'nothing picked: nothing moves'); assert.ok(t.whole === 0 && t.btn('col-up') === bar);
+});
+test('moving: repeated taps on Down take the same book along; numbers, focus and covers follow; every tap is saved', async () => {
+  const t = moving(), cover = t.$$('#col-rows .cover'), down = t.btn('col-down'); t.pick('a'); t.whole = 0; t.hold = true;
+  t.click(down); t.click(down); t.click(down);
+  assert.equal(t.rows(), 'b,c,d,a,e'); assert.equal(t.held(), 'a'); assert.ok(t.focus() === down); assert.equal(t.$('#col-say').textContent, 'Now 4 of 5');
+  assert.deepEqual(t.$$('#col-rows .col-n').map((n) => n.textContent), ['1', '2', '3', '4', '5']); assert.equal(t.btn('col-hold-a').querySelector('.col-n').textContent, '4'); assert.equal(t.btn('col-hold-a').getAttribute('aria-label'), '4. Book a by Rowan Ash');
+  await flush(); t.waiting.shift()(); await flush(); assert.equal(t.rows(), 'b,c,d,a,e', 'the first save arriving never undoes the later taps');
+  t.click(down); assert.equal(t.rows(), 'b,c,d,e,a'); assert.equal(t.off(), 'col-down'); assert.ok(t.focus() === t.btn('col-hold-a'), 'at the end: the book itself'); t.click(down); assert.equal(t.rows(), 'b,c,d,e,a');
+  t.click(t.btn('col-up')); assert.equal(t.rows(), 'b,c,d,a,e'); t.click(t.btn('col-top')); assert.equal(t.rows(), 'a,b,c,d,e'); assert.equal(t.off(), 'col-top,col-up'); assert.ok(t.focus() === t.btn('col-hold-a')); assert.equal(t.$('#col-say').textContent, 'Now 1 of 5');
+  t.pick('d'); t.click(t.btn('col-top')); assert.equal(t.rows(), 'd,a,b,c,e'); assert.equal(t.$$('#col-rows .col-n').map((n) => n.textContent).join(''), '12345');
   await flush(); t.go(); await flush();
-  assert.deepEqual(plain(t.stored['c:cosy ones'].order), ['a', 'e', 'b', 'c', 'd']); assert.equal(t.sets.length, 5); assert.deepEqual(plain(t.ctx.COL_UI.wait), {});
-  assert.equal(t.whole, 0, 'never drawn whole again'); assert.ok(cover.every((n) => n.isConnected));
-  t.hold = false; t.stored = entry('Cosy ones', 'mine', ['d', 'c', 'b', 'a', 'e']); t.settings(); assert.equal(t.rows(), 'd,c,b,a,e', 'then another device changes it');
+  assert.deepEqual(plain(t.stored['c:cosy ones'].order), ['d', 'a', 'b', 'c', 'e']); assert.equal(t.sets.length, 7); assert.deepEqual(plain(t.ctx.COL_UI.wait), {});
+  assert.equal(t.whole, 0, 'never drawn whole again'); assert.ok(cover.every((n) => n.isConnected)); assert.equal(t.held(), 'd');
+  t.hold = false; t.stored = entry('Cosy ones', 'mine', ['d', 'c', 'b', 'a', 'e']); t.settings(); assert.equal(t.rows(), 'd,c,b,a,e', 'then another device changes it'); assert.equal(t.held(), 'd');
+});
+test('moving: scrolls only when the picked row is not wholly between the top edge and the bar', () => {
+  const t = moving(); let y = 0;   // rows of 100px from 150px down, the bar at 500px
+  t.$$('#col-rows .lib-row').concat(t.$('.col-mvbar')).forEach((n) => { n.getBoundingClientRect = () => { if (n.classList.contains('col-mvbar')) return { top: 500, bottom: 560 }; const top = 150 + 100 * n.parent.children.indexOf(n) - y; return { top: top, bottom: top + 100 }; }; });
+  t.pick('b'); t.click(t.btn('col-down')); assert.deepEqual(t.scrolls, []);
+  t.click(t.btn('col-down')); assert.deepEqual(t.scrolls, [{ top: 58, behavior: 'smooth' }]); y = 158;
+  t.ctx.reduceMQ = { matches: true }; t.click(t.btn('col-top')); assert.deepEqual(t.scrolls[1], { top: -16, behavior: 'auto' });
+});
+test('the picked book is let go when moving ends, on leaving, and when it leaves the collection elsewhere', () => {
+  const t = moving(), again = () => { t.ctx.setColMode('move'); assert.equal(t.held(), ''); t.pick('c'); };
+  t.pick('c'); t.click(t.btn('col-done')); assert.equal(t.ctx.COL_UI.pick, ''); again();
+  t.show({ name: 'library' }); t.show({ name: 'collection', id: 'c:cosy ones' }); assert.equal(t.ctx.COL_UI.pick, ''); again();
+  const all = t.S.books; t.library(all.map((b) => (b.id === 'c' ? bk('c') : b))); t.ctx.render(); assert.equal(t.rows(), 'a,b,d,e'); assert.equal(t.held(), ''); assert.equal(t.off(), 'col-top,col-up,col-down');
+  t.library(all); t.ctx.render(); assert.equal(t.held(), '', 'also when it comes back');
 });
 test('a failed move goes back to what is stored and says so', async () => {
-  const t = inside(FIVE(), entry('Cosy ones', 'mine', ['a', 'b', 'c', 'd', 'e']), 'Cosy ones'); t.ctx.setColMode('move');
-  t.failSet = true; t.click(t.btn('col-down-a')); assert.equal(t.rows(), 'b,a,c,d,e'); await flush();
+  const t = moving(); t.pick('a');
+  t.failSet = true; t.click(t.btn('col-down')); assert.equal(t.rows(), 'b,a,c,d,e'); await flush();
   assert.equal(t.rows(), 'a,b,c,d,e'); assert.deepEqual(t.toasts, [RETRY]);
 });
 test('changes from another device show; books not in her order come last', () => {
@@ -351,7 +385,7 @@ test('odd names, titles and ids are escaped everywhere and safe as keys', async 
   const t = inside([bk(id, { title: bad, authors: [bad], status: 'read' }, { [name]: 5 }), bk('b', { title: bad }, { [name]: 4, __proto__x: 1 }), bk('c', { title: bad })], {}, name);
   const clean = (what) => { assert.equal(t.$$('#app img').length + t.$$('#sheet img').length, 0, what); assert.equal(t.$$('#app b').length <= t.$$('.col-h').length, true, what); };
   clean('grid'); assert.equal(t.$('#app h1').textContent, name);
-  t.click(t.btn('col-order')); t.click(t.act('col-sort', 'mine')); await flush(); clean('moving'); t.click(t.btn('col-down-' + id)); await flush(); assert.equal(t.rows(), 'b,' + id);
+  t.click(t.btn('col-order')); t.click(t.act('col-sort', 'mine')); await flush(); clean('moving'); t.click(t.btn('col-hold-' + id)); t.click(t.btn('col-down')); await flush(); clean('picked'); assert.equal(t.rows(), 'b,' + id);
   t.click(t.btn('col-done')); clean('numbered'); t.click(t.btn('col-menu')); clean('menu'); assert.equal(t.$('#sheet h3').textContent, name); t.click(t.act('col-take')); clean('out'); t.click(t.btn('col-out-' + id)); await flush(); assert.equal(t.updates[0][0], id);
   t.click(t.btn('col-add')); clean('add'); assert.ok(t.btn('col-pick-c')); assert.equal(t.ctx.fbWhere(), 'Add books · ' + name);
   t.show({ name: 'library' }); clean('shelves'); assert.equal(t.$$('.col-shelf').length, 2); t.click(t.btn('lib-mode-books')); t.ctx.LIB.collection = k(name); t.ctx.render(); assert.equal(t.$$('#lib-list [data-go="book"]').length, 1);
@@ -360,11 +394,11 @@ test('odd names, titles and ids are escaped everywhere and safe as keys', async 
 test('sign-out drops every draft; an answer that comes late changes nothing', async () => {
   assert.match(uiFn('leaveLibrary'), /LIB\.collection = '';/); assert.match(uiFn('leaveLibrary'), /resetColUi\(\);/);
   const t = inside(FIVE().concat(bk('x')), entry('Cosy ones', 'mine', ['a']), 'Cosy ones'), ui = t.ctx.COL_UI;
-  t.ctx.setColMode('move'); t.hold = true; t.click(t.btn('col-down-a')); t.click(t.btn('col-add')); t.ctx.COL_ADD.q = 'x'; t.click(t.btn('col-pick-x')); t.click(t.$('#col-add-go')); await flush();
+  t.ctx.setColMode('move'); t.hold = true; t.click(t.btn('col-hold-a')); t.click(t.btn('col-down')); t.click(t.btn('col-add')); ui.pick = 'a'; t.ctx.COL_ADD.q = 'x'; t.click(t.btn('col-pick-x')); t.click(t.$('#col-add-go')); await flush();
   t.ctx.COL_NAME = { key: '' }; t.ctx.COL_PUT = { id: 'a' }; t.failSet = true;
   t.S.user = null; t.library([]); t.ctx.resetColUi(); t.ctx.route = { name: 'home' }; t.app.innerHTML = '<p>gate</p>'; t.ctx.PATCH_RENDER.home = () => true; t.go(); await flush();
   assert.equal(t.app.innerHTML, '<p>gate</p>'); assert.deepEqual(t.toasts, []); assert.equal(t.backs, undefined); assert.equal(t.updates.length, 0);
-  assert.deepEqual(plain([ui.mode, ui.wait, ui.moved, ui.redo, ui.writing, ui.hold, t.ctx.COL_ADD.q, t.ctx.COL_ADD.picks, t.ctx.COL_ADD.busy, t.ctx.COL_NAME, t.ctx.COL_PUT]), ['', {}, {}, null, false, '', '', [], false, null, null]);
+  assert.deepEqual(plain([ui.mode, ui.pick, ui.wait, ui.moved, ui.redo, ui.writing, ui.hold, t.ctx.COL_ADD.q, t.ctx.COL_ADD.picks, t.ctx.COL_ADD.busy, t.ctx.COL_NAME, t.ctx.COL_PUT]), ['', '', {}, {}, null, false, '', '', [], false, null, null]);
 });
 test('routes, titles, the watcher, version', () => {
   assert.match(html, /const ROUTES = \[[^\]]*'collection', 'coladd'[^\]]*\]/); assert.match(html, /const TITLES = \{[^\n]*collection: 'Collection', coladd: 'Add books'/); assert.match(uiFn('startWatchers'), /S\.settings = s; colInfo\(\);/);

@@ -56,6 +56,7 @@ module.exports = function tinyDom() {
       return out;
     }
     querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    getBoundingClientRect() { return { top: 0, bottom: 0 }; }   // no layout: a test that needs one puts its own here
     focus() { if (!this.disabled) doc.active = this; }
   }
   function match(e, sel) {
