@@ -823,6 +823,7 @@ textarea.hil-box{min-height:64px}
 .ch-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .ch-tile{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:18px 12px 16px;border-radius:20px;background:var(--surface);border:1px solid var(--line);text-align:center}
 .ch-tile b{max-width:100%;font-family:var(--serif);font-size:18px;font-weight:600;line-height:1.15;overflow-wrap:anywhere}
+.ch-nw{white-space:nowrap}
 .ch-ring{position:relative;display:grid;place-items:center}
 .ch-ring svg{display:block;transform:rotate(-90deg)}
 .ch-ring>span{position:absolute;text-align:center;font-family:var(--serif);font-weight:700;line-height:1;font-variant-numeric:lining-nums tabular-nums}
@@ -12788,7 +12789,7 @@ function chListHtml() {
     return (title ? '<h2 class="ch-h">' + title + '</h2>' : '') + '<div class="ch-tiles">' + some.map(function (v) {
       const line = chLine(v);
       return '<button type="button" class="ch-tile" data-go="challenge" data-id="' + esc(v.id) + '" aria-label="' + esc(v.name + ', ' + chCountLabel(v) + ', ' + line) + '">' + chRing(v, 104, 11)
-        + '<b>' + esc(v.name) + '</b><span class="sub">' + esc(line) + '</span></button>';
+        + '<b>' + esc(v.name) + '</b><span class="sub">' + line.split(' · ').map(function (x) { return '<span class="ch-nw">' + esc(x) + '</span>'; }).join(' · ') + '</span></button>';
     }).join('') + '</div>';
   };
   return head + chNewBtn() + part('', 'on') + part('Coming up', 'soon') + part('Completed', 'done', true) + part('Past', 'past', true);
@@ -12832,7 +12833,7 @@ function chNextHtml(v) {
     }).join('') + '</div>';
   }
   const next = Core.challengeNext(v.c, S.books, chToday());
-  return !next.length ? '' : '<h3 class="ch-h">Could count next</h3><p class="sub ch-hint">Books you already have and haven\'t read</p><div class="ch-strip">' + next.map(function (b) {
+  return !next.length ? '' : '<h3 class="ch-h">Could count next</h3><p class="sub ch-hint">Books already in your library</p><div class="ch-strip">' + next.map(function (b) {
     return '<button type="button" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b)) + '">' + coverEl(b, 's') + '<span class="t">' + esc(b.title || 'Untitled') + '</span></button>';
   }).join('') + '</div>';
 }
@@ -12846,7 +12847,7 @@ function chPageHtml() {
     + tile(s.state === 'on' ? chPace(s) : s.state === 'done' ? 'Done' : '–', 'pace', true)
     + (ended ? tile('Ended', chDay(c.to), true) : s.state === 'soon' ? tile(s.daysToStart, (s.daysToStart === 1 ? 'day' : 'days') + ' to start') : tile(s.daysLeft, (s.daysLeft === 1 ? 'day' : 'days') + ' left')) + '</div>'
     + (Core.challengeMissing(c, S.books, c.by === 'collection' ? colList() : null) ? chMissHtml(c) : '')
-    + '<h3 class="ch-h">Books that counted</h3>' + chShelf(v)
+    + '<h3 class="ch-h">' + (c.kind === 'series' ? 'Series you\'ve finished' : 'Books that counted') + '</h3>' + chShelf(v)
     + (s.state === 'past' ? '<div class="ch-act"><button type="button" class="btn" data-act="ch-again">Try again</button></div>' : '') + (ended ? '' : chNextHtml(v)) + '</div>';
 }
 SCREENS.challenges = function () { return (CH_UI.drawn = chListHtml()); };
