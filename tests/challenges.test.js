@@ -191,9 +191,18 @@ test('challengeNext: reading, then paused, then want in Up next order; nothing f
     f('out', 'want', { publishedDate: '2027-03-01', order: 3 }), f('p', 'paused'), f('r1', 'reading', { lastReadAt: 5 }), f('r2', 'reading', { lastReadAt: 9 }), f('dnf', 'dnf'), f('done', 'read'),
     f('again', 'reading', { reads: [rd('2026-01-01'), rd(0, 'reading')] }), f('other', 'reading', { tags: ['Cosy'] }), null, 4];
   const c = ch({ by: 'tag', value: 'fantasy' });
-  unchanged(books, () => assert.deepEqual(ids(C.challengeNext(c, books, '2027-03-05')), ['r2', 'r1', 'p', 'pin', 'w1', 'w2', 'out']));
+  unchanged(books, () => assert.deepEqual(ids(C.challengeNext(c, books, '2027-03-05')), ['r2', 'r1', 'again', 'p', 'pin', 'w1', 'w2', 'out']));
   assert.equal(C.challengeNext(ch(), Array.from({ length: 30 }, (_, i) => f('x' + i, 'want')), '2027-03-05').length, 20);
   assert.deepEqual(plain(C.challengeNext(ch({ kind: 'series' }), books, '2027-03-05')), []); assert.deepEqual(plain(C.challengeNext(null, null)), []);
+});
+test('challengeNext: a reread in progress counts next, unless the book counts in this challenge already', () => {
+  const again = (id, status, finish) => bk(id, [rd(finish), rd(0, status)], { status, tags: ['Fantasy'] });
+  const books = [again('old', 'reading', '2026-12-31'), again('pold', 'paused', '2025-05-01'), again('in', 'reading', '2027-01-01'), again('last', 'paused', '2027-12-31'),
+    again('undated', 'reading', 0), again('back', 'want', '2026-01-01'), again('stop', 'dnf', '2026-01-01'), bk('done', [rd('2026-01-01')], { tags: ['Fantasy'] })];
+  const c = ch({ by: 'tag', value: 'fantasy' }), next = (x) => ids(C.challengeNext(x, books, '2027-03-05')).sort();
+  assert.deepEqual(next(c), ['old', 'pold', 'undated']);
+  assert.deepEqual(next(ch({ from: '2027-02-01', to: '2027-02-28' })), ['in', 'last', 'old', 'pold', 'undated'], 'its own dates decide');
+  assert.deepEqual(ids(C.challengeBooks(c, books, {})), ['in', 'last'], 'never in both');
 });
 test('challengeSeries: started and unfinished; nearest the end first, then those without a total', () => {
   const s = (id, series, n, status) => bk(id, status === 'read' ? [rd('2027-01-01')] : [], { series, seriesNumber: n, status });

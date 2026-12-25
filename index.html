@@ -2192,6 +2192,12 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   // These run for every book of every challenge on each Home redraw, so plain loops and no copies.
   function doneRead(r) { return !!r && r.status === 'read' && typeof r.readId === 'string' && r.readId !== ''; }
   function wasRead(b) { return !!b && (b.status === 'read' || (Array.isArray(b.reads) && b.reads.some(doneRead))); }   // also while she reads it again
+  // The local times a challenge runs: from the first (counted) up to the second (not counted); null = no real dates.
+  function challengeSpan(c) {
+    if (!isRealDate(c.from) || !isRealDate(c.to) || c.from > c.to) return null;
+    const ymd = function (k) { return [+k.slice(0, 4), +k.slice(5, 7), +k.slice(8, 10)]; };
+    return [localTs(ymd(c.from)), localTs(ymd(c.to), 0, 1)];
+  }
   // The earliest finish of a book from lo up to (not including) hi; 0 = none.
   function firstFinish(b, lo, hi) {
     const reads = b && b.reads;
@@ -2235,10 +2241,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   // What counts, by date then book: [{bookId, at}], at = the finish (ms). For kind 'series' also series: its name, and bookId is
   // the book that completed it. Only kind, by, value, from and to matter, so a form can ask before there is a number.
   Core.challengeBooks = function (ch, books, seriesInfo) {
-    const c = obj(ch), out = [], seen = new Set();
-    if (!isRealDate(c.from) || !isRealDate(c.to) || c.from > c.to) return out;
-    const ymd = function (k) { return [+k.slice(0, 4), +k.slice(5, 7), +k.slice(8, 10)]; };
-    const lo = localTs(ymd(c.from)), hi = localTs(ymd(c.to), 0, 1);
+    const c = obj(ch), out = [], seen = new Set(), span = challengeSpan(c);
+    if (!span) return out;
+    const lo = span[0], hi = span[1];
     if (c.kind === 'series') {
       seriesGroups(books).forEach(function (g) {
         const total = seriesTotal(seriesInfo, g.key), last = total ? seriesReach(g.books, total).last : null;
@@ -2265,11 +2270,13 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       daysLeft: Math.max(0, to - Math.max(d, from) + 1), daysToStart: Math.max(0, from - d), delta: n - Math.floor(c.target * gone / days) };
   };
   // Up to 20 normalized books that could still count: being read (latest first), paused, then want to read in Up next order. Not
-  // one she has finished before, stopped, or that isn't out yet. [] for a series challenge (use challengeSeries).
+  // one she stopped, that isn't out yet, or that she has finished before, unless she is reading it again and it doesn't count here
+  // already. [] for a series challenge (use challengeSeries).
   Core.challengeNext = function (ch, books, today) {
-    const c = obj(ch), match = challengeMatch(c);
+    const c = obj(ch), match = challengeMatch(c), span = challengeSpan(c);
     if (c.kind === 'series') return [];
-    const list = arr(books).filter(function (b) { return !wasRead(b) && match(b); }).map(Core.normalizeBook).filter(function (b) { return b.id; });
+    const could = function (b) { return !!b && (b.status === 'reading' || b.status === 'paused' ? !span || !firstFinish(b, span[0], span[1]) : !wasRead(b)); };
+    const list = arr(books).filter(function (b) { return could(b) && match(b); }).map(Core.normalizeBook).filter(function (b) { return b.id; });
     const being = function (s) { return list.filter(function (b) { return b.status === s; }).sort(byRecent); };
     const want = Core.upNext(list).filter(function (b) { return !Core.isComingSoon(b, today); });
     return being('reading').concat(being('paused'), want).slice(0, 20);
