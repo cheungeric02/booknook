@@ -926,6 +926,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       publishedDate: str(b.publishedDate), pageCount: num(b.pageCount),
       formats: Array.isArray(b.formats) ? b.formats.filter(function (f) { return FORMATS.indexOf(f) >= 0; }) : [],
       kindleLocations: num(b.kindleLocations), tags: strArr(b.tags), collections: strArr(b.collections), language: str(b.language),
+      collectionAt: collectionStamps(b.collections, b.collectionAt),   // 2.11: { Core.collectionKey: when it was added }
       description: str(b.description), series: str(b.series),
       seriesNumber: typeof b.seriesNumber === 'number' && isFinite(b.seriesNumber) ? b.seriesNumber : null,
       status: oneOf(b.status, BOOK_STATUS), unit: oneOf(b.unit, UNITS),
@@ -1001,6 +1002,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       const t = obj(si[k]).total;
       if (k && Number.isInteger(t) && t >= 1 && t <= 999) seriesInfo[k] = { total: t };
     });
+    // Her collections (2.11) by Core.collectionKey: { name, sort: 'new'|'mine', order: [bookId] }.
+    const collections = {}, co = obj(s.collections);
+    Object.keys(co).forEach(function (k) { const e = collectionEntry(co[k], k); if (e) collections[k] = e; });
     // Years whose Year in Books recap was shown: { 'YYYY': true } only.
     const recapSeen = {}, rs = obj(s.recapSeen);
     Object.keys(rs).forEach(function (k) { if (/^\d{4}$/.test(k) && rs[k] === true) recapSeen[k] = true; });
@@ -1010,7 +1014,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       timerAskHours: pos(s.timerAskHours, 6), timerAutoStopHours: pos(s.timerAutoStopHours, 8),
       showLocations: bFalse(s.showLocations), startingStreak: streak,
       geminiKey: str(s.geminiKey), backupNudge: bTrue(s.backupNudge), lastBackupDownload: num(s.lastBackupDownload),
-      seriesInfo: seriesInfo, recapSeen: recapSeen
+      seriesInfo: seriesInfo, recapSeen: recapSeen, collections: collections
     };
   };
 
@@ -1912,6 +1916,113 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       if (!same) out[book.id] = next;
     });
     return out;
+  };
+  // ---- Collections (2.11): her own lists. A book is in the ones named in its `collections`; names compare by collectionKey.
+  // A settings.collections entry lets an empty one exist and gives the spelling, the sort and her own order. Pure; never
+  // mutate inputs. Every patch and plan holds collections and collectionAt together, both whole, for Store.update. ----
+  // The prefix keeps names like __proto__ or __x__ safe as object keys and Firestore field names. '' for a blank name.
+  Core.collectionKey = function (name) { const k = str(name).trim().toLowerCase(); return k ? 'c:' + k : ''; };
+  // When a book was added to each of its collections, in the order of `names`; anything else in the map is dropped.
+  function collectionStamps(names, raw) {
+    const at = obj(raw), out = {};
+    strArr(names).forEach(function (n) { const k = Core.collectionKey(n); if (k && hasOwn(at, k) && num(at[k])) out[k] = at[k]; });
+    return out;
+  }
+  // One settings.collections entry repaired; null for junk or a name that isn't the key's.
+  function collectionEntry(raw, key) {
+    const e = obj(raw), name = str(e.name).trim();
+    if (!key || Core.collectionKey(name) !== key) return null;
+    return { name: name, sort: oneOf(e.sort, ['new', 'mine']), order: Array.from(new Set(strArr(e.order))) };
+  }
+  function collectionTidy(name) { return str(name).replace(/\s+/g, ' ').trim(); }
+  function inCollection(book, key) {
+    return !!key && strArr(obj(book).collections).some(function (n) { return Core.collectionKey(n) === key; });
+  }
+  function collectionSort(list, key, entry) {
+    const e = obj(entry);
+    const at = function (b) { const m = obj(obj(b).collectionAt); return hasOwn(m, key) ? num(m[key]) : 0; };   // 0 = not known: older than any
+    const tie = function (a, b) { return cmpText(obj(a).title, obj(b).title) || cmpId(a, b); };
+    if (e.sort !== 'mine') return list.sort(function (a, b) { return at(b) - at(a) || tie(a, b); });
+    const place = new Map();
+    strArr(e.order).forEach(function (id) { if (!place.has(id)) place.set(id, place.size); });
+    const rank = function (b) { const id = obj(b).id; return place.has(id) ? place.get(id) : place.size; };
+    return list.sort(function (a, b) {
+      return rank(a) - rank(b) || (place.has(obj(a).id) ? 0 : at(a) - at(b) || tie(a, b));
+    });
+  }
+  // The books in one collection, in its order (entry: its settings entry, if any). 'new' = newest added first. 'mine' = her
+  // order, then any book not in it yet, oldest added first.
+  Core.collectionBooks = function (books, key, entry) {
+    return collectionSort(arr(books).filter(function (b) { return inCollection(b, key); }), key, entry);
+  };
+  // All her collections by name: [{key, name, sort, books, count, read}], from the entries (info: settings.collections) and
+  // the names on books. The entry's spelling counts, else the first one found.
+  Core.collectionList = function (books, info) {
+    const inf = obj(info), found = {}, out = [];
+    function make(key, name, entry) { found[key] = { key: key, name: name, entry: entry, books: [] }; out.push(found[key]); }
+    Object.keys(inf).forEach(function (k) { const e = collectionEntry(inf[k], k); if (e) make(k, e.name, e); });
+    arr(books).forEach(function (b) {
+      noteTags(obj(b).collections).forEach(function (n) {
+        const k = Core.collectionKey(n);
+        if (!hasOwn(found, k)) make(k, n, null);
+        found[k].books.push(b);
+      });
+    });
+    return out.map(function (c) {
+      return { key: c.key, name: c.name, sort: c.entry ? c.entry.sort : 'new', books: collectionSort(c.books, c.key, c.entry), count: c.books.length,
+        read: c.books.filter(function (b) { return obj(b).status === 'read'; }).length };
+    }).sort(function (a, b) { return cmpText(a.name, b.name); });
+  };
+  // Takes a book out of removeKeys, then puts it in addNames (stamped now). A name it already has, in any case, stays as it
+  // is. {collections, collectionAt}, or null when nothing changes.
+  Core.collectionPatch = function (book, addNames, removeKeys, now) {
+    const b = obj(book), cur = strArr(b.collections), gone = arr(removeKeys), have = {}, at = collectionStamps(cur, b.collectionAt);
+    const next = cur.filter(function (n) { return gone.indexOf(Core.collectionKey(n)) < 0; });
+    let changed = next.length !== cur.length;
+    next.forEach(function (n) { have[Core.collectionKey(n)] = true; });
+    arr(addNames).forEach(function (n) {
+      const k = Core.collectionKey(n);
+      if (!k || hasOwn(have, k)) return;
+      have[k] = true; next.push(str(n).trim()); at[k] = tsOr(now); changed = true;
+    });
+    return changed ? { collections: next, collectionAt: collectionStamps(next, at) } : null;
+  };
+  // { bookId: patch } for every book whose collections change. Each stamp moves to the new key; a book already in a
+  // collection of the new name ends up in it once, with the stamp it had there.
+  Core.collectionRenamePlan = function (books, key, newName) {
+    const name = collectionTidy(newName), to = Core.collectionKey(name), out = {};
+    if (!key || !to) return out;
+    arr(books).forEach(function (b) {
+      const book = obj(b), cur = strArr(book.collections), at = collectionStamps(cur, book.collectionAt), next = [];
+      if (!inCollection(book, key)) return;
+      let put = false;
+      cur.forEach(function (n) {
+        const k = Core.collectionKey(n);
+        if (k !== key && k !== to) next.push(n);
+        else if (!put) { put = true; next.push(name); }
+      });
+      if (next.length === cur.length && next.every(function (n, i) { return n === cur[i]; })) return;
+      if (!hasOwn(at, to) && hasOwn(at, key)) at[to] = at[key];
+      out[book.id] = { collections: next, collectionAt: collectionStamps(next, at) };
+    });
+    return out;
+  };
+  // { bookId: patch } taking every book out of one collection.
+  Core.collectionRemovePlan = function (books, key) {
+    const out = {};
+    arr(books).forEach(function (b) {
+      const p = key ? Core.collectionPatch(b, [], [key]) : null;
+      if (p) out[obj(b).id] = p;
+    });
+    return out;
+  };
+  // The name a new or renamed collection gets: spaces tidied; err 'empty', 'long' (over 60 characters) or 'taken' (another
+  // collection has it, any case). list: Core.collectionList; exceptKey: the one being renamed.
+  Core.COLLECTION_NAME_MAX = 60;
+  Core.collectionName = function (list, raw, exceptKey) {
+    const name = collectionTidy(raw), key = Core.collectionKey(name);
+    const taken = arr(list).some(function (c) { return obj(c).key !== exceptKey && Core.collectionKey(collectionTidy(obj(c).name)) === key; });
+    return { name: name, err: !name ? 'empty' : Array.from(name).length > Core.COLLECTION_NAME_MAX ? 'long' : taken ? 'taken' : '' };
   };
   // ---- Series helpers. A series is the plain `series` string on each book; names compare by
   // seriesKey and the first spelling seen wins (like tags). Pure; never mutate inputs. ----
@@ -2941,12 +3052,12 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
   }
   const CSV = {
     books: {
-      cols: ['id', 'title', 'authors', 'status', 'formats', 'pageCount', 'owned', 'tags', 'rating', 'spice', 'spice_before', 'review', 'started', 'finished'],
+      cols: ['id', 'title', 'authors', 'status', 'formats', 'pageCount', 'owned', 'tags', 'collections', 'rating', 'spice', 'spice_before', 'review', 'started', 'finished'],
       list: 'books', norm: Core.normalizeBook,
       row: function (b) {
         const r = b.reads.length ? b.reads[b.reads.length - 1] : null, done = ratedRead(b);
         return [b.id, b.title, b.authors.join('; '), b.status, b.formats.join('; '), b.pageCount, b.owned,
-          b.tags.join('; '), done ? done.rating : '', b.spice, b.spiceBefore, done ? done.review : '', r ? iso(r.start) : '', r ? iso(r.finish) : ''];
+          b.tags.join('; '), b.collections.join('; '), done ? done.rating : '', b.spice, b.spiceBefore, done ? done.review : '', r ? iso(r.start) : '', r ? iso(r.finish) : ''];
       }
     },
     sessions: {
@@ -3549,6 +3660,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       if (f.status && b.status !== f.status) return false;
       if (f.format && b.formats.indexOf(f.format) < 0) return false;
       if (f.tag && b.tags.indexOf(f.tag) < 0) return false;
+      if (f.collection && !inCollection(b, f.collection)) return false;   // a Core.collectionKey
       if (rating > 0 && Core.bookRating(b) < rating) return false;
       if (year && Core.bookYear(b) !== year) return false;
       if (spice.length && spice.indexOf(b.spice === null ? 'none' : b.spice) < 0) return false;
@@ -4142,7 +4254,9 @@ const ART = (function () {
 // update(): shallow merge of the patch's top-level fields + updatedAt; a missing doc is a no-op.
 // updateSettings(): each top-level field of the patch replaces that setting as a whole; an undefined value
 //   resets that setting to its default. mergeSetting(): sets one entry of a map setting (settings[key][sub]);
-//   the map's other entries, perhaps written by another device, are kept.
+//   the map's other entries, perhaps written by another device, are kept. Give the whole entry: FireStore merges an
+//   object into the one stored, LocalStore replaces it. For a map whose normalizer drops it (collections, seriesInfo),
+//   null takes the entry out: FireStore keeps a null in the doc until the next updateSettings of that map.
 const STORE_COLS = ['books', 'sessions', 'openSessions', 'notes', 'backups', 'backupParts', 'feedback'];
 function storeIsObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
 function storeCheckCol(col) { if (STORE_COLS.indexOf(col) < 0) throw new Error('Unknown collection: ' + col); }
