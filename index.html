@@ -776,6 +776,39 @@ textarea.hil-box{min-height:64px}
 .sr-add-row>.tick-row{flex:1;min-width:0;border-top:0}
 .sr-add-row .input{flex:none;width:84px;min-height:44px;padding:8px 12px}
 
+/* Collections (2.11): shelves in the Library, one collection, Add books, the card on a book's page */
+.lib-mode button{padding:8px 4px;font-size:14px}   /* three across at 360px */
+.col-new{width:100%;margin:4px 0 18px}
+.empty .col-new{width:auto}
+.col-shelves{container-type:inline-size}
+.col-shelf{display:block;width:100%;text-align:left;margin-bottom:22px}
+.col-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:0 4px 8px}
+.col-h b{min-width:0;font-family:var(--serif);font-size:21px;font-weight:600;overflow-wrap:anywhere}
+.col-h .sub{flex:none}
+.col-row{display:flex;align-items:flex-end;gap:7px;height:98px;padding:0 12px;overflow:hidden}
+.col-row .cover{align-self:flex-end;width:60px;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.col-row .sub{align-self:center}
+.col-more{display:none;flex:none;align-self:center;color:var(--muted);font-size:14px;font-weight:600}
+.col-plank{display:block;height:12px;border-radius:3px;background:linear-gradient(var(--wood1),var(--wood2));box-shadow:0 6px 10px rgba(0,0,0,.3)}
+@container (max-width:563.98px){ .col-row .cover:nth-child(n+5){display:none} .col-more.m4{display:block} }   /* phones */
+@container (min-width:564px) and (max-width:592.98px){ .col-row .cover:nth-child(n+8){display:none} .col-more.m7{display:block} }
+@container (min-width:593px) and (max-width:659.98px){ .col-row .cover:nth-child(n+9){display:none} .col-more.m8{display:block} }
+@container (min-width:660px){ .col-more.m9{display:block} }
+.col-count{margin-bottom:10px;overflow-wrap:anywhere}
+.col-bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.col-hint{margin-bottom:8px}
+.col-w{position:relative;display:block}
+.col-tick{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--green);color:var(--green-ink);font-size:13px;font-weight:700}
+.col-w .col-tick{position:absolute;right:6px;top:6px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.col-n{flex:none;min-width:24px;text-align:center;font-family:var(--serif);font-size:20px;font-weight:700;color:var(--brass)}
+.col-mv{display:flex;gap:6px;flex:none}
+#col-add-list .tick-l .sub{display:block}
+.col-addmore{margin-top:12px;text-align:center}
+.col-foot{padding:12px;border-radius:20px;background:var(--surface)}
+.col-foot .btn{width:100%}
+#col-name-err:empty{display:none}
+.col-chip{flex:0 1 auto;max-width:100%;min-width:0;text-align:left;overflow-wrap:anywhere}
+
 /* "New version ready" banner (service worker update); toast and Add button move up while it shows */
 .upd{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:35;width:max-content;max-width:calc(100% - 24px);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 18px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.35);font-weight:500}
 body:has(.timer-screen) .upd{display:none}   /* never over the always-dark timer; back when it closes */
@@ -806,8 +839,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 29;
+const APP_VERSION = 30;
 const PATCH_NOTES = [
+  {v:30, ver:'2.11', date:'2026-12-25', title:'Collections', notes:['Make your own lists, like Comfort rereads. Find them in Library → Collections.','Add a book to a collection from its page, or tick several at once inside the collection.','Sort a collection by newest added, or put the books in your own order.','Collections you had in Bookmory are already there.']},
   {v:29, ver:'2.10', date:'2026-12-24', title:'Spice levels', notes:['Look a book\'s spice level up on romance.io, from its page or when you finish it.','Change the level after reading and Book Nook still shows what it was before.','See peppers in your Library, filter by spice, and rate your unrated books in one list.']},
   {v:28, ver:'2.9', date:'2026-12-24', title:'Kindle highlights', notes:['Bring your Kindle highlights into Book Nook: copy a book\'s highlights from Amazon\'s notebook page and paste them in.','Find it under All notes, or on a Kindle book\'s page. Colours and your own Kindle notes come along.','Paste the same book again any time. Only new highlights are added.']},
   {v:27, ver:'2.8', date:'2026-12-24', title:'Kindle screenshots', notes:['Add lots of unread Kindle books at once: take screenshots of your Kindle list, and Book Nook reads the titles for you.','Find it under Add a book. You check the list before anything is added.','It needs a one-time setup with a free Google key. The steps are on the screen.']},
@@ -3115,7 +3149,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return { books: arr(s.books).length, sessions: arr(s.sessions).length, notes: arr(s.notes).length };
   };
   // What a pre-restore-style snapshot was saved before (head.why): the restore list names it (Core.backupNote).
-  const BACKUP_WHY = { restore: 'a restore', tags: 'tag changes', kindle: 'adding Kindle books', highlights: 'adding highlights' };
+  const BACKUP_WHY = { restore: 'a restore', tags: 'tag changes', kindle: 'adding Kindle books', highlights: 'adding highlights', collections: 'collection changes' };
   // Everything to write for one backup: {id, json, head, parts:[{id, doc}]}. why: a BACKUP_WHY key, kept in the head.
   Core.makeBackup = function (id, state, now, size, why) {
     const t = finiteTs(now) ? now : Date.now(), date = str(id).slice(0, 10);
@@ -4645,8 +4679,8 @@ const GATE = { mode: TEST_MODE ? null : 'loading' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'kindle', 'highlights', 'tags', 'series', 'seriesmgr', 'year', 'spice', 'soon'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', kindle: 'Kindle books', highlights: 'Kindle highlights', tags: 'Tags', series: 'Series', seriesmgr: 'Series', year: 'Year in Books', spice: 'Spice levels', soon: 'Coming soon' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'kindle', 'highlights', 'tags', 'series', 'seriesmgr', 'year', 'spice', 'collection', 'coladd', 'soon'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', kindle: 'Kindle books', highlights: 'Kindle highlights', tags: 'Tags', series: 'Series', seriesmgr: 'Series', year: 'Year in Books', spice: 'Spice levels', collection: 'Collection', coladd: 'Add books', soon: 'Coming soon' };
 let IMP = null;   // the pending Bookmory import: in memory only (a reload drops it)
 let KIN = null;   // the Kindle screenshots being added (2.8): in memory only
 let HIL = null;   // the Kindle highlights being added (2.9): in memory only
@@ -4943,6 +4977,8 @@ function showRoute(r, kind) {
   if (r.name === 'settings' && route.name !== 'settings') resetSettingsDrafts();
   if (r.name === 'series' && (route.name !== 'series' || route.id !== r.id)) { SERIES_UI.total = null; SERIES_UI.err = ''; SERIES_UI.copy = null; }   // a half-typed total never outlives its page
   if (r.name === 'spice' && route.name !== 'spice') resetSpiceUi();   // opened again: the books rated last time are gone
+  if (r.name === 'collection' && !sameRoute(r, route)) { COL_UI.mode = ''; if (!COL_UI.writing) COL_UI.hold = ''; }   // moving and taking out end with the visit
+  if (r.name === 'coladd' && !sameRoute(r, route)) resetColAdd();
   if (route.name === 'import' && r.name !== 'import' && IMP && IMP.phase !== 'writing') dropImport();   // a pending import never outlives its screen
   if (route.name === 'kindle' && r.name !== 'kindle' && KIN && KIN.phase === 'done') dropKindle();   // finished: next time starts fresh. Anything else is kept
   if (live) keepScroll(from);
@@ -5327,12 +5363,13 @@ document.addEventListener('error', function (e) {
 }, true);
 
 // ---- Library (filters/sort/view live here, not in storage) ----
-// mode: 'books' (the shelves, with filters) or 'series' (one row per series).
+// mode: 'books' (the shelves, with filters), 'series' (one row per series) or 'collections' (a shelf per collection, 2.11).
+// collection: a Core.collectionKey, read through libColKey.
 // spice: the levels picked in the Spice level sheet, in LIB_SPICE order ('none' = not rated).
-const LIB = { q: '', status: '', format: '', tag: '', rating: 0, spice: [], year: 0, sort: 'recent', view: 'grid', mode: 'books' };
+const LIB = { q: '', status: '', format: '', tag: '', collection: '', rating: 0, spice: [], year: 0, sort: 'recent', view: 'grid', mode: 'books' };
 const LIB_SORTS = [['recent', 'Recent'], ['title', 'Title'], ['author', 'Author'], ['rating', 'Rating'], ['added', 'Added']];
 function libFiltered() {
-  return Core.filterBooks(S.books, { q: LIB.q, status: LIB.status, format: LIB.format, tag: LIB.tag, rating: LIB.rating, spice: LIB.spice, year: LIB.year }, LIB.sort);
+  return Core.filterBooks(S.books, { q: LIB.q, status: LIB.status, format: LIB.format, tag: LIB.tag, collection: libColKey(), rating: LIB.rating, spice: LIB.spice, year: LIB.year }, LIB.sort);
 }
 function libSelect(key, label, opts) {
   const cur = String(LIB[key]);
@@ -5381,6 +5418,7 @@ function libFiltersHtml() {
   if (LIB.year) years[LIB.year] = true;
   const tagOpts = [['', 'Any tag']].concat(Object.keys(tags).sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; }).map(function (t) { return [t, t]; }));
   const yearOpts = [['0', 'Any year']].concat(Object.keys(years).sort().reverse().map(function (y) { return [y, 'Read in ' + y]; }));
+  const cols = colList(); libColKey();
   const ratingOpts = [['0', 'Any rating'], ['5', '5 stars'], ['4', '4+ stars'], ['3', '3+ stars'], ['2', '2+ stars'], ['1', '1+ stars']];
   const formatOpts = [['', 'Any format']].concat(FORMAT_ORDER.map(function (f) { return [f, FORMAT_LABELS[f]]; }));
   const statusChips = [['', 'All']].concat(STATUS_ORDER.map(function (s) { return [s, STATUS_LABELS[s]]; })).map(function (s) {
@@ -5390,6 +5428,7 @@ function libFiltersHtml() {
     + '<input id="lib-q" class="input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search title or author" aria-label="Search your library" data-lib="q" value="' + esc(LIB.q) + '"></div>'
     + '<div class="chips" role="group" aria-label="Status">' + statusChips + '</div>'
     + '<div class="filters">' + libSelect('format', 'Format', formatOpts) + libSelect('tag', 'Tag', tagOpts)
+    + (cols.length ? libSelect('collection', 'Collection', [['', 'Any collection']].concat(cols.map(function (c) { return [c.key, c.name]; }))) : '')
     + libSelect('rating', 'Rating', ratingOpts)
     + '<button type="button" class="input sel-btn" id="lib-spice" data-act="lib-spice" aria-haspopup="dialog">' + esc(libSpiceText()) + '</button>'
     + libSelect('year', 'Year', yearOpts)
@@ -5398,7 +5437,7 @@ function libFiltersHtml() {
 function bookLabel(b) { return b.title + (b.authors.length ? ' by ' + b.authors.join(', ') : ''); }
 function spiceLabel(b) { return b.spice === null ? '' : b.spice === 0 ? ', no spice' : ', spice ' + b.spice + ' of 5'; }   // for a screen reader, after bookLabel
 function libModeHtml() {
-  return '<div class="seg lib-mode" role="group" aria-label="Show">' + [['books', 'Books'], ['series', 'Series']].map(function (m) {
+  return '<div class="seg lib-mode" role="group" aria-label="Show">' + [['books', 'Books'], ['series', 'Series'], ['collections', 'Collections']].map(function (m) {
     const on = LIB.mode === m[0];
     return '<button type="button" data-act="lib-mode" data-v="' + m[0] + '" data-focus-key="lib-mode-' + m[0] + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '">' + m[1] + '</button>';
   }).join('') + '</div>';
@@ -5425,6 +5464,7 @@ function libListHtml() {
       + '<button type="button" class="btn" data-go="add">' + icon('plus', 20) + 'Add a book</button></div>';
   }
   if (LIB.mode === 'series') return libSeriesHtml();
+  if (LIB.mode === 'collections') return libColsHtml();
   const list = libFiltered();
   if (!list.length) {
     return '<div class="empty"><h2>No books match</h2><p>Try a different search or filter.</p>'
@@ -5453,7 +5493,7 @@ function paintLib() {
   if (el && route.name === 'library') el.innerHTML = libListHtml();
 }
 SCREENS.library = function () {
-  const other = LIB.view === 'list' ? 'grid' : 'list', books = LIB.mode !== 'series';
+  const other = LIB.view === 'list' ? 'grid' : 'list', books = LIB.mode === 'books';
   return header(TITLES.library, '<button type="button" class="iconbtn" data-go="notes" aria-label="All notes" title="All notes">' + icon('note', 22) + '</button>'
     + (books ? '<button type="button" class="iconbtn" id="lib-view" data-act="lib-view" aria-label="Show as ' + other + '" title="Show as ' + other + '">' + icon(other, 22) + '</button>' : ''))
     + (S.books.length ? libModeHtml() + (books ? libFiltersHtml() : '') : '')
@@ -5634,7 +5674,7 @@ SCREENS.book = function () {
     + (sess.length ? '<ul class="rows">' + sess.map(sessionRow).join('') + '</ul>' : '<p class="sub">No reading sessions yet.</p>') + '</section>';
   const notesCard = bookNotesCard(b);
   return backHeader(b.title || 'Untitled', '<button type="button" class="iconbtn" data-act="book-edit" data-id="' + id + '" aria-label="Edit book" title="Edit book">' + icon('edit', 20) + '</button>')
-    + head + about + progress + status + spice + details + readsCard + sessCard + notesCard
+    + head + about + progress + status + spice + colCard(b) + details + readsCard + sessCard + notesCard
     + '<button type="button" class="btn ghost bk-del" data-act="book-delete" data-id="' + id + '">Delete book</button>';
 };
 
@@ -6762,7 +6802,7 @@ Object.assign(ACTIONS, {
     toast('Book deleted');
     afterHistory(function () { if (route.name === 'book' && route.id === id) history.back(); });
   },
-  'sheet-cancel': function () { POS = null; FIN = null; DNF = null; TD = null; NOTE = null; abortCoverSearch(); closeSheet(); },
+  'sheet-cancel': function () { POS = null; FIN = null; DNF = null; TD = null; NOTE = null; COL_NAME = null; COL_PUT = null; abortCoverSearch(); closeSheet(); },
   'pos-save': async function () {
     if (!POS) return;
     const b = S.booksById[POS.bookId]; if (!b) return;
@@ -7281,7 +7321,7 @@ Object.assign(ACTIONS, {
   back: function () { history.back(); },
   'lib-view': function () { LIB.view = LIB.view === 'list' ? 'grid' : 'list'; renderKeep(); },
   'lib-mode': function (el) {
-    const v = el.getAttribute('data-v') === 'series' ? 'series' : 'books';
+    const a = el.getAttribute('data-v'), v = a === 'series' || a === 'collections' ? a : 'books';
     if (LIB.mode === v) return;
     haptic();
     LIB.mode = v;
@@ -7300,7 +7340,7 @@ Object.assign(ACTIONS, {
     const n = document.getElementById('lib-spice'); if (n) n.focus({ preventScroll: true });
   },
   'lib-clear': function () {
-    LIB.q = ''; LIB.status = ''; LIB.format = ''; LIB.tag = ''; LIB.rating = 0; LIB.spice = []; LIB.year = 0;
+    LIB.q = ''; LIB.status = ''; LIB.format = ''; LIB.tag = ''; LIB.collection = ''; LIB.rating = 0; LIB.spice = []; LIB.year = 0;
     render();
     const q = document.getElementById('lib-q'); if (q) q.focus({ preventScroll: true });
   },
@@ -7824,7 +7864,7 @@ Object.assign(ACTIONS, {
   'home-start': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
   'home-play': function (el) { haptic(); return startTimer(el.getAttribute('data-id')); },
   'home-see': function (el) {
-    LIB.q = ''; LIB.status = el.getAttribute('data-v') || ''; LIB.format = ''; LIB.tag = ''; LIB.rating = 0; LIB.spice = []; LIB.year = 0;
+    LIB.q = ''; LIB.status = el.getAttribute('data-v') || ''; LIB.format = ''; LIB.tag = ''; LIB.collection = ''; LIB.rating = 0; LIB.spice = []; LIB.year = 0;
     LIB.mode = 'books';   // the status filter shows only on the books view
     go({ name: 'library' });
   },
@@ -8512,6 +8552,8 @@ document.addEventListener('input', function (e) {
   if (t.id === 'tags-name') { TAGS_UI.name = t.value; paintTagSugg(); return; }
   if (t.id === 'sm-q') { SM_UI.q = t.value; clearTimeout(SM_UI.timer); SM_UI.timer = setTimeout(paintSeriesMgr, 200); return; }
   if (t.id === 'sm-name') { SM_UI.name = t.value; paintSmSugg(); return; }
+  if (t.id === 'col-q') { COL_ADD.q = t.value; COL_ADD.max = COL_STEP; clearTimeout(COL_ADD.timer); COL_ADD.timer = setTimeout(paintColAdd, 200); return; }
+  if (t.id === 'col-name') { if (COL_NAME) COL_NAME.v = t.value; const err = document.getElementById('col-name-err'); if (err) err.textContent = ''; return; }
   if (t.id === 'sr-total') { SERIES_UI.total = t.value; return; }
   if (t.hasAttribute('data-imp-pos')) { if (IMP) IMP.pages[t.getAttribute('data-imp-pos')] = t.value; return; }
   if (t.hasAttribute('data-sr-add-num')) { srAddNumTyped(t); return; }
@@ -9530,11 +9572,15 @@ async function backupFirst(why) {   // why: the backup's label (Core.makeBackup)
 // backup first (nothing changes without one), then makePlan(live books) -> { bookId: patch } is worked out again
 // from the live library (it may have changed while a sheet was open) and only those books are written.
 // Never rejects; the caller shows its own toasts. todo = books in the plan. why: the backup's label (backupFirst).
-async function writeBooksPlan(makePlan, why) {
+// extra (collections, 2.11): first = one more thing to save before the books, and if it rejects no book is touched; free = the
+// change only adds, so it needs no backup.
+async function writeBooksPlan(makePlan, why, extra) {
+  const x = extra || {};
   let outcome = 'error', done = 0, failed = 0, todo = 0;
   try {
     await holdLibrary(async function () {
-      if (!(await backupFirst(why))) { outcome = 'nobackup'; return; }
+      if (!x.free) { if (!(await backupFirst(why))) { outcome = 'nobackup'; return; } }
+      if (x.first) await x.first();
       const plan = makePlan(liveState().books), ids = Object.keys(plan);
       todo = ids.length;
       renderEvery = 500;
@@ -11067,6 +11113,7 @@ function fbWhere() {
       return TITLES[name] + (b ? ' · ' + (b.title || 'Untitled') : '');
     }
     if (name === 'series') { const s = seriesNow().name; return s ? 'Series · ' + s : TITLES.series; }
+    if (name === 'collection' || name === 'coladd') { const c = colNow(); return TITLES[name] + (c ? ' · ' + c.name : ''); }
     if (name === 'year') return TITLES.year + ' · ' + yearShown();
   } catch (e) { console.error(e); }
   return TITLES[name] || name;
@@ -11835,6 +11882,478 @@ Object.assign(ACTIONS, {
   }
 });
 
+// ---- Collections (2.11): her own lists of books ----
+// Library → Collections (the shelves), one collection (route { name: 'collection', id: <Core.collectionKey> }), Add books
+// (route 'coladd', the same id) and the Collections card on a book's page.
+// COL_UI: mode = '', 'move' or 'out' in the open collection; wait = settings entries the library hasn't caught up with yet,
+// key -> {v, saved} (v null: taken out); moved = renamed keys, old -> new, so Back and the Library filter still find it;
+// redo = a rename that didn't save every book {from, to}; drawn = the html the open collection was made from;
+// writing = a rename or delete is being saved; hold = the key whose page stays as it is while its books change.
+const COL_UI = { mode: '', wait: {}, moved: {}, redo: null, drawn: '', writing: false, hold: '' };
+const COL_STEP = 40;
+const COL_ADD = { q: '', picks: [], max: COL_STEP, drawn: '', busy: false, timer: null };   // Add books: picks = ticked book ids, in tap order
+let COL_NAME = null;   // the name sheet's draft {key ('' = a new one), put: back to the book's sheet after, v, busy}
+let COL_PUT = null;    // a book's sheet's draft {id, was, ticks: collection keys, busy}
+function resetColAdd() { clearTimeout(COL_ADD.timer); COL_ADD.q = ''; COL_ADD.picks = []; COL_ADD.max = COL_STEP; COL_ADD.drawn = ''; COL_ADD.busy = false; }
+function resetColUi() {
+  COL_UI.mode = ''; COL_UI.wait = {}; COL_UI.moved = {}; COL_UI.redo = null; COL_UI.drawn = ''; COL_UI.writing = false; COL_UI.hold = '';
+  COL_NAME = null; COL_PUT = null; resetColAdd();
+}
+// settings.collections with her latest taps on top. Also called when settings arrive, so no tap waits for a value that came and went.
+function colInfo() {
+  const now = S.settings.collections, info = Object.assign({}, now);
+  Object.keys(COL_UI.wait).forEach(function (k) {
+    const w = COL_UI.wait[k], have = hasProp(now, k) ? now[k] : null;
+    if (w.saved && JSON.stringify(have) === JSON.stringify(w.v)) { delete COL_UI.wait[k]; return; }   // the library has it now
+    if (w.v) info[k] = w.v; else delete info[k];
+  });
+  return info;
+}
+function colList() { return Core.collectionList(S.books, colInfo()); }
+// A collection by its key, also by one it had before a rename; null = there is none.
+function colFind(key, list) {
+  const all = list || colList();
+  for (let k = key, i = 0; i < 50; i++) {
+    const c = all.find(function (x) { return x.key === k; });
+    if (c || !hasProp(COL_UI.moved, k)) return c || null;
+    k = COL_UI.moved[k];
+  }
+  return null;
+}
+function colNow() { return colFind(route.id || ''); }
+// Its settings entry; one that has none yet (from Bookmory) gets a fresh one.
+function colEntry(c) {
+  const info = colInfo();
+  return hasProp(info, c.key) ? info[c.key] : { name: c.name, sort: 'new', order: [] };
+}
+// Saves one whole entry (null takes it out); it counts at once. Resolves false when it could not be saved.
+function colSave(key, entry) {
+  let v = null;
+  if (entry) { const one = {}; one[key] = entry; v = Core.normalizeSettings({ collections: one }).collections[key]; }   // as the library will have it
+  const w = { v: v, saved: false };
+  COL_UI.wait[key] = w;
+  return Promise.resolve().then(function () { return Store.mergeSetting('collections', key, v); }).then(function () { w.saved = true; if (S.user) colInfo(); return true; }, function (err) {
+    console.error(err);
+    if (COL_UI.wait[key] === w) delete COL_UI.wait[key];   // back to what is stored
+    return false;
+  });
+}
+function colSaved(p) { return p.then(function (ok) { if (!ok) throw new Error('A collection was not saved'); }); }
+// A change on the open page (order, moves): not waited for, so quick taps all count.
+function colTap(c, sort, order) {
+  const who = S.user;
+  colSave(c.key, { name: c.name, sort: sort, order: order }).then(function (ok) {
+    if (ok || S.user !== who) return;
+    toast('Couldn\'t save. Try again.');
+    requestRender();
+  });
+}
+// Before a book leaves: one without a settings entry gets it, so it stays when its last book goes.
+function colKeep(c) { return hasProp(colInfo(), c.key) ? Promise.resolve() : colSaved(colSave(c.key, colEntry(c))); }
+// Before books join: they go to the end of her own order (also when they had an old place in it).
+function colAppend(c, ids) {
+  const e = colEntry(c);
+  if (e.sort !== 'mine' && !ids.some(function (id) { return e.order.indexOf(id) >= 0; })) return Promise.resolve();
+  const rest = Core.collectionBooks(S.books, c.key, { sort: 'mine', order: e.order }).map(function (b) { return b.id; });
+  return colSaved(colSave(c.key, { name: e.name, sort: e.sort, order: rest.filter(function (id) { return ids.indexOf(id) < 0; }).concat(ids) }));
+}
+function colCount(c) { return c.count ? c.read + ' of ' + c.count + ' read' : 'No books yet'; }
+function colTick(b) { return b.status === 'read' ? '<span class="col-tick" aria-hidden="true">✓</span>' : ''; }
+function colBookLabel(b) { return bookLabel(b) + (b.status === 'read' ? ', ' + STATUS_LABELS.read : ''); }
+function colNewBtn() { return '<button type="button" class="btn tonal col-new" data-act="col-new" data-focus-key="col-new">' + icon('plus', 20) + 'New collection</button>'; }
+// The Library's Collection filter: a deleted one lets go, a renamed one is followed.
+function libColKey() {
+  if (LIB.collection) { const c = colFind(LIB.collection); LIB.collection = c ? c.key : ''; }
+  return LIB.collection;
+}
+// Library → Collections: a shelf each. Up to 9 covers are there; the CSS shows as many as fit, and the "+N" that goes with them.
+const COL_COVERS = [4, 7, 8, 9];
+function libColsHtml() {
+  const list = colList();
+  if (!list.length) return '<div class="empty"><h2>No collections yet</h2><p>Make your own lists, like Comfort rereads. A book can be in several.</p>' + colNewBtn() + '</div>';
+  return '<div class="col-shelves">' + list.map(function (c) {
+    const more = COL_COVERS.map(function (n) { return c.count > n ? '<span class="col-more m' + n + '">+' + (c.count - n) + '</span>' : ''; }).join('');
+    return '<button type="button" class="col-shelf" data-go="collection" data-id="' + esc(c.key) + '" aria-label="' + esc(c.name + ', ' + colCount(c)) + '">'
+      + '<span class="col-h"><b>' + esc(c.name) + '</b><span class="sub">' + esc(colCount(c)) + '</span></span>'
+      + '<span class="col-row">' + (c.count ? c.books.slice(0, 9).map(function (b) { return coverEl(b, 's'); }).join('') + more : '<span class="sub">An empty shelf, ready for books</span>')
+      + '</span><span class="col-plank"></span></button>';
+  }).join('') + '</div>' + colNewBtn();
+}
+// -- one collection --
+function colGoneHtml() {
+  return backHeader(TITLES.collection) + (S.user ? '<div class="empty"><p>This collection isn\'t here any more.</p>'
+    + '<button type="button" class="btn tonal" data-act="col-tab">See your collections</button></div>' : '<p class="status">Loading…</p>');
+}
+function colGridHtml(c) {
+  return '<div class="lib-grid">' + c.books.map(function (b) {
+    return '<button type="button" class="lib-item" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(colBookLabel(b)) + '"><span class="col-w">' + coverEl(b, 'm') + colTick(b) + '</span>'
+      + '<span class="lib-cap"><span class="t">' + esc(b.title || 'Untitled') + '</span></span></button>';
+  }).join('') + '</div>';
+}
+function colNumberedHtml(c) {
+  return '<div class="lib-list">' + c.books.map(function (b, i) {
+    return '<button type="button" class="lib-row" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc((i + 1) + '. ' + colBookLabel(b)) + '"><span class="col-n">' + (i + 1) + '</span>' + coverEl(b, 's')
+      + '<span class="meta"><span class="t">' + esc(b.title || 'Untitled') + '</span>' + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '') + '</span>' + colTick(b) + '</button>';
+  }).join('') + '</div>';
+}
+// Move books and Take books out: the same rows with other buttons.
+function colEditHtml(c, mode) {
+  const last = c.count - 1, off = COL_UI.writing ? ' disabled' : '';
+  function arrow(b, way, sign, end) {
+    return '<button type="button" class="iconbtn" data-act="col-' + way + '" data-id="' + esc(b.id) + '" data-focus-key="' + esc('col-' + way + '-' + b.id) + '" aria-label="' + esc('Move ' + (b.title || 'Untitled') + ' ' + way) + '"'
+      + (end ? ' disabled' : off) + '>' + sign + '</button>';
+  }
+  return '<p class="sub col-hint">' + (mode === 'move' ? 'Move books with the arrows.' : 'They stay in your library.') + '</p><p class="vh" id="col-say" role="status"></p><div class="lib-list" id="col-rows">' + c.books.map(function (b, i) {
+    return '<div class="lib-row" data-b="' + esc(b.id) + '">' + coverEl(b, 's') + '<span class="meta"><span class="t">' + esc(b.title || 'Untitled') + '</span></span>'
+      + (mode === 'move' ? '<span class="col-mv">' + arrow(b, 'up', '↑', i === 0) + arrow(b, 'down', '↓', i === last) + '</span>'
+        : '<button type="button" class="btn tonal small" data-act="col-out" data-id="' + esc(b.id) + '" data-focus-key="' + esc('col-out-' + b.id) + '" aria-label="' + esc('Take out ' + (b.title || 'Untitled')) + '"'
+          + (off || busyAttr('col-out:' + b.id)) + '>Take out</button>') + '</div>';
+  }).join('') + '</div>';
+}
+function colPageHtml() {
+  const c = S.user ? colNow() : null;
+  if (!c) return colGoneHtml();
+  const mode = c.count ? COL_UI.mode : '', off = COL_UI.writing ? ' disabled aria-busy="true"' : '', sort = c.sort === 'mine' ? 'My order' : 'Newest added';
+  return backHeader(c.name, '<button type="button" class="iconbtn" data-act="col-menu" data-focus-key="col-menu" aria-label="Change this collection" title="Change this collection" aria-haspopup="dialog"' + off + '>' + icon('edit', 20) + '</button>')
+    + '<div id="col-in" data-v="' + esc(c.key) + '"><p class="sub col-count">' + esc(colCount(c)) + '</p>'
+    + '<div class="col-bar"><button type="button" class="btn tonal small" data-go="coladd" data-id="' + esc(c.key) + '" data-focus-key="col-add"' + off + '>' + icon('plus', 18) + 'Add books</button>'
+    + (mode ? '<button type="button" class="btn ghost small" data-act="col-done" data-focus-key="col-done"' + off + '>Done</button>'
+      : c.count > 1 ? '<button type="button" class="btn ghost small" data-act="col-order" data-focus-key="col-order" aria-label="Order: ' + sort + '" aria-haspopup="dialog"' + off + '>' + sort + '</button>' : '') + '</div>'
+    + (!c.count ? '<div class="empty"><h2>Nothing in here yet</h2><p>Add books you already have. They stay in your library too.</p></div>'
+      : mode ? colEditHtml(c, mode) : c.sort === 'mine' ? colNumberedHtml(c) : colGridHtml(c)) + '</div>';
+}
+SCREENS.collection = function () { return (COL_UI.drawn = colPageHtml()); };
+// Nothing on the page would change (a move is already shown), or its books are changing under a rename: leave it, with its covers, scroll and focus.
+PATCH_RENDER.collection = function () {
+  const el = document.getElementById('col-in');
+  if (!el) return false;
+  return (!!COL_UI.hold && el.getAttribute('data-v') === COL_UI.hold) || colPageHtml() === COL_UI.drawn;
+};
+function colFocus(fk) {
+  const n = document.querySelector('#app [data-focus-key="' + CSS.escape(fk) + '"]');
+  if (n && !n.disabled) { n.focus({ preventScroll: true }); return true; }
+  return false;
+}
+function setColMode(mode) {
+  if (sheetOpen()) closeSheet();
+  COL_UI.mode = mode;
+  render();
+  if (!colFocus(mode ? 'col-done' : 'col-order')) colFocus('col-add');
+}
+// The other row steps over this one, so the button just tapped stays on the page and keeps the focus.
+function colMove(el, by) {
+  const c = colNow(), id = el.getAttribute('data-id');
+  if (!c || COL_UI.writing) return;
+  const ids = c.books.map(function (b) { return b.id; }), i = ids.indexOf(id), j = i + by;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  haptic();
+  const box = document.getElementById('col-rows'), rows = box ? Array.from(box.children) : [];
+  const same = rows.length === ids.length && rows.every(function (n, k) { return n.getAttribute('data-b') === ids[k]; });
+  ids.splice(i, 1); ids.splice(j, 0, id);
+  colTap(c, 'mine', ids);
+  if (same) {
+    if (by < 0) rows[i].after(rows[j]); else rows[i].before(rows[j]);
+    Array.from(box.children).forEach(function (n, k) {
+      n.querySelector('[data-act="col-up"]').disabled = k === 0;
+      n.querySelector('[data-act="col-down"]').disabled = k === ids.length - 1;
+    });
+    COL_UI.drawn = colPageHtml();
+  } else render();
+  const way = by < 0 ? ['up', 'down'] : ['down', 'up'], say = document.getElementById('col-say');
+  if (!colFocus('col-' + way[0] + '-' + id)) colFocus('col-' + way[1] + '-' + id);   // at the end: the other arrow
+  if (say) say.textContent = 'Now ' + (j + 1) + ' of ' + ids.length;
+}
+function takeOut(el) {
+  const c = colNow(), b = bookFromEl(el);
+  if (!c || !b || COL_UI.writing) return;
+  const ids = c.books.map(function (x) { return x.id; }), i = ids.indexOf(b.id);
+  if (i < 0) return;
+  haptic();
+  const p = colKeep(c).then(function () {
+    const patch = Core.collectionPatch(S.booksById[b.id], [], [c.key], Date.now());
+    return patch ? Store.update('books', b.id, patch) : null;
+  }).then(function () { toast('Taken out of ' + c.name); }, function (err) { console.error(err); toast('Couldn\'t save. Try again.'); });
+  const next = ids[i + 1] || ids[i - 1];
+  holdFocus(next ? 'col-out-' + next : 'col-add', p);
+  return p;
+}
+function openColOrder() {
+  const c = colNow(); if (!c || COL_UI.writing) return;
+  const pick = function (v, label) {
+    const on = c.sort === v;
+    return '<button type="button" class="btn tonal" data-act="col-sort" data-v="' + v + '" aria-pressed="' + on + '">' + (on ? '<span aria-hidden="true">✓</span>' : '') + label + '</button>';
+  };
+  sheet('<h3>Order</h3>' + pick('new', 'Newest added') + pick('mine', 'My order')
+    + (c.sort === 'mine' ? '<button type="button" class="btn" data-act="col-move">Move books</button>' : '')
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button></div>');
+}
+function setColSort(sort) {
+  const c = colNow(); if (!c || COL_UI.writing || !sheetOpen()) return;
+  if (c.sort === sort) { closeSheet(); return; }
+  const order = colEntry(c).order, ids = c.books.map(function (b) { return b.id; });
+  const first = sort === 'mine' && !order.some(function (id) { return ids.indexOf(id) >= 0; });   // no order of her own yet: start from the one on screen
+  haptic();
+  colTap(c, sort, first ? ids : order);
+  setColMode(first ? 'move' : '');
+}
+// -- new and rename: one name sheet --
+const COL_NAME_ERR = { empty: 'Type a name', long: 'Use 60 characters or fewer', taken: 'You already have a collection with that name.' };
+function openColName(key, put) {
+  const c = key ? colFind(key) : null;
+  if (key && !c) return;
+  COL_NAME = { key: c ? c.key : '', put: !!put, v: c ? c.name : '', busy: false };
+  sheet('<h3>' + (c ? 'Rename collection' : 'New collection') + '</h3>'
+    + '<input class="input" id="col-name" type="text" autocomplete="off" enterkeyhint="done" aria-label="Collection name" aria-describedby="col-name-err" data-enter="col-name-save" value="' + esc(COL_NAME.v) + '">'
+    + '<p class="set-err" id="col-name-err" role="alert"></p>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="col-name-cancel">Cancel</button>'
+    + '<button type="button" class="btn" id="col-name-go" data-act="col-name-save">Save</button></div>');
+  const i = document.getElementById('col-name'); if (i) i.focus({ preventScroll: true });
+}
+function colNameBusy(d, on) {   // the sheet stays open with her text until the name is saved
+  d.busy = on;
+  const btn = COL_NAME === d ? document.getElementById('col-name-go') : null;
+  if (btn) btn.disabled = on;
+}
+async function saveColName() {
+  const d = COL_NAME, who = S.user;
+  if (!d || d.busy || !sheetOpen() || (d.key && COL_UI.writing)) return;
+  const list = colList(), c = d.key ? colFind(d.key, list) : null;
+  if (d.key && !c) { COL_NAME = null; closeSheet(); render(); return; }   // gone meanwhile
+  const redo = c && COL_UI.redo && COL_UI.redo.from === c.key ? COL_UI.redo.to : '';   // the same rename again: its name isn't "taken"
+  const r = Core.collectionName(list.filter(function (x) { return x.key !== redo; }), d.v, c ? c.key : undefined);
+  if (r.err) { const err = document.getElementById('col-name-err'); if (err) err.textContent = COL_NAME_ERR[r.err]; return; }
+  if (c) return renameCol(c, r.name, d);
+  const key = Core.collectionKey(r.name);
+  colNameBusy(d, true);
+  const ok = await colSave(key, { name: r.name, sort: 'new', order: [] });
+  if (S.user !== who) return;
+  colNameBusy(d, false);
+  if (!ok) { toast('Couldn\'t save. Try again.'); return; }
+  delete COL_UI.moved[key];
+  if (COL_NAME !== d || !sheetOpen()) { render(); return; }   // closed meanwhile
+  COL_NAME = null;
+  if (d.put && COL_PUT) { COL_PUT.ticks.push(key); paintColPut(key); } else go({ name: 'collection', id: key });
+}
+function colFailText(r) {
+  return r.outcome === 'nobackup' ? 'Couldn\'t save a backup first, so nothing was changed. Try again.'
+    : r.failed ? 'Couldn\'t save ' + nounCount(r.failed, 'book', 'books') + '. Try again.' : 'Couldn\'t save. Try again.';
+}
+// The new entry, then the books, then the old entry goes; books that couldn't be saved stay in the old one. No books: no backup.
+async function renameCol(c, name, d) {
+  const from = c.key, to = Core.collectionKey(name), who = S.user, info = colInfo(), was = to !== from && hasProp(info, to) ? info[to] : colEntry(c);
+  if (name === c.name) { COL_NAME = null; closeSheet(); return; }
+  const plan = function (books) { return Core.collectionRenamePlan(books, from, name); };
+  const first = async function () {
+    await colSaved(colSave(to, { name: name, sort: was.sort, order: was.order }));
+    if (to !== from) { COL_UI.moved[from] = to; delete COL_UI.moved[to]; COL_UI.redo = { from: from, to: to }; }
+  };
+  colNameBusy(d, true);
+  COL_UI.writing = true;
+  render();   // the page behind shows as busy
+  COL_UI.hold = from;
+  let r = { outcome: 'done', failed: 0 };
+  if (c.count) r = await writeBooksPlan(plan, 'collections', { first: first });
+  else { try { await first(); } catch (err) { r.outcome = 'error'; } }
+  if (S.user !== who) return;
+  const ok = r.outcome === 'done' && !r.failed;
+  let left = true;
+  if (ok && to !== from) {
+    if (hasProp(colInfo(), from)) left = await colSave(from, null);
+    if (S.user !== who) return;
+    COL_UI.redo = null;
+  }
+  COL_UI.writing = false; COL_UI.hold = '';
+  colNameBusy(d, false);
+  toast(!ok ? colFailText(r) : !left ? 'Renamed to ' + name + '. The old name is still listed, and you can delete it.' : 'Renamed to ' + name + '.' + (c.count ? ' A backup was saved first.' : ''));
+  if (ok) {
+    if (COL_NAME === d) { COL_NAME = null; closeSheet(); }
+    if (route.name === 'collection' && route.id === from) {
+      route = { name: 'collection', id: to };
+      afterHistory(function () { if (route.name === 'collection' && route.id === to) histReplace({ route: cleanRoute(route) }); });
+    }
+  }
+  render();
+}
+async function deleteCol() {
+  const c = colNow(), at = route.id, who = S.user;
+  if (!c || COL_UI.writing) return;
+  if (!(await confirmSheet('Delete ' + c.name + '? ' + (!c.count ? 'It has no books in it.' : c.count === 1 ? 'The book in it will stay in your library.'
+    : 'The ' + c.count + ' books in it will stay in your library.'), 'Delete'))) return;
+  if (COL_UI.writing || S.user !== who) return;
+  const plan = function (books) { return Core.collectionRemovePlan(books, c.key); }, any = Object.keys(plan(S.books)).length > 0;
+  COL_UI.writing = true;
+  render();   // the page shows as busy
+  COL_UI.hold = c.key;
+  const r = any ? await writeBooksPlan(plan, 'collections') : { outcome: 'done', failed: 0 };
+  if (S.user !== who) return;
+  if (r.outcome === 'done' && !r.failed && hasProp(colInfo(), c.key) && !(await colSave(c.key, null))) r.outcome = 'error';   // the entry goes last
+  if (S.user !== who) return;
+  const ok = r.outcome === 'done' && !r.failed, leave = ok && route.name === 'collection' && route.id === at && !sheetOpen();
+  if (ok) delete COL_UI.moved[c.key];
+  COL_UI.writing = false; COL_UI.hold = leave ? c.key : '';   // the page stays as it is until Back has left it
+  toast(ok ? 'Deleted ' + c.name + '.' + (any ? ' A backup was saved first.' : '') : colFailText(r));
+  if (leave) afterHistory(function () { if (route.name === 'collection' && route.id === at) history.back(); });
+  render();
+}
+// -- Add books: tick rows for the books not in it yet, the Library's Recent order --
+function colAddBooks(c, q) {
+  const inside = new Set(c.books.map(function (b) { return b.id; }));
+  return Core.filterBooks(S.books, { q: q }, 'recent').filter(function (b) { return !inside.has(b.id); });
+}
+// The ticked books that can still be added, whatever the search shows.
+function colAddPicks(c) {
+  const inside = new Set(c.books.map(function (b) { return b.id; }));
+  return COL_ADD.picks.filter(function (id) { return hasProp(S.booksById, id) && !inside.has(id); });
+}
+function colAddListHtml(c) {
+  const list = colAddBooks(c, COL_ADD.q);
+  if (!list.length) return '<p class="sub tags-none">' + (COL_ADD.q.trim() ? 'No books match.' : S.books.length ? 'Every book is in this collection already.' : 'There are no books in your library yet.') + '</p>';
+  return '<section class="card"><ul class="rows">' + list.slice(0, COL_ADD.max).map(function (b) {
+    return '<li>' + tickRow('col-pick', b.id, COL_ADD.picks.indexOf(b.id) >= 0, esc(b.title || 'Untitled') + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '')) + '</li>';
+  }).join('') + '</ul></section>'
+    + (list.length > COL_ADD.max ? '<div class="col-addmore"><button type="button" class="btn tonal" data-act="col-more" data-focus-key="col-more">Show more</button></div>' : '');
+}
+function colAddGoHtml(c) {
+  const n = colAddPicks(c).length;
+  return '<button type="button" class="btn" id="col-add-go" data-act="col-add-go"' + (COL_ADD.busy ? ' disabled aria-busy="true"' : n ? '' : ' disabled') + '>' + (n ? 'Add ' + nounCount(n, 'book', 'books') : 'Tick some books') + '</button>';
+}
+SCREENS.coladd = function () {
+  const c = S.user ? colNow() : null;
+  if (!c) return colGoneHtml();
+  COL_ADD.drawn = colAddListHtml(c);
+  return backHeader(TITLES.coladd) + '<p class="sub col-count">To ' + esc(c.name) + '</p><div class="search lib-search"><span class="sic">' + icon('search', 20) + '</span>'
+    + '<input id="col-q" class="input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search title or author" aria-label="Search your library" value="' + esc(COL_ADD.q) + '"></div>'
+    + '<div id="col-add-list" data-v="' + esc(route.id) + '">' + COL_ADD.drawn + '</div><div class="imp-bar col-foot">' + colAddGoHtml(c) + '</div>';
+};
+// On screen already: only the list and the button change, so the search box, scroll and focus stay.
+PATCH_RENDER.coladd = function () {
+  const box = document.getElementById('col-add-list'), foot = document.querySelector('#app .col-foot'), c = S.user ? colNow() : null;
+  if (!box || !foot || !c || box.getAttribute('data-v') !== route.id) return false;
+  const html = colAddListHtml(c);
+  if (html !== COL_ADD.drawn) { COL_ADD.drawn = html; paintPart(box, html); }
+  foot.innerHTML = colAddGoHtml(c);
+  return true;
+};
+function paintColAdd() { if (route.name === 'coladd') PATCH_RENDER.coladd(); }
+async function addToCol() {
+  const c = colNow(), at = route.id, who = S.user, picks = c ? colAddPicks(c) : [];
+  if (!picks.length || COL_ADD.busy) return;
+  haptic();
+  COL_ADD.busy = true;
+  paintColAdd();
+  const now = Date.now();
+  const r = await writeBooksPlan(function (books) {   // only adds, so no backup
+    const out = {};
+    books.forEach(function (b) { const p = picks.indexOf(b.id) >= 0 ? Core.collectionPatch(b, [c.name], [], now) : null; if (p) out[b.id] = p; });
+    return out;
+  }, '', { free: true, first: function () { return colAppend(c, picks); } });
+  if (S.user !== who) return;
+  COL_ADD.busy = false;
+  if (r.outcome !== 'done' || r.failed) { toast(colFailText(r)); paintColAdd(); return; }   // the ones not added keep their ticks
+  COL_ADD.picks = [];
+  toast(nounCount(picks.length, 'book', 'books') + ' added to ' + c.name);
+  afterHistory(function () { if (route.name === 'coladd' && route.id === at && !sheetOpen()) history.back(); else paintColAdd(); });
+}
+// -- the card on a book's page, and its sheet --
+function colCard(b) {
+  const mine = colList().filter(function (c) { return c.books.some(function (x) { return x.id === b.id; }); });
+  return '<section class="card"><div class="card-h"><h3 id="bk-col-l">Collections</h3><button type="button" class="btn tonal small" data-act="col-put" data-id="' + esc(b.id) + '" data-focus-key="col-put" aria-haspopup="dialog"'
+    + (mine.length ? ' aria-label="Change collections">Change' : '>' + icon('plus', 18) + 'Add to collection') + '</button></div>'
+    + (mine.length ? '<div class="chips wrap" role="group" aria-labelledby="bk-col-l">' + mine.map(function (c) {
+      return '<button type="button" class="chip col-chip" data-go="collection" data-id="' + esc(c.key) + '">' + esc(c.name) + '</button>';
+    }).join('') + '</div>' : '<p class="sub">Not in a collection yet.</p>') + '</section>';
+}
+function paintColPut(key) {   // key: the row to put focus on
+  const p = COL_PUT, list = colList();
+  if (!p) return;
+  sheet('<h3>Which collections?</h3>' + (list.length ? '<ul class="rows">' + list.map(function (c) {
+    return '<li>' + tickRow('col-put-tick', c.key, p.ticks.indexOf(c.key) >= 0, esc(c.name)) + '</li>';
+  }).join('') + '</ul>' : '<p class="set-intro">No collections yet.</p>')
+    + '<button type="button" class="btn tonal" data-act="col-put-new">' + icon('plus', 20) + 'New collection</button>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button>'
+    + '<button type="button" class="btn" id="col-put-go" data-act="col-put-save">Save</button></div>');
+  const n = key ? document.querySelector('#sheet [data-focus-key="' + CSS.escape('col-put-tick-' + key) + '"]') : null;
+  if (n) n.focus();
+}
+// One patch from the book as it is now: only what she ticked or unticked here changes.
+async function saveColPut() {
+  const p = COL_PUT, b = p && S.booksById[p.id], who = S.user;
+  if (!p || p.busy || !sheetOpen()) return;
+  if (!b) { COL_PUT = null; closeSheet(); return; }
+  const changed = colList().filter(function (c) { return p.ticks.indexOf(c.key) >= 0 !== p.was.indexOf(c.key) >= 0; });
+  const add = changed.filter(function (c) { return p.ticks.indexOf(c.key) >= 0; }), gone = changed.filter(function (c) { return add.indexOf(c) < 0; });
+  const setBusy = function (on) { p.busy = on; const btn = COL_PUT === p ? document.getElementById('col-put-go') : null; if (btn) btn.disabled = on; };
+  let ok = true;
+  setBusy(true);
+  try {
+    await Promise.all(gone.map(colKeep).concat(add.map(function (c) { return colAppend(c, [b.id]); })));
+    const patch = Core.collectionPatch(S.booksById[p.id], add.map(function (c) { return c.name; }), gone.map(function (c) { return c.key; }), Date.now());
+    if (patch) await Store.update('books', b.id, patch);
+  } catch (err) { console.error(err); ok = false; }
+  if (S.user !== who) return;
+  setBusy(false);
+  if (!ok) { toast('Couldn\'t save. Try again.'); return; }   // the sheet stays, with her ticks
+  if (COL_PUT === p) { COL_PUT = null; closeSheet(); }
+}
+Object.assign(ACTIONS, {
+  'col-new': function () { openColName(''); },
+  'col-tab': function () { LIB.mode = 'collections'; go({ name: 'library' }); },
+  'col-name-save': function () { return saveColName(); },
+  'col-name-cancel': function () {
+    const d = COL_NAME; COL_NAME = null;
+    if (d && d.put && COL_PUT) paintColPut(); else closeSheet();
+  },
+  'col-menu': function () {
+    const c = colNow(); if (!c || COL_UI.writing) return;
+    sheet('<h3>' + esc(c.name) + '</h3><button type="button" class="btn tonal" data-act="col-rename">Rename</button>'
+      + (c.count ? '<button type="button" class="btn tonal" data-act="col-take">Take books out</button>' : '')
+      + '<button type="button" class="btn ghost" data-act="col-delete">Delete collection</button>'
+      + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button></div>');
+  },
+  'col-rename': function () { const c = colNow(); if (c && !COL_UI.writing) openColName(c.key); },
+  'col-take': function () { if (!COL_UI.writing) setColMode('out'); },
+  'col-delete': function () { return deleteCol(); },
+  'col-order': function () { openColOrder(); },
+  'col-sort': function (el) { setColSort(el.getAttribute('data-v') === 'mine' ? 'mine' : 'new'); },
+  'col-move': function () { if (!COL_UI.writing) setColMode('move'); },
+  'col-done': function () { setColMode(''); },
+  'col-up': function (el) { colMove(el, -1); },
+  'col-down': function (el) { colMove(el, 1); },
+  'col-out': function (el) { return takeOut(el); },
+  'col-pick': function (el) {   // changed in place, so a long list keeps its scroll
+    const c = colNow(), id = el.getAttribute('data-v'), i = COL_ADD.picks.indexOf(id);
+    if (!c || COL_ADD.busy) return;
+    haptic();
+    if (i >= 0) COL_ADD.picks.splice(i, 1); else COL_ADD.picks.push(id);
+    el.setAttribute('aria-pressed', String(i < 0));
+    COL_ADD.drawn = colAddListHtml(c);
+    paintColAdd();
+  },
+  'col-more': function () {   // on with the first new row
+    const n = document.querySelectorAll('#col-add-list .tick-row').length;
+    COL_ADD.max += COL_STEP;
+    paintColAdd();
+    const row = document.querySelectorAll('#col-add-list .tick-row')[n];
+    if (row) row.focus({ preventScroll: true });
+  },
+  'col-add-go': function () { return addToCol(); },
+  'col-put': function (el) {
+    const b = bookFromEl(el); if (!b) return;
+    const was = colList().filter(function (c) { return c.books.some(function (x) { return x.id === b.id; }); }).map(function (c) { return c.key; });
+    COL_PUT = { id: b.id, was: was, ticks: was.slice(), busy: false };
+    paintColPut();
+  },
+  'col-put-tick': function (el) {   // changed in place, so a long list keeps its scroll
+    const p = COL_PUT; if (!p || p.busy) return;
+    const k = el.getAttribute('data-v'), i = p.ticks.indexOf(k);
+    haptic();
+    if (i >= 0) p.ticks.splice(i, 1); else p.ticks.push(k);
+    el.setAttribute('aria-pressed', String(i < 0));
+  },
+  'col-put-new': function () { if (COL_PUT && !COL_PUT.busy) openColName('', true); },
+  'col-put-save': function () { return saveColPut(); }
+});
+
 // All five data sets have loaded once (books, sessions, open timers, notes, settings): daily backup, What's New.
 const allLoadedSet = new Set();
 let allLoaded = false;
@@ -11878,7 +12397,7 @@ function startWatchers() {
     watchOffs.push(Store.watch('notes', function (list) { S.notes = list; scheduleRender(); allReady('notes'); }));
     watchOffs.push(Store.watch('feedback', fbDelivered));   // not one of the five data sets: nothing waits for it
     watchOffs.push(Store.watchSettings(function (s, info) {
-      S.settings = s;
+      S.settings = s; colInfo();
       // The saved theme wins; nothing is written back. Defaults from a cache that hasn't heard from the
       // server yet don't count, so a fresh device keeps its own theme until the real settings arrive.
       if (!(info && info.pending) && s.theme !== themePref()) useThemePref(s.theme);
@@ -11930,7 +12449,7 @@ function leaveLibrary(mode) {
   RESTORE = { cloud: [], device: [] };
   keptGoing.clear(); lastForgotCheck = 0; snapFailedDay = '';
   NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; NEXT = null; SR_ADD = null; dropImport(); dropKindle(); dropHighlights();
-  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi(); YEAR_UI.y = 0; resetSpiceUi();
+  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; LIB.collection = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi(); YEAR_UI.y = 0; resetSpiceUi(); resetColUi();
   resetSettingsDrafts();
   route = { name: 'home' };
   afterHistory(function () { histReplace({ route: { name: 'home' } }); });   // after a closing sheet's own Back

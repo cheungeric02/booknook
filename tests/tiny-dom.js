@@ -16,6 +16,7 @@ module.exports = function tinyDom() {
     setAttribute(k, v) { this.attrs[k] = String(v); }
     get id() { return this.attrs.id || ''; }
     get disabled() { return 'disabled' in this.attrs; }
+    set disabled(on) { if (on) this.attrs.disabled = ''; else delete this.attrs.disabled; }
     get classList() {
       const me = this, list = function () { return (me.attrs.class || '').split(/\s+/).filter(Boolean); };
       return { contains: function (c) { return list().indexOf(c) >= 0; },
@@ -35,6 +36,8 @@ module.exports = function tinyDom() {
       if (where !== 'beforebegin') throw new Error(where);
       const p = this.parent; p.nodes.splice.apply(p.nodes, [p.nodes.indexOf(this), 0].concat(parse(h, p)));
     }
+    after(n) { n.remove(); const p = this.parent; p.nodes.splice(p.nodes.indexOf(this) + 1, 0, n); n.parent = p; }
+    before(n) { n.remove(); const p = this.parent; p.nodes.splice(p.nodes.indexOf(this), 0, n); n.parent = p; }
     remove() { this.parent.nodes.splice(this.parent.nodes.indexOf(this), 1); this.parent = null; }
     contains(n) { for (; n; n = n.parent) if (n === this) return true; return false; }
     closest(sel) { for (let n = this; n && n !== doc.root; n = n.parent) if (match(n, sel)) return n; return null; }

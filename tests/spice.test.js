@@ -157,7 +157,7 @@ test('spice colours and tap size', () => {
   assert.match(html, /\.pep\.on\{color:var\(--spice\)\}/);
 });
 test('book page: the Spice level card follows Status for every book; a tap saves, the same tap clears', async () => {
-  assert.match(html, /\+ head \+ about \+ progress \+ status \+ spice \+ details/);
+  assert.match(html, /\+ head \+ about \+ progress \+ status \+ spice \+ colCard\(b\) \+ details/);
   assert.match(html, /const spice = '<section class="card"><h3 id="bk-sp-l">Spice level<\/h3>' \+ spiceControl\(b\.spice, 'book-spice', 'bk-sp-l', b\.id\)\n    \+ \(Core\.timesRead\(b\) \? spiceWasHtml\(b\.spiceBefore, b\.spice\) : ''\) \+ romanceLink\(b, 'book-romance'\) \+ '<\/section>';/);
   const tap = async function (spice, v, fail) {
     const w = world([reading({ spice: spice })]); w.log.fail = fail;
