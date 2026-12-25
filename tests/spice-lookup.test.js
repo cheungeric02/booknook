@@ -55,7 +55,7 @@ function page(books, o) {
     Core: C, S: S, FIN: null, GATE: { mode: null }, route: { name: o.route || 'spice' }, fadeTimer: null, navPending: false, renderDirty: false, renderDay: '', editGroup: null, FOCUS_HOLD: '',
     SCREENS: {}, ACTIONS: {}, busy: new Set(), TITLES: { spice: 'Spice levels', library: 'Library' }, CSS: { escape: (x) => x }, document: dom.document, Date: FakeDate, console: { error: () => { t.logged = true; } },
     endStagger: () => {}, stopTick: () => {}, startTick: () => {}, isWide: () => false, wakeRelease: () => {}, feedbackBtn: () => '', haptic: () => {}, finBanner: () => '', header: (x) => '<h1>' + x + '</h1>',
-    localKey: () => T, keyToTs: () => T2, stopOpenForStatus: async (b) => { if (o.onStop) o.onStop(t, b); return false; }, openNextInSeries: () => false, holdFocus: () => {},
+    localKey: () => T, keyToTs: () => T2, stopOpenForStatus: async (b) => { if (o.onStop) o.onStop(t, b); return false; }, openNextInSeries: () => false, chFinished: () => {}, holdFocus: () => {},
     go: (r) => { t.routes.push(r); }, toast: (m) => { t.toasts.push(m); }, sheet: (h) => { host.innerHTML = h; }, closeSheet: () => { host.innerHTML = ''; },
     Store: { update: (col, id, patch) => {
       t.updates.push([id, plain(patch)]);

@@ -51,7 +51,7 @@ const entry = (name, sort, order) => ({ [k(name)]: { name: name, sort: sort || '
 // t.failBooks: ids whose saves are refused; t.failSet: settings saves are refused; t.backup: false = no backup can be made;
 // t.hold: every save, and the library's news of it, waits for t.go().
 function page(books, info, at) {
-  const dom = tinyDom(), t = { toasts: [], scrolls: [], updates: [], sets: [], log: [], whole: 0, failBooks: [], failSet: false, backup: true, hold: false, waiting: [], stack: [], stored: info || {} };
+  const dom = tinyDom(), t = { toasts: [], scrolls: [], follows: [], updates: [], sets: [], log: [], whole: 0, failBooks: [], failSet: false, backup: true, hold: false, waiting: [], stack: [], stored: info || {} };
   dom.root.innerHTML = '<main id="app"></main><div id="sheet"></div>';
   const app = dom.document.getElementById('app'), host = dom.document.getElementById('sheet');
   const put = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(app), 'innerHTML');
@@ -67,7 +67,7 @@ function page(books, info, at) {
     SCREENS: {}, ACTIONS: {}, busy: new Set(), CSS: { escape: (x) => x }, document: dom.document, Date: FakeDate, console: { error: () => { t.logged = true; } }, setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 1)), clearTimeout: clearTimeout,
     endStagger: () => {}, stopTick: () => {}, startTick: () => {}, isWide: () => false, wakeRelease: () => {}, feedbackBtn: () => '', haptic: () => {}, header: (x, extra) => '<h1>' + x + '</h1>' + (extra || ''), localKey: () => '2026-12-25',
     reduceMQ: null, window: { scrollBy: (o) => { t.scrolls.push(plain(o)); } }, seriesNow: () => ({}), yearShown: () => 2026, libSeriesHtml: () => '', liveState: () => ({ books: S.books }), requestRender: () => ctx.render(), afterHistory: (f) => f(), histReplace: (s) => { t.replaced = plain(s); },
-    holdLibrary: (f) => f(), backupFirst: async (why) => { t.log.push('backup:' + why); return t.backup; },
+    chFollow: (by, moves) => { t.follows.push([by, plain(moves)]); }, holdLibrary: (f) => f(), backupFirst: async (why) => { t.log.push('backup:' + why); return t.backup; },
     toast: (m) => { t.toasts.push(m); }, sheet: (h) => { if (ctx.sheetResolve) { const r = ctx.sheetResolve; ctx.sheetResolve = null; r(false); } host.innerHTML = '<div class="sheet">' + h + '</div>'; t.open = true; }, closeSheet: () => { t.open = false; }, sheetOpen: () => !!t.open,
     go: (r) => { if (ctx.sameRoute(r, ctx.route)) return; t.stack.push(ctx.route); t.show(r); }, history: { back: () => { t.backs = (t.backs || 0) + 1; if (t.stack.length) t.show(t.stack.pop()); } },
     Store: {
@@ -330,13 +330,14 @@ test('rename: backup, the new entry, the books, then the old entry; the page, Ba
   assert.deepEqual(plain(t.stored), entry('Warm ones', 'mine', ['e', 'd', 'c', 'b', 'a'])); assert.deepEqual(t.updates[0][1], { collections: ['Warm ones'], collectionAt: { 'c:warm ones': NOW - D } });
   assert.deepEqual(plain(t.ctx.route), { name: 'collection', id: 'c:warm ones' }); assert.deepEqual(t.replaced, { route: { name: 'collection', id: 'c:warm ones' } }); assert.equal(t.$('#app h1').textContent, 'Warm ones'); assert.equal(t.ids(), 'e,d,c,b,a');
   assert.equal(t.open, false); assert.deepEqual(t.toasts, ['Renamed to Warm ones. A backup was saved first.']); assert.equal(t.ctx.libColKey(), 'c:warm ones');
+  assert.deepEqual(t.follows, [['collection', [['c:cosy ones', 'c:warm ones']]]], 'its challenges follow (2.12)');
   t.show({ name: 'collection', id: 'c:cosy ones' }); assert.equal(t.$('#app h1').textContent, 'Warm ones', 'an older page in the history finds it');
   assert.equal(C.backupNote('2026-12-25-pre-restore-143205', 'collections'), ' · before collection changes at 14:32:05');
 });
 test('rename: only the capitals, the same name, one that is taken, there and back', async () => {
   const t = inside(FIVE().concat(bk('z', {}, { Warm: 1 })), {}, 'Cosy ones');
   await rename(t, 'COSY ones'); assert.deepEqual(plain(t.stored), entry('COSY ones')); assert.deepEqual(t.of('a'), ['COSY ones']); assert.ok(!t.log.some((x) => /^drop/.test(x))); assert.equal(t.$('#app h1').textContent, 'COSY ones');
-  const n = t.log.length; await rename(t, 'COSY ones'); assert.equal(t.log.length, n, 'nothing to do'); assert.equal(t.open, false);
+  assert.deepEqual(t.follows, [], 'the same collection'); const n = t.log.length; await rename(t, 'COSY ones'); assert.equal(t.log.length, n, 'nothing to do'); assert.equal(t.open, false);
   await rename(t, 'warm'); assert.equal(t.err(), TAKEN); assert.ok(t.open); assert.equal(t.log.length, n); t.click(t.act('col-name-cancel'));
   await rename(t, 'Beta'); await rename(t, 'Cosy ones'); assert.deepEqual(t.of('e'), ['Cosy ones']); assert.deepEqual(Object.keys(t.stored), ['c:cosy ones']); assert.equal(t.ids(), 'a,b,c,d,e');
 });
@@ -348,7 +349,7 @@ test('rename without a backup changes nothing and keeps her text', async () => {
 });
 test('rename: a book that fails stays in the old one, which stays; the same rename again finishes it', async () => {
   const t = inside(FIVE(), entry('Cosy ones', 'mine', ['e', 'd', 'c', 'b', 'a']), 'Cosy ones'); t.failBooks = ['b', 'c']; await rename(t, 'Warm');
-  assert.deepEqual(t.toasts, ["Couldn't save 2 books. Try again."]); assert.deepEqual(Object.keys(t.stored).sort(), ['c:cosy ones', 'c:warm']); assert.deepEqual(t.of('b'), ['Cosy ones']); assert.equal(t.ids(), 'c,b'); assert.ok(t.open);
+  assert.deepEqual(t.toasts, ["Couldn't save 2 books. Try again."]); assert.deepEqual(Object.keys(t.stored).sort(), ['c:cosy ones', 'c:warm']); assert.deepEqual(t.of('b'), ['Cosy ones']); assert.equal(t.ids(), 'c,b'); assert.ok(t.open); assert.deepEqual(t.follows, []);
   t.failBooks = []; t.click(t.act('col-name-save')); await flush();
   assert.deepEqual(plain(t.stored), entry('Warm', 'mine', ['e', 'd', 'c', 'b', 'a'])); assert.equal(t.ids(), 'e,d,c,b,a'); assert.equal(t.$('#app h1').textContent, 'Warm');
 });
@@ -400,9 +401,8 @@ test('sign-out drops every draft; an answer that comes late changes nothing', as
   assert.equal(t.app.innerHTML, '<p>gate</p>'); assert.deepEqual(t.toasts, []); assert.equal(t.backs, undefined); assert.equal(t.updates.length, 0);
   assert.deepEqual(plain([ui.mode, ui.pick, ui.wait, ui.moved, ui.redo, ui.writing, ui.hold, t.ctx.COL_ADD.q, t.ctx.COL_ADD.picks, t.ctx.COL_ADD.busy, t.ctx.COL_NAME, t.ctx.COL_PUT]), ['', '', {}, {}, null, false, '', '', [], false, null, null]);
 });
-test('routes, titles, the watcher, version', () => {
+test('routes, titles, the watcher, the patch note', () => {
   assert.match(html, /const ROUTES = \[[^\]]*'collection', 'coladd'[^\]]*\]/); assert.match(html, /const TITLES = \{[^\n]*collection: 'Collection', coladd: 'Add books'/); assert.match(uiFn('startWatchers'), /S\.settings = s; colInfo\(\);/);
-  assert.match(html, /const APP_VERSION = 30;/); assert.match(fs.readFileSync('sw.js', 'utf8'), /'booknook-v30'/);
-  assert.match(html, /const PATCH_NOTES = \[\n  \{v:30, ver:'2\.11', date:'2026-12-25', title:'Collections', notes:\['Make your own lists, like Comfort rereads\. Find them in Library → Collections\.','Add a book to a collection from its page, or tick several at once inside the collection\.','Sort a collection by newest added, or put the books in your own order\.','Collections you had in Bookmory are already there\.'\]\},\n/);
+  assert.match(html, /\n  \{v:30, ver:'2\.11', date:'2026-12-25', title:'Collections', notes:\['Make your own lists, like Comfort rereads\. Find them in Library → Collections\.','Add a book to a collection from its page, or tick several at once inside the collection\.','Sort a collection by newest added, or put the books in your own order\.','Collections you had in Bookmory are already there\.'\]\},\n/);
   for (const c of ['iconbtn', 'btn.small', 'chip', 'seg button']) assert.match(html, new RegExp('\\.' + c.replace('.', '\\.') + '\\{[^}]*(?:min-)?height:44px'), c + ' is a 44px target');
 });

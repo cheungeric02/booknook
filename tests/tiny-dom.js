@@ -17,9 +17,12 @@ module.exports = function tinyDom() {
     get id() { return this.attrs.id || ''; }
     get disabled() { return 'disabled' in this.attrs; }
     set disabled(on) { if (on) this.attrs.disabled = ''; else delete this.attrs.disabled; }
+    get hidden() { return 'hidden' in this.attrs; }
+    set hidden(on) { if (on) this.attrs.hidden = ''; else delete this.attrs.hidden; }
     get classList() {
       const me = this, list = function () { return (me.attrs.class || '').split(/\s+/).filter(Boolean); };
       return { contains: function (c) { return list().indexOf(c) >= 0; },
+        add: function (c) { this.toggle(c, true); }, remove: function (c) { this.toggle(c, false); },
         toggle: function (c, on) { me.attrs.class = list().filter(function (x) { return x !== c; }).concat(on ? [c] : []).join(' '); return on; } };
     }
     get textContent() { return this.nodes.map(function (n) { return n instanceof El ? n.textContent : n; }).join(''); }
@@ -58,6 +61,7 @@ module.exports = function tinyDom() {
     querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
     getBoundingClientRect() { return { top: 0, bottom: 0 }; }   // no layout: a test that needs one puts its own here
     focus() { if (!this.disabled) doc.active = this; }
+    blur() { if (doc.active === this) doc.active = null; }
   }
   function match(e, sel) {
     const bits = sel.match(/\[[^\]]*\]|[.#]?[\w-]+/g);

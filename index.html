@@ -815,6 +815,71 @@ textarea.hil-box{min-height:64px}
 #col-name-err:empty{display:none}
 .col-chip{flex:0 1 auto;max-width:100%;min-width:0;text-align:left;overflow-wrap:anywhere}
 
+/* Challenges (2.12): the rings, one opened with its shelf, setting one up, the card on Home, "Challenge complete" */
+.confirm-text,.toast,.ch-name{overflow-wrap:anywhere}
+.ch-new{width:100%;margin:2px 0 18px}
+.empty .ch-new{width:auto}
+.ch-h{margin:24px 0 10px}
+.ch-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.ch-tile{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:18px 12px 16px;border-radius:20px;background:var(--surface);border:1px solid var(--line);text-align:center}
+.ch-tile b{max-width:100%;font-family:var(--serif);font-size:18px;font-weight:600;line-height:1.15;overflow-wrap:anywhere}
+.ch-ring{position:relative;display:grid;place-items:center}
+.ch-ring svg{display:block;transform:rotate(-90deg)}
+.ch-ring>span{position:absolute;text-align:center;font-family:var(--serif);font-weight:700;line-height:1;font-variant-numeric:lining-nums tabular-nums}
+.ch-ring i{display:block;margin-top:4px;font:500 12px var(--sans);color:var(--muted)}
+.ch-hero{display:grid;place-items:center;margin:8px 0 16px}
+.ch-miss{align-items:flex-start;margin-top:14px;overflow-wrap:anywhere}
+.ch-act{margin:18px 0 6px}
+/* The shelf: every spot has its own piece of the plank, so a row is one plank however many are across */
+.ch-shelf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.ch-spot{display:flex;flex-direction:column;min-width:0;padding-top:14px}
+.ch-in{flex:1;display:flex;align-items:flex-end;padding:0 5px}
+.ch-in .cover{align-self:flex-end;width:100%;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.ch-gap{flex:none;width:100%;aspect-ratio:2/3;border:1.5px dashed var(--muted);border-bottom:0;border-radius:4px 8px 0 0;opacity:.55}
+.ch-plank{flex:none;height:18px;background:linear-gradient(var(--wood1),var(--wood2) 10px,rgba(0,0,0,.25) 10px,transparent)}
+.ch-cap{flex:none;height:34px;padding:0 4px;font-size:13px;line-height:17px;text-align:center;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ch-more{margin-top:6px}
+@media (max-width:599.98px){ .ch-spot.not4{display:none} }
+@media (min-width:600px){
+  .ch-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ch-shelf{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .ch-spot.not6{display:none}
+}
+.ch-hint{margin:-4px 0 10px}
+.ch-strip{display:flex;align-items:flex-start;gap:12px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
+.ch-strip::-webkit-scrollbar{display:none}
+.ch-strip button{flex:none;display:block;width:92px;text-align:left}
+.ch-strip .cover{width:92px}
+.ch-strip .t{display:block;margin-top:6px;font-size:13px;line-height:1.25;overflow-wrap:anywhere}
+.ch-ser{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;border-top:1px solid var(--line)}
+.ch-ser-go{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:52px;padding:10px 0;text-align:left;overflow-wrap:anywhere}
+/* Home: one small book per spot */
+.ch-row{display:block;width:100%;min-height:48px;padding:10px 0;text-align:left}
+.ch-row+.ch-row{border-top:1px solid var(--line)}
+.ch-t{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.ch-t b{min-width:0;font-family:var(--serif);font-size:17px;font-weight:600;line-height:1.15;overflow-wrap:anywhere}
+.ch-n{flex:none;font-family:var(--serif);font-size:17px;font-weight:700;color:var(--brass);font-variant-numeric:lining-nums tabular-nums}
+.ch-n i{font-style:normal;font-size:15px;color:var(--muted)}
+.ch-mini{display:flex;gap:3px;margin-top:7px}
+.ch-mini span{flex:1;height:16px;max-width:26px;border-radius:2px 3px 0 0;border:1px dashed var(--muted);border-bottom:2px solid var(--wood1)}
+.ch-mini span.on{background:var(--green);border-color:var(--green);border-bottom-color:var(--wood1)}
+.ch-bar{display:block;margin-top:10px}
+/* Setting one up */
+#ch-form [hidden]{display:none}
+.ch-q{margin-bottom:12px}
+.ch-vals{display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
+.ch-vals .chip{flex:0 1 auto;max-width:100%;min-width:0;text-align:left;overflow-wrap:anywhere}
+.ch-step{display:flex;align-items:center;justify-content:center;gap:22px}
+.ch-step .iconbtn{font-size:24px}
+.ch-num{width:104px;padding:0 4px;border-color:transparent;background:transparent;font-family:var(--serif);font-size:44px;font-weight:700;line-height:1.1;text-align:center;font-variant-numeric:lining-nums tabular-nums}
+.ch-err:empty{display:none}
+.ch-foot .sub{flex:1 1 100%;text-align:center}
+.upd.ch-won{border-radius:24px}
+.ch-won span{min-width:0;overflow-wrap:anywhere}
+.ch-won .btn{flex:none}
+body:has(#upd) .ch-won{bottom:calc(156px + env(safe-area-inset-bottom))}   /* above "New version ready" */
+@media (min-width:701px){ body:has(#upd) .ch-won{bottom:92px} }
+
 /* "New version ready" banner (service worker update); toast and Add button move up while it shows */
 .upd{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:35;width:max-content;max-width:calc(100% - 24px);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 18px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.35);font-weight:500}
 body:has(.timer-screen) .upd{display:none}   /* never over the always-dark timer; back when it closes */
@@ -845,8 +910,9 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 30;
+const APP_VERSION = 31;
 const PATCH_NOTES = [
+  {v:31, ver:'2.12', date:'2026-12-25', title:'Reading challenges', notes:['Set your own reading challenges, like 12 fantasy books in 2027 or finish 3 series. Find them in Stats → Challenges.','Books count by themselves from their tags, series, collections, authors and finish dates.','Open a challenge to see the books that counted and what could count next.','For a series to count, add how many books it has on its Series page.']},
   {v:30, ver:'2.11', date:'2026-12-25', title:'Collections', notes:['Make your own lists, like Comfort rereads. Find them in Library → Collections.','Add a book to a collection from its page, or tick several at once inside the collection.','Sort a collection by newest added, or put the books in your own order.','Collections you had in Bookmory are already there.']},
   {v:29, ver:'2.10', date:'2026-12-24', title:'Spice levels', notes:['Look a book\'s spice level up on romance.io, from its page or when you finish it.','Change the level after reading and Book Nook still shows what it was before.','See peppers in your Library, filter by spice, and rate your unrated books in one list.']},
   {v:28, ver:'2.9', date:'2026-12-24', title:'Kindle highlights', notes:['Bring your Kindle highlights into Book Nook: copy a book\'s highlights from Amazon\'s notebook page and paste them in.','Find it under All notes, or on a Kindle book\'s page. Colours and your own Kindle notes come along.','Paste the same book again any time. Only new highlights are added.']},
@@ -4873,8 +4939,8 @@ const GATE = { mode: TEST_MODE ? null : 'loading' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
-const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'kindle', 'highlights', 'tags', 'series', 'seriesmgr', 'year', 'spice', 'collection', 'coladd', 'soon'];
-const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', kindle: 'Kindle books', highlights: 'Kindle highlights', tags: 'Tags', series: 'Series', seriesmgr: 'Series', year: 'Year in Books', spice: 'Spice levels', collection: 'Collection', coladd: 'Add books', soon: 'Coming soon' };
+const ROUTES = ['home', 'library', 'calendar', 'stats', 'book', 'timer', 'settings', 'add', 'edit', 'notes', 'import', 'kindle', 'highlights', 'tags', 'series', 'seriesmgr', 'year', 'spice', 'collection', 'coladd', 'challenges', 'challenge', 'chedit', 'soon'];
+const TITLES = { home: 'Book Nook', library: 'Library', calendar: 'Calendar', stats: 'Stats', book: 'Book', timer: 'Timer', settings: 'Settings', add: 'Add a book', edit: 'Edit book', notes: 'All notes', import: 'Import from Bookmory', kindle: 'Kindle books', highlights: 'Kindle highlights', tags: 'Tags', series: 'Series', seriesmgr: 'Series', year: 'Year in Books', spice: 'Spice levels', collection: 'Collection', coladd: 'Add books', challenges: 'Challenges', challenge: 'Challenge', chedit: 'New challenge', soon: 'Coming soon' };
 let IMP = null;   // the pending Bookmory import: in memory only (a reload drops it)
 let KIN = null;   // the Kindle screenshots being added (2.8): in memory only
 let HIL = null;   // the Kindle highlights being added (2.9): in memory only
@@ -4979,6 +5045,7 @@ function hideSheet() {
   host.classList.remove('open');
   clearTimeout(host._timer);
   host._timer = setTimeout(function () { host.innerHTML = ''; }, durMs('--dur-2'));   // the sheet slides down over --dur-2
+  if (CH_UI.won.length) setTimeout(chShowWon, durMs('--dur-2'));   // a completed challenge waited for it
 }
 // Close from the UI (buttons, scrim, Escape, after saving): also pops the sheet's history entry.
 function closeSheet() {
@@ -5173,6 +5240,7 @@ function showRoute(r, kind) {
   if (r.name === 'spice' && route.name !== 'spice') resetSpiceUi();   // opened again: the books rated last time are gone
   if (r.name === 'collection' && !sameRoute(r, route)) { COL_UI.mode = ''; COL_UI.pick = ''; if (!COL_UI.writing) COL_UI.hold = ''; }   // moving and taking out end with the visit
   if (r.name === 'coladd' && !sameRoute(r, route)) resetColAdd();
+  if (r.name === 'challenge' && !sameRoute(r, route)) CH_UI.hold = '';
   if (route.name === 'import' && r.name !== 'import' && IMP && IMP.phase !== 'writing') dropImport();   // a pending import never outlives its screen
   if (route.name === 'kindle' && r.name !== 'kindle' && KIN && KIN.phase === 'done') dropKindle();   // finished: next time starts fresh. Anything else is kept
   if (live) keepScroll(from);
@@ -7017,16 +7085,18 @@ Object.assign(ACTIONS, {
     const b = S.booksById[FIN.bookId]; if (!b) { FIN = null; closeSheet(); return; }
     const f = FIN, now = Date.now();
     el.disabled = true;
-    let stopped = false, patch = null;
+    let stopped = false, patch = null, before = null;
     try {
       stopped = await stopOpenForStatus(b, Core.total(b));   // R2: a running timer is saved at the end of the book first
       patch = Core.finishRead(b, { rating: f.rating, review: f.review.trim(), finish: keyToTs(f.finish) || now }, now);
       if (f.spiceTouched) patch.spice = f.spice;   // untouched: a level set meanwhile on another device stays
       const live = Core.normalizeBook(S.booksById[b.id] || b), was = Core.spiceWas(live);   // as stored now, not as the sheet was opened
       if (was !== live.spiceBefore) patch.spiceBefore = was;   // the first finish keeps the level from before it
+      before = S.books;
       await Store.update('books', b.id, patch);
     } catch (err) { console.error(err); toast('Couldn\'t save. Try again.'); el.disabled = false; return; }
     FIN = null;
+    chFinished(b.id, patch, before);   // "Challenge complete" comes once the sheet has closed
     if (openNextInSeries(b.id, patch, stopped)) return;
     closeSheet(); toast(stopped ? 'Timer stopped and saved. Finished! Nicely done.' : 'Finished! Nicely done.');
   },
@@ -7808,7 +7878,7 @@ SCREENS.home = function () {
     : '<button type="button" class="btn tonal" data-act="home-tick"' + busyAttr('home-tick') + '>✓ I read today</button><span class="sub">for untimed reading</span>') + '</div>';
   const picker = '<button type="button" class="btn ghost picker-btn" data-act="home-picker" data-o="picker">What should I read next?</button>';
   return top + homeReview() + homeNudge(now) + '<div class="home-grid"><div class="home-main">' + homeOutNow(todayKey) + homeHero(h, now) + homeShelves(h, now) + today + picker + '</div>'
-    + '<aside class="home-side">' + homeTiles(now, todayKey, readSet) + homeWeek(todayKey, readSet, Core.streak(S.sessions, st, now).rest, st.weekStart) + homeHighlights(todayKey) + '</aside></div>';
+    + '<aside class="home-side">' + homeTiles(now, todayKey, readSet) + homeChallenges() + homeWeek(todayKey, readSet, Core.streak(S.sessions, st, now).rest, st.weekStart) + homeHighlights(todayKey) + '</aside></div>';
 };
 
 // -- Coming soon page (2.3): month by month, soonest first; year-only books after that year's months --
@@ -8300,12 +8370,12 @@ function statsRangeHtml() {
 SCREENS.stats = function () {
   if (!S.user) return header(TITLES.stats) + '<p class="status">Loading…</p>';
   if (!S.books.length && !S.sessions.length) {
-    return header(TITLES.stats) + pipEmpty(ART.pipNap, 'No stats yet', 'Add a book and time your reading. Your numbers will grow here.');
+    return header(TITLES.stats) + chStatsCard() + pipEmpty(ART.pipNap, 'No stats yet', 'Add a book and time your reading. Your numbers will grow here.');
   }
   const now = Date.now(), st = S.settings, todayKey = Core.dayKey(now, st.dayEndsHour);
   const range = Core.statsRange(STATS_UI.range, now, STATS_UI.from, STATS_UI.to);
   const s = Core.stats(S.books, S.sessions, st, range), approx = Core.pagesApprox(S.sessions, range);
-  const top = header(TITLES.stats) + statsRangeHtml() + yearStatsCard();
+  const top = header(TITLES.stats) + statsRangeHtml() + yearStatsCard() + chStatsCard();
   if (!s.sessions && !s.booksFinished) {
     return top + (STATS_UI.range === 'year' ? goalCard(now) : '') + pipEmpty(ART.pipEdge, 'Nothing here yet', 'No reading or finished books in this range. Try a wider one.');
   }
@@ -8750,6 +8820,7 @@ document.addEventListener('input', function (e) {
   if (t.id === 'col-q') { COL_ADD.q = t.value; COL_ADD.max = COL_STEP; clearTimeout(COL_ADD.timer); COL_ADD.timer = setTimeout(paintColAdd, 200); return; }
   if (t.id === 'col-name') { if (COL_NAME) COL_NAME.v = t.value; const err = document.getElementById('col-name-err'); if (err) err.textContent = ''; return; }
   if (t.id === 'sr-total') { SERIES_UI.total = t.value; return; }
+  if (/^ch-(q|number|from|to|name)$/.test(t.id)) { chTyped(t.id, t.value); return; }
   if (t.hasAttribute('data-imp-pos')) { if (IMP) IMP.pages[t.getAttribute('data-imp-pos')] = t.value; return; }
   if (t.hasAttribute('data-sr-add-num')) { srAddNumTyped(t); return; }
   const d = t.getAttribute('data-draft');
@@ -11186,6 +11257,7 @@ async function writeTagChanges(changes) {
   else {
     toast(!r.todo ? 'Nothing needed changing.' : r.failed ? 'Couldn\'t save ' + nounCount(r.failed, 'book', 'books') + '. Try again.'
       : 'Updated ' + nounCount(r.done, 'book', 'books') + '. A backup was saved first.');
+    if (!r.failed) chFollow('tag', Object.entries(changes));
     if (!r.failed) TAGS_UI.sel = [];   // on a partial failure keep the selection so "Try again" is one tap away
   }
   render();
@@ -11310,6 +11382,8 @@ function fbWhere() {
     if (name === 'series') { const s = seriesNow().name; return s ? 'Series · ' + s : TITLES.series; }
     if (name === 'collection' || name === 'coladd') { const c = colNow(); return TITLES[name] + (c ? ' · ' + c.name : ''); }
     if (name === 'year') return TITLES.year + ' · ' + yearShown();
+    if (name === 'challenge') { const v = chNow(); return TITLES.challenge + (v ? ' · ' + v.name : ''); }
+    if (name === 'chedit' && route.id) return 'Change challenge';
   } catch (e) { console.error(e); }
   return TITLES[name] || name;
 }
@@ -11858,7 +11932,7 @@ async function saveSmRename() {
   const text = (merge ? 'Merge into "' : 'Rename to "') + to + '" on ' + nounCount(ids.length, 'book', 'books') + '?';
   if (!(await confirmSheet(text, 'Change'))) return;
   return writeSeriesPlan(function (books) { return mapPlan(Core.seriesRenamePlan(books, changes), function (v) { return { series: v }; }); },
-    function () { SM_UI.sel = []; moveSeriesTotals(oldKeys, newKey); });
+    function () { SM_UI.sel = []; moveSeriesTotals(oldKeys, newKey); chFollow('series', oldKeys.map(function (k) { return [k, to]; })); });
 }
 function mapPlan(plan, fn) { const out = {}; Object.keys(plan).forEach(function (id) { out[id] = fn(plan[id]); }); return out; }
 // After a rename or merge saved every book: a "Books in series" total moves to the new name (the larger one wins).
@@ -12386,6 +12460,7 @@ async function renameCol(c, name, d) {
     if (hasProp(colInfo(), from)) left = await colSave(from, null);
     if (S.user !== who) return;
     COL_UI.redo = null;
+    chFollow('collection', [[from, to]]);
   }
   COL_UI.writing = false; COL_UI.hold = '';
   colNameBusy(d, false);
@@ -12601,6 +12676,470 @@ function allReady(k) {
 }
 document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') maybeSnapshot(); });
 
+// ---- Challenges (2.12): reading goals she sets herself ----
+// Stats → Challenges (route 'challenges': a ring each), one opened (route { name: 'challenge', id }), setting one up or changing it
+// (route 'chedit', id = the one to change), the card on Home, the row on Stats and the "Challenge complete" message. Core counts
+// from the library every time; the only thing written here is settings.challenges.
+// CH_UI: wait = entries the library hasn't caught up with yet, id -> {v, saved} (v null: deleted); drawn = the html the open page was
+// made from; hold = the id whose page stays as it is while it is being deleted; won = completed ones to tell her about; timer = for that.
+const CH_UI = { wait: {}, drawn: '', hold: '', won: [], timer: null };
+let CH_FORM = null;    // the form's draft, see chForm
+let chFormNo = 0;
+const CH_SHAPES = 25;  // Home: up to here one small book per spot, above it a bar
+const CH_SPOTS = 12;   // one opened: how many spots its shelf shows when there are more to go
+const CH_CHIPS = 12;   // the form: how many tags, authors… before there is a search box
+function resetChUi() {
+  chHideWon();
+  CH_UI.wait = {}; CH_UI.drawn = ''; CH_UI.hold = ''; CH_UI.won = []; CH_FORM = null;
+}
+// settings.challenges with her latest changes on top. Also called when settings arrive, so nothing waits for a value that came and went.
+function chAll() {
+  const now = S.settings.challenges, all = Object.assign({}, now);
+  Object.keys(CH_UI.wait).forEach(function (id) {
+    const w = CH_UI.wait[id], have = hasProp(now, id) ? now[id] : null;
+    if (w.saved && JSON.stringify(have) === JSON.stringify(w.v)) { delete CH_UI.wait[id]; return; }   // the library has it now
+    if (w.v) all[id] = w.v; else delete all[id];
+  });
+  return all;
+}
+// Saves one whole entry (null deletes it); it counts at once. Resolves false when it could not be saved.
+function chSave(id, entry) {
+  const w = { v: entry ? Core.normalizeChallenge(entry) : null, saved: false };
+  CH_UI.wait[id] = w;
+  return Promise.resolve().then(function () { return Store.mergeSetting('challenges', id, w.v); }).then(function () { w.saved = true; if (S.user) chAll(); return true; }, function (err) {
+    console.error(err);
+    if (CH_UI.wait[id] === w) delete CH_UI.wait[id];   // back to what is stored
+    return false;
+  });
+}
+// After a tag, series or collection was renamed or merged: the challenges that count it follow. moves: [[old, new]], as stored; a new
+// name '' (deleted) leaves its challenges as they are. One that can't be saved says on its page that its tag is gone.
+function chFollow(by, moves) {
+  const all = chAll(), to = new Map();
+  moves.forEach(function (m) { if (m[1]) to.set(m[1], (to.get(m[1]) || []).concat(m[0])); });
+  to.forEach(function (old, n) {
+    const hit = Core.challengeRename(all, by, old, n);
+    Object.keys(hit).forEach(function (id) { chSave(id, hit[id]).then(function (ok) { if (!ok && S.user) requestRender(); }); });
+  });
+}
+function chToday() { return Core.dayKey(Date.now(), 0); }   // calendar days, whatever dayEndsHour is
+function chDay(key) { return shortDate(keyToTs(key)); }
+function chTitle(c) { return Core.challengeTitle(c, c.by === 'collection' ? colList() : null); }
+// One challenge with all its screens need: {id, c: its entry, items: what counted, st: Core.challengeState, name}.
+function chView(id, c) {
+  const items = Core.challengeBooks(c, S.books, S.settings.seriesInfo);
+  return { id: id, c: c, items: items, st: Core.challengeState(c, items, chToday()), name: chTitle(c) };
+}
+function chViews(keep) {   // keep(entry): only those; the ones ending soonest first
+  const all = chAll();
+  return Object.keys(all).filter(function (id) { return !keep || keep(all[id]); }).map(function (id) { return chView(id, all[id]); }).sort(function (a, b) {
+    return a.c.to !== b.c.to ? (a.c.to < b.c.to ? -1 : 1) : a.c.createdAt - b.c.createdAt || (a.id < b.id ? -1 : 1);
+  });
+}
+function chNow() { const all = chAll(), id = route.id || ''; return hasProp(all, id) ? chView(id, all[id]) : null; }
+function chCountLabel(v) { return v.st.count + ' of ' + v.st.target + (v.c.kind === 'series' ? ' series' : v.st.target === 1 ? ' book' : ' books'); }
+function chPace(st) { return st.delta < 0 ? -st.delta + ' behind' : st.delta > 0 ? st.delta + ' ahead' : 'On track'; }
+function chLine(v) {
+  const s = v.st;
+  return s.state === 'soon' ? 'Starts in ' + nounCount(s.daysToStart, 'day', 'days') : s.state === 'past' ? 'Ended ' + chDay(v.c.to) : s.state === 'done' ? 'Complete'
+    : chPace(s) + ' · ' + (s.daysLeft === 1 ? 'Last day' : s.daysLeft + ' days left');
+}
+function chRing(v, size, width) {
+  const n = v.st.count, part = Math.min(1, n / v.st.target), at = size / 2, r = (size - width) / 2, round = 2 * Math.PI * r;
+  const arc = function (color, dash) { return '<circle cx="' + at + '" cy="' + at + '" r="' + r + '" fill="none" stroke="var(' + color + ')" stroke-width="' + width + '"' + dash + '/>'; };
+  return '<span class="ch-ring" role="img" aria-label="' + chCountLabel(v) + '"><svg width="' + size + '" height="' + size + '" aria-hidden="true">' + arc('--surface2', '')
+    + (part ? arc(part >= 1 ? '--brass' : '--green', ' stroke-linecap="round" stroke-dasharray="' + (round * part).toFixed(1) + ' ' + (round + 5).toFixed(1) + '"') : '')
+    + '</svg><span style="font-size:' + Math.round(size * .27) + 'px">' + n + '<i>of ' + v.st.target + '</i></span></span>';
+}
+// -- Home and Stats --
+function homeChallenges() {
+  const today = chToday();
+  const on = chViews(function (c) { return c.from <= today && c.to >= today; }).filter(function (v) { return v.st.state === 'on'; }).slice(0, 3);
+  if (!on.length) return '';
+  return '<section class="card ch-home" data-o="tiles"><div class="card-h"><h3>Challenges</h3><button type="button" class="btn ghost small" data-go="challenges" aria-label="See all challenges">See all</button></div><div>'
+    + on.map(function (v) {
+      const n = v.st.count, max = v.st.target;
+      let fill = '';
+      if (max > CH_SHAPES) fill = '<span class="bar ch-bar"><span style="width:' + (n / max * 100).toFixed(1) + '%"></span></span>';
+      else { for (let i = 0; i < max; i++) fill += i < n ? '<span class="on"></span>' : '<span></span>'; fill = '<span class="ch-mini">' + fill + '</span>'; }
+      return '<button type="button" class="ch-row" data-go="challenge" data-id="' + esc(v.id) + '" aria-label="' + esc(v.name + ', ' + chCountLabel(v)) + '"><span class="ch-t"><b>' + esc(v.name) + '</b>'
+        + '<span class="ch-n">' + n + '<i> of ' + max + '</i></span></span>' + fill + '</button>';
+    }).join('') + '</div></section>';
+}
+function chStatsCard() {
+  const list = chViews(), of = function (s) { return list.filter(function (v) { return v.st.state === s; }).length; };
+  const on = of('on'), soon = of('soon');
+  return '<button type="button" class="card yib-card" data-go="challenges"><span class="yib-card-t"><strong>Challenges</strong><span class="sub">'
+    + (on ? on + ' going' : soon ? soon + ' coming up' : 'Set your own reading goals') + '</span></span><span class="yib-chev" aria-hidden="true">›</span></button>';
+}
+// -- the list --
+function chNewBtn() { return '<button type="button" class="btn tonal ch-new" data-act="ch-new" data-focus-key="ch-new">' + icon('plus', 20) + 'New challenge</button>'; }
+function chListHtml() {
+  const head = backHeader(TITLES.challenges);
+  if (!S.user) return head + '<p class="status">Loading…</p>';
+  const list = chViews();
+  if (!list.length) {
+    return head + '<div class="empty"><div class="empty-pip">' + ART.pipRead + '</div><h2>No challenges yet</h2><p>Set your own reading goals, like 12 fantasy books this year.</p>' + chNewBtn() + '</div>';
+  }
+  const part = function (title, state, newest) {
+    const some = list.filter(function (v) { return v.st.state === state; });
+    if (!some.length) return '';
+    if (newest) some.reverse();
+    return (title ? '<h2 class="ch-h">' + title + '</h2>' : '') + '<div class="ch-tiles">' + some.map(function (v) {
+      const line = chLine(v);
+      return '<button type="button" class="ch-tile" data-go="challenge" data-id="' + esc(v.id) + '" aria-label="' + esc(v.name + ', ' + chCountLabel(v) + ', ' + line) + '">' + chRing(v, 104, 11)
+        + '<b>' + esc(v.name) + '</b><span class="sub">' + esc(line) + '</span></button>';
+    }).join('') + '</div>';
+  };
+  return head + chNewBtn() + part('', 'on') + part('Coming up', 'soon') + part('Completed', 'done', true) + part('Past', 'past', true);
+}
+// -- one opened --
+function chGoneHtml() {
+  return backHeader(TITLES.challenge) + (S.user && dataReady ? '<div class="empty"><p>This challenge isn\'t here any more.</p>'
+    + '<button type="button" class="btn tonal" data-go="challenges">See your challenges</button></div>' : '<p class="status">Loading…</p>');
+}
+// Every book that counted on a shelf, then a gap for each one still to read: 12 spots in all, or to the end of the last row of four.
+// Wider screens put six on a row, so the empty ends of the last row (its plank goes on) are worked out for both.
+function chShelf(v) {
+  const got = v.items, all = Math.max(v.st.target, got.length), n = Math.min(all, Math.max(CH_SPOTS, Math.ceil(got.length / 4) * 4)), series = v.c.kind === 'series';
+  const spot = function (inside, x, cls) {
+    return '<' + (x ? 'button type="button"' : 'span') + ' class="ch-spot' + (cls || '') + '"' + (x || ' aria-hidden="true"') + '><span class="ch-in">' + inside + '</span><span class="ch-plank"></span>';
+  };
+  let out = '';
+  got.forEach(function (it) {
+    const b = S.booksById[it.bookId]; if (!b) return;
+    out += spot(coverEl(b, 's'), ' data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc((it.series ? it.series + ', finished with ' : '') + bookLabel(b)) + '"') + (series ? '<span class="ch-cap">' + esc(it.series) + '</span>' : '') + '</button>';
+  });
+  const cap = series ? '<span class="ch-cap"></span>' : '';
+  for (let i = got.length; i < n; i++) out += spot('<span class="ch-gap"></span>') + cap + '</span>';
+  const end4 = (4 - n % 4) % 4, end6 = (6 - n % 6) % 6;
+  for (let i = 0; i < Math.max(end4, end6); i++) out += spot('', '', (i < end4 ? '' : ' not4') + (i < end6 ? '' : ' not6')) + cap + '</span>';
+  return '<div class="ch-shelf">' + out + '</div>' + (all > n ? '<p class="sub ch-more">and ' + (all - n) + ' more to go</p>' : '');
+}
+const CH_WORDS = { tag: 'tag', collection: 'collection', author: 'author', series: 'series' };
+function chMissHtml(c) {
+  const name = c.by === 'collection' ? c.value.replace(/^c:/, '') : c.value;
+  return '<section class="card ch-miss"><p>' + esc('The ' + CH_WORDS[c.by] + ' ' + name + ' isn\'t on any of your books any more.') + '</p>'
+    + '<button type="button" class="btn tonal" data-act="ch-change">Pick another</button></section>';
+}
+function chNextHtml(v) {
+  if (v.c.kind === 'series') {
+    const list = Core.challengeSeries(S.books, S.settings.seriesInfo);
+    return !list.length ? '' : '<h3 class="ch-h">Series you\'ve started</h3><div>' + list.map(function (s) {
+      return '<div class="ch-ser"><button type="button" class="ch-ser-go" data-go="series" data-id="' + esc(s.key) + '"><strong>' + esc(s.name) + '</strong><span class="sub">'
+        + (s.total ? s.read + ' of ' + s.total + ' read' : s.read + ' read · add the number of books so it can count') + '</span></button>'
+        + (s.total ? '' : '<button type="button" class="btn tonal small" data-act="ch-total" data-id="' + esc(s.key) + '" aria-haspopup="dialog" aria-label="' + esc('Add the number of books in ' + s.name) + '">Add</button>') + '</div>';
+    }).join('') + '</div>';
+  }
+  const next = Core.challengeNext(v.c, S.books, chToday());
+  return !next.length ? '' : '<h3 class="ch-h">Could count next</h3><p class="sub ch-hint">Books you already have and haven\'t read</p><div class="ch-strip">' + next.map(function (b) {
+    return '<button type="button" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b)) + '">' + coverEl(b, 's') + '<span class="t">' + esc(b.title || 'Untitled') + '</span></button>';
+  }).join('') + '</div>';
+}
+function chPageHtml() {
+  const v = S.user && dataReady ? chNow() : null;
+  if (!v) return chGoneHtml();
+  const c = v.c, s = v.st, ended = !s.daysLeft;
+  const tile = function (big, small, words) { return '<div class="tile"><b' + (words ? ' class="set"' : '') + '>' + esc(big) + '</b><span class="sub">' + esc(small) + '</span></div>'; };
+  return backHeader(v.name, '<button type="button" class="iconbtn" data-act="ch-menu" data-focus-key="ch-menu" aria-label="Change or delete" title="Change or delete" aria-haspopup="dialog">' + icon('edit', 20) + '</button>')
+    + '<div id="ch-in" data-v="' + esc(v.id) + '"><div class="ch-hero">' + chRing(v, 184, 17) + '</div><div class="tiles">' + tile(s.togo, 'to go')
+    + tile(s.state === 'on' ? chPace(s) : s.state === 'done' ? 'Done' : '–', 'pace', true)
+    + (ended ? tile('Ended', chDay(c.to), true) : s.state === 'soon' ? tile(s.daysToStart, (s.daysToStart === 1 ? 'day' : 'days') + ' to start') : tile(s.daysLeft, (s.daysLeft === 1 ? 'day' : 'days') + ' left')) + '</div>'
+    + (Core.challengeMissing(c, S.books, c.by === 'collection' ? colList() : null) ? chMissHtml(c) : '')
+    + '<h3 class="ch-h">Books that counted</h3>' + chShelf(v)
+    + (s.state === 'past' ? '<div class="ch-act"><button type="button" class="btn" data-act="ch-again">Try again</button></div>' : '') + (ended ? '' : chNextHtml(v)) + '</div>';
+}
+SCREENS.challenges = function () { return (CH_UI.drawn = chListHtml()); };
+SCREENS.challenge = function () { return (CH_UI.drawn = chPageHtml()); };
+// Nothing on the page would change: leave it, with its covers, scroll and focus.
+PATCH_RENDER.challenges = function () { return !!document.querySelector('#app .ch-tiles') && chListHtml() === CH_UI.drawn; };
+PATCH_RENDER.challenge = function () {
+  const el = document.getElementById('ch-in');
+  return !!el && el.getAttribute('data-v') === route.id && (CH_UI.hold === route.id || chPageHtml() === CH_UI.drawn);
+};
+async function deleteCh() {
+  const v = chNow(), who = S.user;
+  if (!v || !(await confirmSheet('Delete ' + v.name + '? Your books stay exactly as they are.', 'Delete')) || S.user !== who) return;
+  CH_UI.hold = v.id;   // the page stays as it is until Back has left it
+  const ok = await chSave(v.id, null);
+  if (S.user !== who) return;
+  const at = function () { return route.name === 'challenge' && route.id === v.id && !sheetOpen(); };
+  if (!ok || !at()) CH_UI.hold = '';
+  toast(ok ? 'Deleted ' + v.name : 'Couldn\'t save. Try again.');
+  if (ok) afterHistory(function () { if (at()) history.back(); });
+}
+// How many books a started series has, so that it can count: the same number as on its Series page.
+function openChTotal(key) {
+  const s = Core.challengeSeries(S.books, S.settings.seriesInfo).find(function (x) { return x.key === key; });
+  if (!s) return;
+  sheet('<h3 class="ch-name">' + esc(s.name) + '</h3><label class="field"><span>Books in series</span><input class="input" id="ch-total" type="number" inputmode="numeric" min="1" max="999" step="1" autocomplete="off" aria-describedby="ch-total-err"'
+    + ' data-enter="ch-total-save" data-id="' + esc(key) + '" value="' + (s.total || '') + '"></label><p class="set-err" id="ch-total-err" role="alert"></p>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button><button type="button" class="btn" id="ch-total-go" data-act="ch-total-save" data-id="' + esc(key) + '">Save</button></div>');
+  const i = document.getElementById('ch-total'); if (i) i.focus({ preventScroll: true });
+}
+async function saveChTotal(key) {
+  const i = document.getElementById('ch-total'), err = document.getElementById('ch-total-err'), btn = document.getElementById('ch-total-go'), who = S.user;
+  if (!i || !sheetOpen()) return;
+  const v = String(i.value || '').trim(), good = /^\d{1,3}$/.test(v) && Number(v) > 0;
+  err.textContent = good ? '' : CH_ERR.number;
+  if (!good) return;
+  btn.disabled = true;
+  try { await Store.mergeSetting('seriesInfo', key, { total: Number(v) }); } catch (e) { console.error(e); if (S.user === who) toast('Couldn\'t save. Try again.'); btn.disabled = false; return; }   // the sheet stays, with her number
+  if (S.user === who && sheetOpen() && document.getElementById('ch-total') === i) closeSheet();
+}
+// -- setting one up, or changing it --
+const CH_ERR = { number: 'Type a whole number from 1 to 999', dates: 'Pick both dates', order: 'The end date needs to be after the start' };
+const CH_KINDS = [['books', 'Books finished'], ['series', 'Series finished']];
+const CH_BYS = [['any', 'Any book'], ['tag', 'A tag'], ['collection', 'A collection'], ['author', 'An author'], ['series', 'A series'], ['format', 'A format']];
+const CH_WHENS = [['this', 'This year'], ['next', 'Next year'], ['own', 'My dates']];
+const CH_MANY = { tag: 'tags', collection: 'collections', author: 'authors', series: 'series', format: 'formats' };
+// A draft for a new one, for the one with this id, or (again) filled in from an old entry. y is this year as she opened it; n the number per
+// kind and vals the pick per filter, so switching there and back loses nothing; from and to are My dates; was is the entry she started from.
+function chForm(id, again) {
+  const today = chToday(), y = Number(today.slice(0, 4)), was = id ? chAll()[id] : null, c = was || again;
+  const f = { no: ++chFormNo, id: id || '', newId: id || Core.uid(), was: was, y: y, kind: 'books', by: 'any', vals: {}, n: { books: '12', series: '3' }, when: today.slice(5, 7) === '12' ? 'next' : 'this',
+    from: '', to: '', name: was ? was.name : '', q: '', err: { number: '', dates: '' }, drawn: '', busy: false, done: false };
+  if (!c) return f;
+  f.kind = c.kind; f.by = c.by; f.vals[c.by] = c.value; f.n[c.kind] = String(c.target);
+  const whole = c.from.slice(5) === '01-01' && c.to === c.from.slice(0, 4) + '-12-31', cy = Number(c.from.slice(0, 4));
+  f.when = !whole ? 'own' : again || cy === y ? 'this' : cy === y + 1 ? 'next' : 'own';   // again: a year that is over moves to this one
+  if (f.when !== 'own') return f;
+  f.from = c.from; f.to = c.to;
+  if (again) {   // as long as it was, from today
+    const days = Core.challengeState(c, [], c.from).daysLeft, p = today.split('-').map(Number);
+    f.from = today; f.to = localKey(new Date(p[0], p[1] - 1, p[2] + days - 1, 12).getTime());
+  }
+  return f;
+}
+function chFormDates(f) {
+  if (f.when === 'own') return [f.from, f.to];
+  const y = String(f.when === 'next' ? f.y + 1 : f.y);
+  return [y + '-01-01', y + '-12-31'];
+}
+function chFormEntry(f) {   // target 0 = not a number she can use
+  const d = chFormDates(f), by = f.kind === 'series' ? 'any' : f.by, n = f.n[f.kind].trim();
+  return { name: f.name, kind: f.kind, by: by, value: by === 'any' ? '' : f.vals[by] || '', target: /^\d{1,3}$/.test(n) ? Number(n) : 0, from: d[0], to: d[1], createdAt: f.was ? f.was.createdAt : Date.now() };
+}
+function chDatesErr(from, to) {
+  const ok = function (k) { return /^\d{4}-\d{2}-\d{2}$/.test(k); };
+  return !ok(from) || !ok(to) ? CH_ERR.dates : from > to ? CH_ERR.order : '';
+}
+function chNames(b, by) { return by === 'tag' ? b.tags : by === 'author' ? b.authors : by === 'format' ? b.formats : b.series.trim() ? [b.series] : []; }
+function chHas(by) { return by === 'collection' ? colList().length > 0 : S.books.some(function (b) { return chNames(b, by).length > 0; }); }
+// What she can pick per filter, most books first: [{v: the value, label, n}].
+function chOptions(by) {
+  const found = new Map(), order = by === 'format' ? FORMAT_ORDER : null;
+  if (by === 'collection') return colList().map(function (c) { return { v: c.key, label: c.name, n: c.count }; }).sort(function (a, b) { return b.n - a.n; });
+  S.books.forEach(function (b) {
+    const seen = new Set();
+    chNames(b, by).forEach(function (x) {
+      const t = String(x || '').trim(), k = lower(t);
+      if (!k || seen.has(k)) return;
+      seen.add(k);
+      if (found.has(k)) found.get(k).n++; else found.set(k, { v: t, label: by === 'format' ? FORMAT_LABELS[t] : t, n: 1 });
+    });
+  });
+  return Array.from(found.values()).sort(function (a, b) {
+    return order ? order.indexOf(a.v) - order.indexOf(b.v) : b.n - a.n || (lower(a.label) < lower(b.label) ? -1 : 1);
+  });
+}
+// The chips: the ones that match the search, the picked one always among them.
+function chValsHtml(f, list) {
+  const cur = lower(f.vals[f.by]), q = lower(f.q), on = function (o) { return lower(o.v) === cur; };
+  const hit = list.filter(function (o) { return !q || lower(o.label).indexOf(q) >= 0; }), show = hit.slice(0, CH_CHIPS);
+  if (cur && !show.some(on)) show.unshift(list.find(on) || { v: f.vals[f.by], label: f.by === 'collection' ? f.vals[f.by].replace(/^c:/, '') : f.by === 'format' ? FORMAT_LABELS[f.vals[f.by]] : f.vals[f.by] });
+  return '<div class="chips wrap" role="group" aria-label="Which ' + CH_MANY[f.by] + '">' + show.map(function (o) { return chip('ch-val', o.v, o.label, on(o)); }).join('') + '</div>'
+    + (hit.length ? '' : '<p class="sub">No ' + CH_MANY[f.by] + ' match.</p>');
+}
+function chFootText(f) {
+  const e = chFormEntry(f);
+  if (!chDatesErr(e.from, e.to) && e.from > chToday()) return 'Starts ' + chDay(e.from);
+  const n = Core.challengeBooks(e, S.books, S.settings.seriesInfo).length;
+  return n ? n + ' already count' + (n === 1 ? 's' : '') : 'Nothing counts yet';
+}
+// Drawn once, then only changed in place (paintChForm), so a redraw never touches what she is typing, the focus, the caret or the scroll.
+SCREENS.chedit = function () {
+  const id = route.id || '', title = id ? 'Change challenge' : TITLES.chedit;
+  if (!S.user || !dataReady) return backHeader(title) + '<p class="status">Loading…</p>';
+  if (id && !hasProp(chAll(), id)) return chGoneHtml();
+  if (!CH_FORM || CH_FORM.done || CH_FORM.id !== id) CH_FORM = chForm(id);
+  CH_FORM.drawn = '';
+  const seg = function (act, list, label) {
+    return '<div class="seg" role="group" aria-label="' + label + '">' + list.map(function (x) { return '<button type="button" data-act="' + act + '" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>';
+  };
+  const date = function (k, label) { return '<label class="field"><span>' + label + '</span><input class="input" type="date" id="ch-' + k + '" max="9999-12-31" aria-describedby="ch-dates-err"></label>'; };
+  return backHeader(title) + '<div id="ch-form" data-v="' + CH_FORM.no + '" data-form>'
+    + '<section class="card ch-q"><h3>What are you counting?</h3>' + seg('ch-kind', CH_KINDS, 'What are you counting?') + '</section>'
+    + '<section class="card ch-q" id="ch-which"><h3>Which books?</h3><div class="chips wrap" role="group" aria-label="Which books?">'
+    + CH_BYS.map(function (x) { return '<button type="button" class="chip" data-act="ch-by" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'
+    + '<div class="ch-vals" id="ch-vals"><div class="search" id="ch-find"><span class="sic">' + icon('search', 20) + '</span>'
+    + '<input id="ch-q" class="input" type="search" autocomplete="off" enterkeyhint="search" data-enter="ch-typed"></div><div id="ch-chips"></div></div></section>'
+    + '<section class="card ch-q"><h3>How many?</h3><div class="ch-step"><button type="button" class="iconbtn" data-act="ch-less" aria-label="One fewer">−</button>'
+    + '<input id="ch-number" class="input ch-num" type="text" inputmode="numeric" maxlength="3" autocomplete="off" enterkeyhint="done" data-enter="ch-typed" aria-label="How many" aria-describedby="ch-number-err">'
+    + '<button type="button" class="iconbtn" data-act="ch-plus" aria-label="One more">+</button></div><p class="vh" id="ch-say" role="status"></p><p class="set-err ch-err" id="ch-number-err" role="alert"></p></section>'
+    + '<section class="card ch-q"><h3>When?</h3>' + seg('ch-when', CH_WHENS, 'When?') + '<div class="row2" id="ch-dates">' + date('from', 'From') + date('to', 'To') + '</div>'
+    + '<p class="set-err ch-err" id="ch-dates-err" role="alert"></p></section>'
+    + '<section class="card ch-q"><h3>Name</h3><input class="input" id="ch-name" type="text" autocomplete="off" enterkeyhint="done" data-enter="ch-typed" aria-label="Name" maxlength="' + Core.CHALLENGE_NAME_MAX + '"></section>'
+    + '<div class="imp-bar col-foot ch-foot"><p class="sub" id="ch-foot" role="status"></p><button type="button" class="btn" id="ch-save" data-act="ch-save" data-focus-key="ch-save">' + (id ? 'Save changes' : 'Start this challenge') + '</button></div></div>';
+};
+PATCH_RENDER.chedit = function () {
+  const el = document.getElementById('ch-form'), f = CH_FORM;
+  return !!el && !!f && el.getAttribute('data-v') === String(f.no) && f.id === (route.id || '') && (f.busy || f.done || !f.id || hasProp(chAll(), f.id));
+};
+AFTER_RENDER.chedit = paintChForm;
+function paintChForm() {
+  const f = CH_FORM, box = document.getElementById('ch-form'), el = function (id) { return document.getElementById(id); };
+  if (!f || f.done || !box) return;
+  const press = function (act, v) {
+    box.querySelectorAll('[data-act="' + act + '"]').forEach(function (n) { const on = n.getAttribute('data-v') === v; n.classList.toggle('on', on); n.setAttribute('aria-pressed', String(on)); });
+  };
+  const put = function (n, v) { if (n.value !== v) n.value = v; };   // the same text: the caret stays where it is
+  press('ch-kind', f.kind); press('ch-by', f.by); press('ch-when', f.when);
+  el('ch-which').hidden = f.kind !== 'books';
+  box.querySelectorAll('[data-act="ch-by"]').forEach(function (n) {   // only what she has any of
+    const by = n.getAttribute('data-v');
+    n.hidden = by !== 'any' && by !== f.by && !chHas(by);
+  });
+  const list = f.by === 'any' ? [] : chOptions(f.by);
+  el('ch-vals').hidden = f.by === 'any';
+  el('ch-find').hidden = list.length <= CH_CHIPS;
+  if (list.length <= CH_CHIPS) f.q = '';   // no box: nothing to search for
+  if (f.by !== 'any') {
+    const html = chValsHtml(f, list), q = el('ch-q'), hint = 'Search your ' + CH_MANY[f.by];
+    if (html !== f.drawn) { f.drawn = html; paintPart(el('ch-chips'), html); }
+    put(q, f.q); q.setAttribute('placeholder', hint); q.setAttribute('aria-label', hint);
+  }
+  put(el('ch-number'), f.n[f.kind]);
+  el('ch-dates').hidden = f.when !== 'own';
+  put(el('ch-from'), f.from); put(el('ch-to'), f.to);
+  el('ch-number-err').textContent = f.err.number; el('ch-dates-err').textContent = f.when === 'own' ? f.err.dates : '';
+  put(el('ch-name'), f.name);
+  const e = chFormEntry(f);
+  if (e.target) el('ch-name').setAttribute('placeholder', Core.challengeName(e, e.by === 'collection' ? colList() : null));
+  const foot = chFootText(f), say = el('ch-foot'), go = el('ch-save');
+  if (say.textContent !== foot) say.textContent = foot;
+  go.disabled = f.busy;
+}
+// Typed or picked in the form; the fields themselves are never redrawn.
+function chTyped(id, v) {
+  const f = CH_FORM;
+  if (!f) return;
+  if (id === 'ch-q') f.q = v;
+  else if (id === 'ch-name') f.name = v;
+  else if (id === 'ch-number') { f.n[f.kind] = v; f.err.number = ''; }
+  else { f[id === 'ch-from' ? 'from' : 'to'] = v; f.err.dates = ''; }
+  paintChForm();
+}
+function chChange(fn) { const f = CH_FORM; if (!f || f.busy || f.done) return; haptic(); fn(f); paintChForm(); }
+function chStep(by) {
+  chChange(function (f) {
+    const n = parseInt(f.n[f.kind], 10) || (by > 0 ? 0 : 2);
+    f.n[f.kind] = String(Math.max(1, Math.min(999, n + by))); f.err.number = '';
+    document.getElementById('ch-say').textContent = f.n[f.kind];
+  });
+}
+async function saveCh() {
+  const f = CH_FORM, who = S.user;
+  if (!f || f.busy || f.done || route.name !== 'chedit') return;
+  const mine = chFormEntry(f), all = chAll(), now = f.id && hasProp(all, f.id) ? all[f.id] : null;
+  if (f.id && !now) { toast('This challenge isn\'t here any more.'); render(); return; }
+  f.err = { number: mine.target ? '' : CH_ERR.number, dates: chDatesErr(mine.from, mine.to) };
+  if (f.err.number || f.err.dates) {
+    paintChForm();
+    document.getElementById(f.err.number ? 'ch-number' : f.err.dates === CH_ERR.order || f.from ? 'ch-to' : 'ch-from').focus();   // scrolls there, too
+    return;
+  }
+  let e = Core.normalizeChallenge(mine);
+  if (!e) return;
+  if (now) {   // only what she changed here, so a change made meanwhile on another device stays
+    const next = Object.assign({}, now);
+    [['kind', 'by', 'value'], ['target'], ['from', 'to'], ['name']].forEach(function (group) {
+      if (group.some(function (k) { return e[k] !== f.was[k]; })) group.forEach(function (k) { next[k] = e[k]; });
+    });
+    e = next;
+  }
+  f.busy = true;
+  paintChForm();
+  const ok = (!!now && JSON.stringify(e) === JSON.stringify(now)) || await chSave(f.newId, e);
+  if (S.user !== who) return;
+  f.busy = false;
+  if (!ok) { toast('Couldn\'t save. Try again.'); if (CH_FORM === f) paintChForm(); return; }   // the form stays, with all she typed
+  f.done = true;
+  toast(f.id ? 'Saved' : 'Challenge started');
+  afterHistory(function () {
+    if (CH_FORM !== f || route.name !== 'chedit' || (route.id || '') !== f.id) return;   // she left meanwhile
+    if (sheetOpen()) { CH_FORM = null; render(); return; }
+    if (f.id) { history.back(); return; }
+    const to = { name: 'challenge', id: f.newId };   // in the form's place: Back goes to where she came from
+    histReplace({ route: to });
+    showRoute(to, 'forward');
+  });
+}
+// -- the message after a finish that completes one --
+// before: the library as it was just before the patch of this finish was saved.
+function chFinished(id, patch, before) {
+  const after = before.map(function (b) { return b.id === id ? Object.assign({}, b, patch) : b; });
+  Core.challengeCompleted(chAll(), before, after, S.settings.seriesInfo).forEach(function (x) { if (CH_UI.won.indexOf(x) < 0) CH_UI.won.push(x); });
+  if (CH_UI.won.length) setTimeout(chShowWon, 0);
+}
+// Shown once no sheet is open (hideSheet asks again) and the app's own toast has gone, so neither hides the other.
+function chShowWon() {
+  if (!CH_UI.won.length || !S.user || sheetOpen()) return;
+  clearTimeout(CH_UI.timer);
+  if ($('#toast').classList.contains('show') || route.name === 'timer') { CH_UI.timer = setTimeout(chShowWon, 300); return; }
+  const all = chAll(), ids = CH_UI.won.filter(function (id) { return hasProp(all, id); }), one = ids.length === 1 ? ids[0] : '';
+  chHideWon();
+  CH_UI.won = [];
+  if (!ids.length) return;
+  document.body.insertAdjacentHTML('beforeend', '<div id="ch-won" class="upd ch-won" role="status"><span>' + esc(one ? 'Challenge complete: ' + chTitle(all[one]) + ' 🎉' : ids.length + ' challenges complete') + '</span>'
+    + '<button type="button" class="btn small" data-act="ch-won"' + (one ? ' data-id="' + esc(one) + '"' : '') + '>View</button></div>');
+  CH_UI.timer = setTimeout(chHideWon, 10000);
+}
+function chHideWon() {
+  clearTimeout(CH_UI.timer); CH_UI.timer = null;
+  const el = document.getElementById('ch-won'); if (el) el.remove();
+}
+Object.assign(ACTIONS, {
+  'ch-new': function () { CH_FORM = chForm(''); go({ name: 'chedit' }); },
+  'ch-menu': function () {
+    const v = chNow(); if (!v) return;
+    sheet('<h3 class="ch-name">' + esc(v.name) + '</h3><button type="button" class="btn tonal" data-act="ch-change">Change it</button>'
+      + '<button type="button" class="btn ghost" data-act="ch-delete">Delete challenge</button>'
+      + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="sheet-cancel">Cancel</button></div>');
+  },
+  'ch-change': function () { const v = chNow(); if (!v) return; CH_FORM = chForm(v.id); go({ name: 'chedit', id: v.id }); },
+  'ch-again': function () { const v = chNow(); if (!v) return; CH_FORM = chForm('', v.c); go({ name: 'chedit' }); },
+  'ch-delete': function () { return deleteCh(); },
+  'ch-total': function (el) { openChTotal(el.getAttribute('data-id')); },
+  'ch-total-save': function (el) { return saveChTotal(el.getAttribute('data-id')); },
+  'ch-kind': function (el) { chChange(function (f) { f.kind = el.getAttribute('data-v'); f.err.number = ''; }); },
+  'ch-by': function (el) {
+    chChange(function (f) {
+      const by = el.getAttribute('data-v');
+      if (by !== f.by) f.q = '';
+      f.by = by;
+      if (by !== 'any' && !f.vals[by]) { const first = chOptions(by)[0]; f.vals[by] = first ? first.v : ''; }   // start with the one on most books
+    });
+  },
+  'ch-val': function (el) { chChange(function (f) { f.vals[f.by] = el.getAttribute('data-v'); }); },
+  'ch-less': function () { chStep(-1); },
+  'ch-plus': function () { chStep(1); },
+  'ch-when': function (el) {
+    chChange(function (f) {
+      const v = el.getAttribute('data-v');
+      if (v === 'own' && !f.from && !f.to) { const d = chFormDates(f); f.from = d[0]; f.to = d[1]; }
+      f.when = v;
+    });
+  },
+  'ch-typed': function (el) { el.blur(); },   // Enter in a field closes the keyboard
+  'ch-save': function () { const p = saveCh(); holdFocus('ch-save', p); return p; },   // the button is disabled while it saves
+  'ch-won': function (el) {
+    const id = el.getAttribute('data-id');
+    haptic(); chHideWon();
+    go(id ? { name: 'challenge', id: id } : { name: 'challenges' });
+  }
+});
+
 // ---- watchers -> S ----
 // Unsubscribe functions of the running watchers, so a sign-out (and a later sign-in) never doubles them.
 let watchOffs = [];
@@ -12630,7 +13169,7 @@ function startWatchers() {
     watchOffs.push(Store.watch('notes', function (list) { S.notes = list; scheduleRender(); allReady('notes'); }));
     watchOffs.push(Store.watch('feedback', fbDelivered));   // not one of the five data sets: nothing waits for it
     watchOffs.push(Store.watchSettings(function (s, info) {
-      S.settings = s; colInfo();
+      S.settings = s; colInfo(); chAll();
       // The saved theme wins; nothing is written back. Defaults from a cache that hasn't heard from the
       // server yet don't count, so a fresh device keeps its own theme until the real settings arrive.
       if (!(info && info.pending) && s.theme !== themePref()) useThemePref(s.theme);
@@ -12682,7 +13221,7 @@ function leaveLibrary(mode) {
   RESTORE = { cloud: [], device: [] };
   keptGoing.clear(); lastForgotCheck = 0; snapFailedDay = '';
   NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; NEXT = null; SR_ADD = null; dropImport(); dropKindle(); dropHighlights();
-  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; LIB.collection = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi(); YEAR_UI.y = 0; resetSpiceUi(); resetColUi();
+  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; LIB.collection = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi(); YEAR_UI.y = 0; resetSpiceUi(); resetColUi(); resetChUi();
   resetSettingsDrafts();
   route = { name: 'home' };
   afterHistory(function () { histReplace({ route: { name: 'home' } }); });   // after a closing sheet's own Back

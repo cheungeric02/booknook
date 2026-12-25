@@ -123,7 +123,7 @@ function world(books, extra) {
     toast: function (t) { log.toasts.push(t); }, haptic: function () {}, holdFocus: function (fk) { log.held.push(fk); },
     fin: function (v) { return Number(v) || 0; }, finBanner: function () { return ''; }, localKey: function () { return T; }, keyToTs: function () { return T1; },
     closeSheet: function () {}, sheet: function () {}, afterHistory: function () {}, clearAddDrafts: function () {}, dupSheet: function () {}, paintPick: function () {},
-    stopOpenForStatus: function () { return Promise.resolve(false); }, openNextInSeries: function () { return false; },
+    stopOpenForStatus: function () { return Promise.resolve(false); }, openNextInSeries: function () { return false; }, chFinished: function () {},
     seriesAddOffer: function (b, p) { log.offers.push([b.id, p.status || '']); return null; },
     FIN: null, EDIT: null, PICK: null, FORMAT_ORDER: ['paperback'], route: { name: 'edit', id: 'b1' }
   }, extra || {});
