@@ -263,6 +263,7 @@ test('100+ tags: a search box, the first 12 by how many books, the picked one al
   const box = t.field('ch-q'); t.type('ch-q', 'tag 11'); assert.deepEqual(chips(t), ['Odd'].concat([110, 111, 112, 113, 114, 115, 116, 117, 118, 119].map((n) => 'Tag ' + n))); assert.ok(t.field('ch-q') === box && t.focus() === box);
   t.click(t.on('ch-val', 'Tag 117')); assert.equal(picked(t), 'Tag 117'); t.type('ch-q', ''); assert.equal(chips(t).length, 13); assert.equal(chips(t)[0], 'Tag 117'); assert.equal(picked(t), 'Tag 117');
   t.type('ch-q', 'zzz'); assert.deepEqual(chips(t), ['Tag 117']); assert.match(t.field('ch-chips').textContent, /No tags match\./); t.click(t.on('ch-by', 'author')); assert.equal(t.field('ch-q').value, ''); assert.equal(t.field('ch-find').hidden, true); assert.deepEqual(chips(t), ['Rowan Ash']);
+  t.click(t.on('ch-by', 'tag')); t.type('ch-q', 'zzz'); t.library([bk('a', 0, { tags: ['Cosy', 'Tag 117'] })]); t.ctx.render(); assert.deepEqual(chips(t), ['Cosy', 'Tag 117'], 'no box any more: nothing is filtered');
 });
 test('typing while the library changes: the same fields, text, focus and scroll; only the count follows', async () => {
   const t = await form([bk('a', JUNE, { tags: ['Cosy'] })]); t.click(t.on('ch-by', 'tag')); t.type('ch-name', 'My cosy ye'); t.type('ch-number', '7'); t.field('ch-name').focus();
