@@ -1045,6 +1045,9 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     // Her collections (2.11) by Core.collectionKey: { name, sort: 'new'|'mine', order: [bookId] }.
     const collections = {}, co = obj(s.collections);
     Object.keys(co).forEach(function (k) { const e = collectionEntry(co[k], k); if (e) collections[k] = e; });
+    // Her reading challenges (2.12) by id; see Core.normalizeChallenge. A __name__ can't be a Firestore field.
+    const challenges = {}, cs = obj(s.challenges);
+    Object.keys(cs).forEach(function (k) { const c = k && !/^__.*__$/.test(k) ? Core.normalizeChallenge(cs[k]) : null; if (c) challenges[k] = c; });
     // Years whose Year in Books recap was shown: { 'YYYY': true } only.
     const recapSeen = {}, rs = obj(s.recapSeen);
     Object.keys(rs).forEach(function (k) { if (/^\d{4}$/.test(k) && rs[k] === true) recapSeen[k] = true; });
@@ -1054,7 +1057,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       timerAskHours: pos(s.timerAskHours, 6), timerAutoStopHours: pos(s.timerAutoStopHours, 8),
       showLocations: bFalse(s.showLocations), startingStreak: streak,
       geminiKey: str(s.geminiKey), backupNudge: bTrue(s.backupNudge), lastBackupDownload: num(s.lastBackupDownload),
-      seriesInfo: seriesInfo, recapSeen: recapSeen, collections: collections
+      seriesInfo: seriesInfo, recapSeen: recapSeen, collections: collections, challenges: challenges
     };
   };
 
@@ -2155,6 +2158,184 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       if (name !== book.series) out[book.id] = name;
     });
     return out;
+  };
+  // ---- Reading challenges (2.12): goals she sets, counted from the library every time and never stored. One is a
+  // settings.challenges entry: { name, kind: 'books'|'series', by, value, target, from, to, createdAt }. from and to are calendar
+  // days, both counted whole (midnight, not dayEndsHour, like the yearly goal and the finish date she picks). value: the tag, author
+  // or series as shown (compared trimmed, any case), a Core.collectionKey, a format, or ''. Pure; never mutate inputs. ----
+  const CH_BY = ['any', 'tag', 'collection', 'author', 'series', 'format'];
+  Core.CHALLENGE_NAME_MAX = 60;
+  // The entry repaired (a new object), or null when it can't be: an unknown kind or filter, no value, a bad number or date.
+  Core.normalizeChallenge = function (raw) {
+    const c = obj(raw), series = c.kind === 'series', by = series ? 'any' : c.by, value = by === 'any' ? '' : str(c.value).trim();
+    if ((!series && c.kind !== 'books') || CH_BY.indexOf(by) < 0 || (by !== 'any' && !value)) return null;
+    if (by === 'format' && FORMATS.indexOf(value) < 0) return null;
+    if (by === 'collection' && (value.slice(0, 2) !== 'c:' || Core.collectionKey(value.slice(2)) !== value)) return null;
+    if (!intIn(c.target, 1, 999, 0) || !isRealDate(c.from) || !isRealDate(c.to)) return null;
+    const swap = c.from > c.to;
+    return { name: Array.from(collectionTidy(c.name)).slice(0, Core.CHALLENGE_NAME_MAX).join('').trim(), kind: c.kind, by: by, value: value,
+      target: c.target, from: swap ? c.to : c.from, to: swap ? c.from : c.to, createdAt: num(c.createdAt) };
+  };
+  // Does a book pass the filter? Works on books as they are, so nothing is normalized for every challenge.
+  function challengeMatch(ch) {
+    const c = obj(ch), v = str(c.value).trim(), k = v.toLowerCase();
+    const same = function (n) { return n === v || lc(n) === k; }, named = function (list) { return Array.isArray(list) && list.some(same); };
+    if (c.by === 'any') return function () { return true; };
+    if (!k) return function () { return false; };
+    if (c.by === 'tag') return function (b) { return named(obj(b).tags); };
+    if (c.by === 'author') return function (b) { return named(obj(b).authors); };
+    if (c.by === 'series') return function (b) { return lc(obj(b).series) === k; };
+    if (c.by === 'collection') return function (b) { return inCollection(b, v); };
+    if (c.by === 'format') return function (b) { return arr(obj(b).formats).indexOf(v) >= 0; };
+    return function () { return false; };
+  }
+  // These run for every book of every challenge on each Home redraw, so plain loops and no copies.
+  function doneRead(r) { return !!r && r.status === 'read' && typeof r.readId === 'string' && r.readId !== ''; }
+  function wasRead(b) { return !!b && (b.status === 'read' || (Array.isArray(b.reads) && b.reads.some(doneRead))); }   // also while she reads it again
+  // The earliest finish of a book from lo up to (not including) hi; 0 = none.
+  function firstFinish(b, lo, hi) {
+    const reads = b && b.reads;
+    let best = 0;
+    if (!Array.isArray(reads)) return 0;
+    for (let i = 0; i < reads.length; i++) {
+      const t = doneRead(reads[i]) ? reads[i].finish : 0;
+      if (typeof t === 'number' && t > 0 && t >= lo && t < hi && (!best || t < best)) best = t;
+    }
+    return best;
+  }
+  // Every series once, books in library order: [{key, name, books}].
+  function seriesGroups(books) {
+    const by = new Map();
+    arr(books).forEach(function (b) {
+      const name = b && typeof b.series === 'string' ? b.series.trim() : '', key = name.toLowerCase();
+      if (!key) return;
+      const g = by.get(key);
+      if (g) g.books.push(b); else by.set(key, { key: key, name: name, books: [b] });
+    });
+    return Array.from(by.values());
+  }
+  function seriesTotal(seriesInfo, key) { const i = obj(seriesInfo); return hasOwn(i, key) ? intIn(obj(i[key]).total, 1, 999, null) : null; }
+  // How far a series is towards its total: { read, last }. read: how many of the numbers 1..total are read, or read books when
+  // none has a number. last: { b, at } of the needed book first finished last, null while incomplete or when no date is known.
+  function seriesReach(books, total) {
+    const got = new Map(), loose = [], numbered = books.some(function (b) { return seriesNum(b) !== null; });
+    books.forEach(function (b) {
+      if (!wasRead(b)) return;
+      const n = seriesNum(b), x = { b: b, at: firstFinish(b, 0, Infinity) };
+      if (!numbered) { loose.push(x); return; }
+      if (!Number.isInteger(n) || n < 1 || n > total) return;
+      const old = got.get(n);   // two copies: the first one finished
+      if (!old || (x.at && (!old.at || x.at < old.at))) got.set(n, x);
+    });
+    const byAt = function (x, y) { return x.at - y.at || cmpId(x.b, y.b); };   // no date (0) first: it was read before, some time
+    const need = (numbered ? Array.from(got.values()) : loose).sort(byAt), read = need.length;
+    if (read < total) return { read: read, last: null };
+    return { read: read, last: need.slice(0, total).filter(function (x) { return x.at; }).pop() || need.find(function (x) { return x.at; }) || null };
+  }
+  // What counts, by date then book: [{bookId, at}], at = the finish (ms). For kind 'series' also series: its name, and bookId is
+  // the book that completed it. Only kind, by, value, from and to matter, so a form can ask before there is a number.
+  Core.challengeBooks = function (ch, books, seriesInfo) {
+    const c = obj(ch), out = [], seen = new Set();
+    if (!isRealDate(c.from) || !isRealDate(c.to) || c.from > c.to) return out;
+    const ymd = function (k) { return [+k.slice(0, 4), +k.slice(5, 7), +k.slice(8, 10)]; };
+    const lo = localTs(ymd(c.from)), hi = localTs(ymd(c.to), 0, 1);
+    if (c.kind === 'series') {
+      seriesGroups(books).forEach(function (g) {
+        const total = seriesTotal(seriesInfo, g.key), last = total ? seriesReach(g.books, total).last : null;
+        if (last && last.at >= lo && last.at < hi) out.push({ bookId: str(obj(last.b).id), at: last.at, series: g.name });
+      });
+    } else {
+      const match = challengeMatch(c);
+      arr(books).forEach(function (b) {
+        const t = firstFinish(b, lo, hi), id = t ? str(b.id) : '';
+        if (id && !seen.has(id) && match(b)) { seen.add(id); out.push({ bookId: id, at: t }); }
+      });
+    }
+    return out.sort(function (a, b) { return a.at - b.at || cmpStr(a.bookId, b.bookId); });
+  };
+  // Where it stands. items: Core.challengeBooks. today: the calendar day (Core.dayKey(now, 0)). { count, target, state, togo, daysLeft,
+  // daysToStart, delta }; state 'soon'|'on'|'done'|'past'. daysLeft counts today (1 = the last day), or the whole length before it
+  // starts. delta: count minus what an even pace would have by the end of today.
+  Core.challengeState = function (ch, items, today) {
+    const c = Core.normalizeChallenge(ch), n = arr(items).length;
+    if (!c) return { count: n, target: 0, state: 'past', togo: 0, daysLeft: 0, daysToStart: 0, delta: 0 };
+    const from = keyToDn(c.from), to = keyToDn(c.to), d = keyToDn(isRealDate(today) ? today : Core.dayKey(Date.now(), 0));
+    const days = to - from + 1, gone = Math.min(days, Math.max(0, d - from + 1));
+    return { count: n, target: c.target, state: n >= c.target ? 'done' : d < from ? 'soon' : d > to ? 'past' : 'on', togo: Math.max(0, c.target - n),
+      daysLeft: Math.max(0, to - Math.max(d, from) + 1), daysToStart: Math.max(0, from - d), delta: n - Math.floor(c.target * gone / days) };
+  };
+  // Up to 20 normalized books that could still count: being read (latest first), paused, then want to read in Up next order. Not
+  // one she has finished before, stopped, or that isn't out yet. [] for a series challenge (use challengeSeries).
+  Core.challengeNext = function (ch, books, today) {
+    const c = obj(ch), match = challengeMatch(c);
+    if (c.kind === 'series') return [];
+    const list = arr(books).filter(function (b) { return !wasRead(b) && match(b); }).map(Core.normalizeBook).filter(function (b) { return b.id; });
+    const being = function (s) { return list.filter(function (b) { return b.status === s; }).sort(byRecent); };
+    const want = Core.upNext(list).filter(function (b) { return !Core.isComingSoon(b, today); });
+    return being('reading').concat(being('paused'), want).slice(0, 20);
+  };
+  // Series she has started (a book read, being read or paused) and not finished: [{key, name, read, total}]. total null = needs a
+  // total, and read is then every read book. Fewest left first, then the ones without a total, by name.
+  Core.challengeSeries = function (books, seriesInfo) {
+    return seriesGroups(books).filter(function (g) {
+      return g.books.some(function (b) { return wasRead(b) || b.status === 'reading' || b.status === 'paused'; });
+    }).map(function (g) {
+      const total = seriesTotal(seriesInfo, g.key);
+      return { key: g.key, name: g.name, read: total ? seriesReach(g.books, total).read : g.books.filter(wasRead).length, total: total };
+    }).filter(function (s) { return s.total === null || s.read < s.total; }).sort(function (a, b) {
+      const left = function (s) { return s.total === null ? 1000 : s.total - s.read; };
+      return left(a) - left(b) || cmpText(a.name, b.name);
+    });
+  };
+  // The suggested name: '12 fantasy books in 2027', the year only for exactly one calendar year. collections: settings.collections, or
+  // Core.collectionList(...), which also knows the names found only on books.
+  Core.challengeName = function (ch, collections) {
+    const c = obj(ch), n = intIn(c.target, 1, 999, 0), v = str(c.value).trim(), y = str(c.from).slice(0, 4), books = n === 1 ? ' book' : ' books';
+    const year = isRealDate(c.from) && c.from === y + '-01-01' && c.to === y + '-12-31' ? ' in ' + y : '';
+    const col = function () { const e = challengeCollection(v, collections); return (e && str(e.name).trim()) || v.replace(/^c:/, ''); };
+    if (c.kind === 'series') return 'Finish ' + n + ' series' + year;
+    const what = c.by === 'tag' ? ' ' + v + books : c.by === 'author' ? books + ' by ' + v : c.by === 'series' ? books + ' from ' + v
+      : c.by === 'collection' ? books + ' from ' + col() : c.by !== 'format' ? books
+      : v === 'audiobook' ? ' audiobook' + (n === 1 ? '' : 's') : ' ' + (v === 'kindle' ? 'Kindle' : v) + books;
+    return n + what + year;
+  };
+  // The name to show: hers, else the suggested one.
+  Core.challengeTitle = function (ch, collections) { return collectionTidy(obj(ch).name) || Core.challengeName(ch, collections); };
+  function challengeCollection(key, collections) {
+    if (Array.isArray(collections)) return collections.find(function (x) { return obj(x).key === key; }) || null;
+    const m = obj(collections);
+    return hasOwn(m, key) && m[key] ? obj(m[key]) : null;
+  }
+  // The challenges that follow a rename or merge: { id: whole entry } for Store.mergeSetting. by: 'tag', 'author', 'series' or
+  // 'collection'; oldValues (a list) and newValue are values as stored, so for a collection Core.collectionKeys. For a rename of
+  // several at once, ask per new name with the challenges as they were before.
+  Core.challengeRename = function (challenges, by, oldValues, newValue) {
+    const all = obj(challenges), to = str(newValue).trim(), old = arr(oldValues).map(lc).filter(Boolean), out = {};
+    if (['tag', 'author', 'series', 'collection'].indexOf(by) < 0) return out;
+    Object.keys(all).forEach(function (id) {
+      const c = Core.normalizeChallenge(all[id]);
+      if (!c || c.by !== by || c.value === to || old.indexOf(lc(c.value)) < 0) return;
+      const next = Core.normalizeChallenge(Object.assign(c, { value: to }));
+      if (next) out[id] = next;
+    });
+    return out;
+  };
+  // True when no book has its tag, author, series or collection any more; an empty collection of hers is still there.
+  // collections: as for challengeName. Ask only once the library has loaded.
+  Core.challengeMissing = function (ch, books, collections) {
+    const c = obj(ch);
+    if (c.kind === 'series' || ['tag', 'author', 'series', 'collection'].indexOf(c.by) < 0) return false;
+    if (c.by === 'collection' && challengeCollection(str(c.value).trim(), collections)) return false;
+    return !arr(books).some(challengeMatch(c));
+  };
+  // Ids of the challenges that go from below their target to it or over between two versions of the library, soonest end first.
+  Core.challengeCompleted = function (challenges, before, after, seriesInfo) {
+    const all = obj(challenges), hit = [];
+    Object.keys(all).forEach(function (id) {
+      const c = Core.normalizeChallenge(all[id]);
+      if (c && Core.challengeBooks(c, after, seriesInfo).length >= c.target && Core.challengeBooks(c, before, seriesInfo).length < c.target) hit.push({ id: id, c: c });
+    });
+    return hit.sort(function (a, b) { return cmpStr(a.c.to, b.c.to) || a.c.createdAt - b.c.createdAt || cmpStr(a.id, b.id); }).map(function (x) { return x.id; });
   };
   // "Title (Series, #2)", "(Series Book 2)", "(Series, Vol. 2)", "(Series Volume 2)" or "(Book 2)" at the end.
   const SERIES_TAIL = /^(.*\S)\s*\(([^()]*)\)\s*$/;
@@ -4295,7 +4476,7 @@ const ART = (function () {
 // updateSettings(): each top-level field of the patch replaces that setting as a whole; an undefined value
 //   resets that setting to its default. mergeSetting(): sets one entry of a map setting (settings[key][sub]);
 //   the map's other entries, perhaps written by another device, are kept. Give the whole entry: FireStore merges an
-//   object into the one stored, LocalStore replaces it. For a map whose normalizer drops it (collections, seriesInfo),
+//   object into the one stored, LocalStore replaces it. For a map whose normalizer drops it (collections, seriesInfo, challenges),
 //   null takes the entry out: FireStore keeps a null in the doc until the next updateSettings of that map.
 const STORE_COLS = ['books', 'sessions', 'openSessions', 'notes', 'backups', 'backupParts', 'feedback'];
 function storeIsObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
