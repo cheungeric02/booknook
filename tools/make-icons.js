@@ -40,10 +40,15 @@ const fullSvg = (size, grain) => `<svg xmlns="http://www.w3.org/2000/svg" width=
 // Maskable: the art scaled to 80% and centred on the background colour (safe zone).
 const maskSvg = (size, grain) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 108 108"><rect width="108" height="108" fill="${BG}"/><g transform="translate(10.8 10.8) scale(.8)">${art(grain)}</g></svg>`;
 
+// Android's small notification picture: only the shape counts, so white on nothing. An open book.
+const badgeSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24"><g fill="#fff">'
+  + '<path d="M11.3 6.2C9.3 4.7 6.1 4 2.6 4.1c-.6 0-1.1.5-1.1 1.1v12.3c0 .6.5 1.1 1.1 1.1 3.4-.1 6.4.5 8.7 1.9z"/>'
+  + '<path d="M12.7 6.2c2-1.5 5.2-2.2 8.7-2.1.6 0 1.1.5 1.1 1.1v12.3c0 .6-.5 1.1-1.1 1.1-3.4-.1-6.4.5-8.7 1.9z"/></g></svg>';
+
 async function main() {
   const grain = !process.argv.includes('--no-grain');
   fs.mkdirSync(OUT, { recursive: true });
-  const jobs = [['icon-192.png', fullSvg(192, grain)], ['icon-512.png', fullSvg(512, grain)], ['icon-maskable-512.png', maskSvg(512, grain)]];
+  const jobs = [['icon-192.png', fullSvg(192, grain)], ['icon-512.png', fullSvg(512, grain)], ['icon-maskable-512.png', maskSvg(512, grain)], ['badge-96.png', badgeSvg]];
   for (const [name, svg] of jobs) {
     await sharp(Buffer.from(svg), { density: 72 }).png({ compressionLevel: 9 }).toFile(path.join(OUT, name));
     console.log('wrote icons/' + name + (grain ? '' : ' (no grain)'));

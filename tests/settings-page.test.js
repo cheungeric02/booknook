@@ -33,6 +33,7 @@ function renderSettings(o) {
     missingCoversRow: function () { return '<div id="missing-covers"></div>'; },
     header: function (t) { return '<h1>' + t + '</h1>'; },
     icon: function (n) { return '<svg data-icon="' + n + '"></svg>'; },
+    pushCard: function () { return ''; },   // 2.13: Notifications, see reminders.test.js
     hasProp: function (x, k) { return Object.prototype.hasOwnProperty.call(x, k); },
   };
   vm.runInNewContext(['esc', 'setVal', 'setMsg', 'setRow', 'setSwitch', 'setFold', 'setNum', 'setSelect', 'dayLabel',

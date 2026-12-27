@@ -622,6 +622,7 @@ body.recap-on{overflow:hidden}
 .set-num{width:84px}
 .set-key{width:170px;max-width:100%}
 .set-date{width:164px;max-width:100%}
+.set-time{width:140px;max-width:100%}
 select.input.set-sel{width:auto;min-width:120px;max-width:100%}
 .set-u{color:var(--muted);font-size:14px}
 .set-err{color:var(--danger-text);font-size:13px;font-weight:500}
@@ -914,8 +915,13 @@ const BN_FB_CONFIG = {
 };
 // Google Books key: restricted in Google Cloud to this site and the Books API only.
 const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
-const APP_VERSION = 31;
+// Notifications (2.13): the web address of the small service that sends them (reminder-worker). '' = none: Settings doesn't show them
+// and nothing is ever asked of a service. The address is public; the setup code that goes with it must never be in this file.
+const BN_PUSH_URL = '';
+const BN_PUSH_TRIAL = false;   // true only in a trial copy of the app: notifications in test mode too
+const APP_VERSION = 32;
 const PATCH_NOTES = [
+  {v:32, ver:'2.13', date:'2026-12-27', title:'Reminders and a shortcut', notes:['Press and hold the Book Nook icon and tap Start reading: it opens the book you\'re on and starts the timer. You can drag it to your home screen too. It may take a day or two to appear.','Get a reminder to read at a time you pick, only on days you haven\'t read yet.','Get a notification on the day a book in Coming soon comes out, if it has an exact date.','Turn them on in Settings → Notifications.']},
   {v:31, ver:'2.12', date:'2026-12-25', title:'Reading challenges', notes:['Set your own reading challenges, like 12 fantasy books in 2027 or finish 3 series. Find them in Stats → Challenges.','Books count by themselves from their tags, series, collections, authors and finish dates.','Open a challenge to see the books that counted and what could count next.','For a series to count, add how many books it has on its Series page.']},
   {v:30, ver:'2.11', date:'2026-12-25', title:'Collections', notes:['Make your own lists, like Comfort rereads. Find them in Library → Collections.','Add a book to a collection from its page, or tick several at once inside the collection.','Sort a collection by newest added, or put the books in your own order.','Collections you had in Bookmory are already there.']},
   {v:29, ver:'2.10', date:'2026-12-24', title:'Spice levels', notes:['Look a book\'s spice level up on romance.io, from its page or when you finish it.','Change the level after reading and Book Nook still shows what it was before.','See peppers in your Library, filter by spice, and rate your unrated books in one list.']},
@@ -1121,15 +1127,19 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     // Years whose Year in Books recap was shown: { 'YYYY': true } only.
     const recapSeen = {}, rs = obj(s.recapSeen);
     Object.keys(rs).forEach(function (k) { if (/^\d{4}$/.test(k) && rs[k] === true) recapSeen[k] = true; });
+    // Notifications (2.13): a daily reading reminder at `time`, one on release days. code: the service's setup code, as private as geminiKey.
+    const nt = obj(s.notify);
     return {
       theme: oneOf(s.theme, THEMES), dayEndsHour: intIn(s.dayEndsHour, 0, 5, 0), weekStart: intIn(s.weekStart, 0, 6, 0),
       dailyGoalMin: goalMin(s.dailyGoalMin), yearlyGoals: goals,
       timerAskHours: pos(s.timerAskHours, 6), timerAutoStopHours: pos(s.timerAutoStopHours, 8),
       showLocations: bFalse(s.showLocations), startingStreak: streak,
       geminiKey: str(s.geminiKey), backupNudge: bTrue(s.backupNudge), lastBackupDownload: num(s.lastBackupDownload),
-      seriesInfo: seriesInfo, recapSeen: recapSeen, collections: collections, challenges: challenges
+      seriesInfo: seriesInfo, recapSeen: recapSeen, collections: collections, challenges: challenges,
+      notify: { read: bFalse(nt.read), time: Core.isTime(nt.time) ? nt.time : '20:00', release: bFalse(nt.release), code: str(nt.code) }
     };
   };
+  Core.isTime = function (v) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(str(v)); };   // 'HH:MM', 24 hours
 
   // ---- progress model ----
   Core.total = function (book) {
@@ -1460,6 +1470,26 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     const now = Core.normalizeBook(book), wrote = Core.normalizeBook(did.patch), was = Core.normalizeBook(did.book), back = {};
     Object.keys(did.patch).forEach(function (k) { if (JSON.stringify(now[k]) === JSON.stringify(wrote[k])) back[k] = was[k]; });
     return { open: did.open ? copyOpen(Core.normalizeOpenSession(did.open)) : null, book: Object.keys(back).length ? back : null };
+  };
+
+  // ---- notifications (2.13) ----
+  // What the reminder service is told: { day, readToday, certain, releases }. state: { books, sessions, opens, settings }.
+  // day: today's reading day (dayEndsHour). readToday: a session on it that counts, or a running timer. certain: that is so even if
+  // this device's lists are old (a timer that has run since an earlier day may have been stopped on another device by now).
+  // releases: the exact dates want books come out, from today on ('YYYY-MM-DD', calendar days whatever dayEndsHour is), at most 100.
+  Core.notifyState = function (state, now) {
+    const s = obj(state), h = Core.normalizeSettings(s.settings).dayEndsHour, t = tsOr(now);
+    const day = Core.dayKey(t, h), today = Core.dayKey(t, 0), read = Core.readDays(s.sessions, s.settings).has(day);
+    const running = openList(s.opens).filter(function (o) { return o.running; }), dates = new Set();
+    arr(s.books).forEach(function (b) {
+      const r = obj(b).status === 'want' ? Core.releaseInfo(b.publishedDate, today) : null;
+      if (r && r.kind === 'day' && r.daysUntil >= 0) dates.add(r.startKey);
+    });
+    return {
+      day: day, readToday: read || running.length > 0,
+      certain: read || running.some(function (o) { return Core.dayKey(o.start, h) === day; }),
+      releases: Array.from(dates).sort().slice(0, 100)
+    };
   };
 
   // ---- pace and prediction ----
@@ -2602,10 +2632,11 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
       settings: Core.normalizeSettings(s.settings)
     };
   }
-  // The Gemini key never goes into a download or a backup (R3); a restore keeps the current one.
+  // The Gemini key and the setup code for notifications never go into a download or a backup (R3); a restore keeps the current ones.
   Core.exportJSON = function (state, now) {
     const s = backupState(obj(state));
     delete s.settings.geminiKey;
+    delete s.settings.notify.code;
     return JSON.stringify({
       app: 'booknook', exportedAt: finiteTs(now) ? now : Date.now(), version: BACKUP_VERSION,
       books: s.books, sessions: s.sessions, openSessions: s.openSessions, notes: s.notes, settings: s.settings
@@ -3511,7 +3542,7 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     return plural(fin0(c.books), 'book') + ' · ' + plural(fin0(c.sessions), 'session') + ' · ' + plural(fin0(c.notes), 'note') + when;
   };
   // What a restore writes (R8): per collection the docs to set and the ids to remove, plus the new
-  // settings (the backup's, keeping the current Gemini key). Docs equal to the current ones are skipped.
+  // settings (the backup's, keeping the current Gemini key and notifications). Docs equal to the current ones are skipped.
   Core.restorePlan = function (current, incoming) {
     const cur = backupState(obj(current)), inc = backupState(obj(incoming)), plan = {};
     [['books', byDocId], ['sessions', byDocId], ['openSessions', function (o) { return o.bookId; }], ['notes', byDocId]].forEach(function (c) {
@@ -3523,10 +3554,11 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
         remove: Object.keys(have).filter(function (k) { return !hasOwn(want, k); })
       };
     });
-    // Kept as they are now: the Gemini key, and the backup-reminder state (an old copy must not bring
-    // the reminder back or switch it on again).
+    // Kept as they are now: the Gemini key, everything about notifications, and the backup-reminder state (an old
+    // copy must not bring the reminder back or switch it on again).
     plan.settings = Object.assign({}, inc.settings, {
-      geminiKey: cur.settings.geminiKey, lastBackupDownload: cur.settings.lastBackupDownload, backupNudge: cur.settings.backupNudge
+      geminiKey: cur.settings.geminiKey, lastBackupDownload: cur.settings.lastBackupDownload, backupNudge: cur.settings.backupNudge,
+      notify: cur.settings.notify
     });
     return plan;
   };
@@ -4576,8 +4608,12 @@ const ART = (function () {
 //                               write since the mark reached the server and none was refused. Offline, signed
 //                               out, an account change or limitMs passing: false. Never rejects.
 //                               LocalStore: 0, and true at once)
-//   watchSettings(cb) -> unsubscribe   (cb(settings, info); info.pending: the doc is missing in the cache
-//                               and the server hasn't answered yet, so the defaults may not be the real ones)
+//   confirmed(limitMs) -> Promise<boolean>   (asks the server now. true: it answered, so everything watched is as new as the
+//                               server's; an onFresh long ago doesn't say that, as a phone that slept or lost its connection
+//                               goes on showing old lists. false: offline, or no answer in limitMs. Never rejects.
+//                               LocalStore: true at once)
+//   watchSettings(cb, onFresh?) -> unsubscribe   (cb(settings, info); info.pending: the doc is missing in the cache
+//                               and the server hasn't answered yet, so the defaults may not be the real ones. onFresh() as in watch)
 //   updateSettings(patch) · mergeSetting(key, sub, value)
 // Collections: books, sessions, openSessions, notes, backups (backup heads), backupParts (backup parts,
 //   read and deleted by id only; shapes in Core "dated backups"), feedback (notes to Eric; never in a backup).
@@ -4711,7 +4747,11 @@ const LocalStore = (function () {
     },
     saveMark: function () { return 0; },
     settled: function () { return Promise.resolve(true); },
-    watchSettings: function (cb) { return subscribe('settings', cb); },
+    confirmed: function () { return Promise.resolve(true); },
+    watchSettings: function (cb, onFresh) {
+      let told = !onFresh;
+      return subscribe('settings', function (s) { cb(s); if (!told) { told = true; onFresh(); } });
+    },
     updateSettings: function (patch) {
       return Promise.resolve().then(function () {
         const next = Core.normalizeSettings(Object.assign({}, readKey('settings'), isObj(patch) ? patch : {}));
@@ -4904,13 +4944,32 @@ const FireStore = (function () {
         }).catch(function () { finish(false); });
       });
     },
-    watchSettings: function (cb) {
-      return fb.F.onSnapshot(settingsRef(), function (snap) {
+    confirmed: function (limitMs) {
+      return new Promise(function (resolve) {
+        let timer = null;
+        const finish = function (ok) { clearTimeout(timer); resolve(ok); };
+        timer = setTimeout(function () { finish(false); }, limitMs);
+        // One small read that only the server can answer (this doc doesn't exist, and no listener has it already). It goes over the
+        // same connection as the listeners and in order, so what the server had for them has arrived by then; it is handed out in
+        // the same moment, hence the short wait. Offline it is refused.
+        Promise.resolve().then(function () { return fb.F.getDocFromServer(fb.F.doc(fb.db, 'users', uidNow(), 'meta', 'ping')); })
+          .then(function () { setTimeout(function () { finish(true); }, 50); }, function () { finish(false); });
+      });
+    },
+    watchSettings: function (cb, onFresh) {
+      const off = fb.F.onSnapshot(settingsRef(), function (snap) {
         // Also when the doc doesn't exist yet. A missing doc that only the cache reports is marked pending:
         // the server may still have one.
         const pending = !snap.exists() && !!(snap.metadata && snap.metadata.fromCache);
         deliver(cb, Core.normalizeSettings(snap.exists() ? snap.data() : {}), pending ? { pending: true } : undefined);
       }, function (err) { listenFailed('settings', err); });
+      if (!onFresh) return off;
+      // A second listener on the same doc, only for "the server agrees with the cache" (see watch); the first one has run by then.
+      let told = false;
+      const offFresh = fb.F.onSnapshot(settingsRef(), { includeMetadataChanges: true }, function (snap) {
+        if (!told && !snap.metadata.fromCache) { told = true; deliver(onFresh); }
+      }, function () {});   // the first one reports a failure
+      return function () { off(); offFresh(); };
     },
     updateSettings: function (patch) {
       return Promise.resolve().then(function () {
@@ -6690,12 +6749,12 @@ document.addEventListener('visibilitychange', function () {
 // PENDING_GO: a Core.goValue still to be done, from the address (boot) or handleGo; '' = none. It waits for the sign-in and the
 // library; 'read' also for the server's word on books and open timers (at most GO_WAIT_MS), as a timer may be running on another
 // device. Anything she does herself meanwhile drops it: see go(), sheet(), popstate and the click handler.
-// GO: fresh = lists the server has confirmed; late = the wait is over; at = the page it opened; undo = the start Undo takes back.
+// GO: fresh = what the server has confirmed since the app opened (books, sessions, opens, settings); late = the wait is over; at = the page it opened; undo = the start Undo takes back.
 const GO_WAIT_MS = 2500;
 let PENDING_GO = '';
-const GO = { fresh: {}, late: false, wait: null, at: null, undo: null };
+const GO = { fresh: {}, late: false, wait: null, at: null, undo: null, tap: 0 };
 function goReset() { clearTimeout(GO.wait); GO.fresh = {}; GO.late = false; GO.wait = null; GO.at = null; GO.undo = null; }
-function goFreshNow(k) { GO.fresh[k] = true; goReady(); }
+function goFreshNow(k) { GO.fresh[k] = true; goReady(); pushTouch(); }
 function goReady() {
   if (!PENDING_GO || !S.user || !dataReady) return;
   if (PENDING_GO === 'read' && !(GO.fresh.books && GO.fresh.opens) && !GO.late && navigator.onLine !== false) {
@@ -9076,9 +9135,10 @@ function setRow(label, hint, control, o) {
   return '<div class="set-row' + (o.wrap ? ' wrap' : '') + '"><div class="set-l">' + lab + (hint ? '<span class="sub">' + hint + '</span>' : '') + '</div>'
     + '<div class="set-c">' + control + '</div></div>';
 }
-function setSwitch(key, label, hint) {
-  const on = !!S.settings[key], lid = 'set-l-' + key;
-  return setRow(label, hint, '<button type="button" class="switch" role="switch" aria-checked="' + on + '" aria-labelledby="' + lid + '" data-act="set-toggle" data-key="' + key + '" data-focus-key="set-' + key + '"></button>', { lid: lid });
+// o (optional): { on, act, id } for a switch that isn't a plain setting: its state, and the action and data-id a tap runs.
+function setSwitch(key, label, hint, o) {
+  const on = o ? o.on : !!S.settings[key], lid = 'set-l-' + key;
+  return setRow(label, hint, '<button type="button" class="switch" role="switch" aria-checked="' + on + '" aria-labelledby="' + lid + '" data-act="' + (o ? o.act + '" data-id="' + o.id : 'set-toggle" data-key="' + key) + '" data-focus-key="set-' + key + '"></button>', { lid: lid });
 }
 // A fold on Settings (<details>): the summary is a tappable row with a chevron.
 function setFold(key, title, body) {
@@ -9142,6 +9202,7 @@ function settingsScreen() {
       + setRow('Ask if I\'m still reading after', '', setNum('ask', setVal('ask', st.timerAskHours), 1, 23) + '<span class="set-u">h</span>', { for: 'set-ask' }) + setMsg('ask')
       + setRow('Stop the timer after', 'Must be longer than the time it asks.', setNum('auto', setVal('auto', st.timerAutoStopHours), 2, 24) + '<span class="set-u">h</span>', { for: 'set-auto' }) + setMsg('auto')
       + '</section>',
+    pushCard(),
     '<section class="card"><h3>Your library</h3>'
       + setRow('Tags', nTags ? nounCount(nTags, 'tag', 'tags') + ' across your books' : 'No tags yet.',
         '<button type="button" class="btn small tonal" data-act="tags-open">Open</button>')
@@ -9195,6 +9256,7 @@ function settingsScreen() {
 }
 // Save one field (change/blur). Bad input stays in the field with an inline message.
 function saveSetting(k, raw) {
+  if (k === 'ntime') { pushTime(String(raw)); return; }
   const KNOWN = ['goal', 'year', 'dayend', 'week', 'ask', 'auto', 'scount', 'sasof', 'gemini'];
   if (KNOWN.indexOf(k) < 0) return;
   const st = S.settings, v = String(raw == null ? '' : raw).trim();
@@ -9576,6 +9638,394 @@ Object.assign(ACTIONS, {
     render();
     return Store.updateSettings({ lastBackupDownload: now }).catch(function (err) { console.error(err); });
   }
+});
+
+// ---- Notifications (2.13): the daily reading reminder and release days ----
+// A small service (reminder-worker) sends them, also while Book Nook is closed. It is told this device's notification address, her
+// choices, whether she has read today and the dates books come out: never a title or a note. Every device that has the setup code
+// tells it about her reading, so reading on the computer stops the phone's reminder too.
+// This device, in localStorage (PUSH_KEY): { id; on: she wants notifications here; ok: the service has its address; ep: that address;
+// seen: the day it was last handed over; mine: she changed the choices here and the service hasn't them yet; sent: what the service
+// last took from here }. sent: { day (of the last complete one), prefs, read, releases } as text, or { off: true }.
+// PUSH: timer = the next send; running, again = one at a time; clock, day = the day may change while the app stays open; checked = this
+// device was looked after since the app opened; work = this device is being turned on or off, or tested; ask = the switch waiting for the setup
+// code; wrong = a code the service refused; err = why notifications aren't on here; drawn = the line on the card.
+const PUSH_KEY = TEST_MODE ? 'booknook-test:push' : 'booknook:push';
+const PUSH_WAIT_MS = 2000, PUSH_LIMIT_MS = 15000;
+const PUSH = { timer: null, running: false, again: false, clock: null, day: '', checked: false, work: false, ask: '', wrong: '', err: '', drawn: '' };
+let PUSH_CODE = null;   // the Setup code sheet that is open: { busy }
+let pushMem = null;     // this device's record while its storage is full or blocked
+// The one place that says whether there are notifications at all: the service's address, or '' (nothing is shown, nothing is sent).
+function pushUrl() { return BN_PUSH_URL && (!TEST_MODE || BN_PUSH_TRIAL) ? BN_PUSH_URL.replace(/\/+$/, '') : ''; }
+function pushCan() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+function pushDev() {
+  let v = pushMem;
+  if (!v) { try { v = JSON.parse(localStorage.getItem(PUSH_KEY)); } catch (e) {} }
+  return Object.assign({}, v && typeof v === 'object' ? v : null);
+}
+function pushDevSet(patch) {   // null forgets this device
+  const v = patch ? Object.assign(pushDev(), patch) : null;
+  pushMem = null;
+  try { if (v) localStorage.setItem(PUSH_KEY, JSON.stringify(v)); else localStorage.removeItem(PUSH_KEY); } catch (e) { pushMem = v; }
+}
+
+// -- talking to the service --
+// What went wrong, as one word: the service's own error word, 'offline', 'unreachable' or 'failed'. Only this word is ever logged, as
+// the browser's own errors could hold the code or an address.
+function pushErr(word) { const e = new Error('Reminders: ' + word); e.push = word; return e; }
+function pushWord(err) { return (err && err.push) || 'failed'; }
+function pushLog(err) { console.warn('Reminders: ' + pushWord(err)); }
+async function pushCall(method, path, body, code) {
+  const ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, PUSH_LIMIT_MS);
+  const init = { method: method, cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: ctl.signal };
+  const key = code || S.settings.notify.code;
+  if (body) {
+    if (!/^[\x20-\x7e]+$/.test(key)) { clearTimeout(timer); throw pushErr('wrong-code'); }   // it can't be sent, so it can't be right
+    init.headers = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+    init.body = JSON.stringify(body);
+    init.keepalive = true;   // it still arrives when she leaves the app right away
+  }
+  try {
+    let res, a = null;
+    try { res = await fetch(pushUrl() + path, init); } catch (e) { throw pushErr(navigator.onLine === false ? 'offline' : 'unreachable'); }
+    try { a = await res.json(); } catch (e) {}
+    if (res.ok && a) return a;
+    const word = a && /^[a-z-]{1,40}$/.test(a.error) ? a.error : 'failed';
+    if (word === 'wrong-code' && key === S.settings.notify.code) PUSH.wrong = key;   // not tried again until it changes
+    throw pushErr(word);
+  } finally { clearTimeout(timer); }
+}
+function pushPrefs(n) {
+  let tz = '';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}
+  return { read: n.read, time: n.time, release: n.release, tz: tz || 'UTC', dayEndsHour: S.settings.dayEndsHour };
+}
+// What the service should hear from here and hasn't yet: { body, sent: what to remember once it took it }, or null.
+// sure: this device's lists are as new as the server's. Without that only "she has read today" may go, never "she hasn't".
+// Once a day everything goes again, changed or not. The choices hold the time zone, so they only come from a device that gets
+// notifications or the one she just changed them on: a computer left on at home must not move the reminder while she travels.
+function pushWants(sure) {
+  const dev = pushDev(), n = S.settings.notify, mine = !!(dev.on || dev.mine), was = dev.sent || {};
+  if (!n.read && !n.release) return sure && mine && !was.off ? { body: { prefs: pushPrefs(n) }, sent: { off: true } } : null;
+  const s = Core.notifyState({ books: S.books, sessions: S.sessions, opens: S.opens, settings: S.settings }, Date.now());
+  const parts = { read: { day: s.day, done: s.readToday } };
+  if (sure) { parts.releases = s.releases; if (mine) parts.prefs = pushPrefs(n); }
+  else if (!s.certain) return null;
+  const last = was.off ? {} : was, all = sure && last.day !== s.day, body = {}, sent = Object.assign({}, last, sure ? { day: s.day } : null);
+  Object.keys(parts).forEach(function (k) {
+    const text = JSON.stringify(parts[k]);
+    if (all || text !== last[k]) { body[k] = parts[k]; sent[k] = text; }
+  });
+  return Object.keys(body).length ? { body: body, sent: sent } : null;
+}
+async function pushTell(sure) {
+  const who = S.user, w = pushWants(sure);
+  if (!w) return;
+  await pushCall('PUT', '/state', w.body);
+  if (S.user !== who) return;
+  const patch = { sent: w.sent };
+  if (w.body.prefs && JSON.stringify(w.body.prefs) === JSON.stringify(pushPrefs(S.settings.notify))) patch.mine = false;   // unless she changed them again meanwhile
+  pushDevSet(patch);
+}
+// All four lists came from the server since the app opened, and it answers now, so they are still up to date.
+async function pushSure() {
+  if (!['books', 'sessions', 'opens', 'settings'].every(function (k) { return GO.fresh[k]; })) return false;
+  return Store.confirmed(PUSH_LIMIT_MS);
+}
+function pushReady() {
+  const code = S.settings.notify.code;
+  return !!pushUrl() && !!S.user && dataReady && !!code && code !== PUSH.wrong && navigator.onLine !== false;
+}
+// Something the service is told about may have changed: look in a moment. Also when the connection is back, when she comes back to
+// the app and when it opens. That is also when anything that failed is tried again: there is no retry by itself, and no message.
+function pushTouch(ms) {
+  if (!pushUrl() || !S.user) return;
+  clearTimeout(PUSH.timer);
+  PUSH.timer = setTimeout(pushRun, ms === undefined ? PUSH_WAIT_MS : ms);
+}
+async function pushRun() {
+  clearTimeout(PUSH.timer); PUSH.timer = null;
+  if (PUSH.running) { PUSH.again = true; return; }
+  PUSH.running = true; PUSH.again = false;
+  try {
+    if (pushReady()) await pushTell(false);   // good news needs no checking
+    if (pushReady() && pushWants(true) && await pushSure() && pushReady()) await pushTell(true);
+  } catch (err) { pushLog(err); }
+  try { if (pushReady()) await pushRenew(); } catch (err) { pushLog(err); }
+  PUSH.running = false;
+  pushRedraw();
+  if (PUSH.again) pushTouch(0);
+}
+function pushDays() { return Core.dayKey(Date.now(), S.settings.dayEndsHour) + ' ' + Core.dayKey(Date.now(), 0); }
+function pushStart() {
+  if (!pushUrl()) return;
+  PUSH.day = pushDays();
+  PUSH.clock = setInterval(function () { const d = pushDays(); if (d !== PUSH.day) { PUSH.day = d; pushTouch(0); } }, 60000);
+}
+function pushStop() {
+  clearTimeout(PUSH.timer); clearInterval(PUSH.clock);
+  PUSH.timer = null; PUSH.clock = null; PUSH.again = false; PUSH.checked = false; PUSH.wrong = ''; PUSH.err = ''; PUSH.drawn = '';
+}
+function pushBack() { if (pushUrl() && S.user) { pushTouch(0); pushRedraw(); } }
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'visible') pushBack();
+  else if (PUSH.timer) pushRun();   // she is leaving: now, as the phone may stop the app at once
+});
+window.addEventListener('focus', pushBack);
+window.addEventListener('online', pushBack);
+
+// -- this device --
+function pushReg() {   // it may still be installing on a first visit
+  return new Promise(function (resolve, reject) {
+    setTimeout(function () { reject(pushErr('no-worker')); }, 10000);
+    navigator.serviceWorker.ready.then(resolve, function () { reject(pushErr('no-worker')); });
+  });
+}
+function pushBytes(key) {   // base64url -> bytes
+  if (!/^[A-Za-z0-9_-]{80,100}$/.test(key)) throw pushErr('failed');
+  return Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), function (c) { return c.charCodeAt(0); });
+}
+function pushSameKey(sub, key) {
+  const have = sub.options && sub.options.applicationServerKey;
+  return !!have && have.byteLength === key.length && new Uint8Array(have).every(function (b, i) { return b === key[i]; });
+}
+// Gets this device an address from the browser, made for the service's key, and hands it to the service. The one it has is kept if it
+// fits; again: a new one in any case. Only once notifications are allowed; it never asks.
+async function pushRegister(again) {
+  const who = S.user;
+  try {
+    const box = (await pushReg()).pushManager;
+    let sub = await box.getSubscription();
+    if (!sub) pushDevSet({ ok: false });
+    const key = pushBytes((await pushCall('GET', '/key')).key);
+    if (S.user !== who) return;
+    if (sub && (again || !pushSameKey(sub, key))) { pushDevSet({ ok: false }); await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await box.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    if (S.user !== who) { await sub.unsubscribe(); return; }   // signed out meanwhile
+    const dev = pushDev(), id = dev.id || Core.uid(), day = Core.dayKey(Date.now(), 0);
+    if (!dev.ok || dev.ep !== sub.endpoint || dev.seen !== day) {
+      pushDevSet({ id: id, ok: !!dev.ok && dev.ep === sub.endpoint });
+      await pushCall('PUT', '/sub', { id: id, sub: sub.toJSON() });
+      if (S.user !== who) return;
+      pushDevSet({ ok: true, ep: sub.endpoint, seen: day });
+    }
+    PUSH.checked = true; PUSH.err = '';
+  } catch (err) {
+    if (S.user === who) PUSH.err = pushDev().ok ? '' : pushWord(err);
+    throw err;
+  }
+}
+// Quietly, when the app opens (and again until it works): this device still has an address that fits, and the service has it.
+async function pushRenew() {
+  const dev = pushDev(), n = S.settings.notify;
+  if (!dev.on || PUSH.work || !(n.read || n.release) || !pushCan()) return;
+  if (Notification.permission !== 'granted') { if (dev.ok) pushDevSet({ ok: false }); return; }   // the browser drops the address with it
+  if (!PUSH.checked || !dev.ok) await pushRegister(false);
+}
+// Straight from a tap: the browser only lets a tap ask her, so the question comes before anything is waited for. After typing the code
+// the tap may be too long ago (a slow answer): then the card's own button asks.
+async function pushTurnOn() {
+  if (!pushCan()) return;
+  PUSH.err = '';
+  pushDevSet({ on: true });   // allowing them later, in the phone's settings, is then enough
+  let may = Notification.permission;
+  if (may === 'default' && (!navigator.userActivation || navigator.userActivation.isActive)) may = Notification.requestPermission();
+  let wait = null;
+  const slow = new Promise(function (resolve) { wait = setTimeout(function () { resolve('slow'); }, 20000); });   // a question she leaves open must not hold up the card
+  return Promise.race([may, slow]).then(function (p) {
+    clearTimeout(wait);
+    if (p === 'slow') Promise.resolve(may).then(pushBack);   // her answer still counts when it comes
+    return p === 'granted' ? pushRegister(false) : undefined;
+  });
+}
+// Either half is enough: without the browser's address the service's copy is dead, and it removes that by itself.
+async function pushTurnOff() {
+  const who = S.user, id = pushDev().id;
+  const done = await Promise.all([
+    pushCall('DELETE', '/sub', { id: id }).then(function () { return true; }, function (err) { pushLog(err); return false; }),
+    pushDrop().catch(function () { return false; })
+  ]);
+  if (S.user !== who) return;
+  if (!done[0] && !done[1]) { toast('Couldn\'t turn them off here. Try again.'); return; }
+  pushDevSet({ on: false, ok: false, ep: '' });
+}
+function pushDrop() {
+  return pushReg().then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) { return sub ? sub.unsubscribe() : true; });
+}
+async function pushTest() {
+  const who = S.user;
+  let word = '';
+  try { await pushCall('POST', '/test', { id: pushDev().id }); } catch (err) { word = pushWord(err); pushLog(err); }
+  if (S.user !== who) return;
+  if (word === 'unknown-device' || word === 'push-refused') {   // its address no longer works: a new one
+    await pushRegister(true);
+    if (S.user === who) toast('It\'s set up again here. Send another test in a few seconds.');
+    return;
+  }
+  toast(!word ? 'Sent. It should show up in a moment.' : word === 'too-soon' ? 'Wait a few seconds, then try again.' : pushText(word));
+}
+// Signing out: this device gets no more notifications. Nothing waits for it, and offline the service finds out by itself.
+function pushForget() {
+  const dev = pushDev();
+  if (!pushUrl()) return;
+  if (dev.id && dev.on) {
+    pushCall('DELETE', '/sub', { id: dev.id }).catch(pushLog);
+    if (pushCan()) pushDrop().catch(function () {});
+  }
+  pushDevSet(null);
+}
+
+// -- the card on Settings --
+function pushPhone() { return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (!!window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }
+function pushText(word) {
+  return word === 'offline' ? 'No connection. Try again when you\'re online.'
+    : word === 'getting-ready' || word === 'not-set-up' ? 'Notifications aren\'t ready yet. Try again in a few minutes.'
+    : word === 'too-many-devices' ? 'Too many devices are getting notifications. Turn them off on one you don\'t use, then try again.'
+    : word === 'wrong-code' ? 'The setup code isn\'t right.'
+    : 'That didn\'t work. Try again in a few minutes.';
+}
+// How things stand here: { line, btns: [[action, label]] }.
+function pushStatus() {
+  const code = S.settings.notify.code, dev = pushDev(), can = pushCan() && PUSH.err !== 'bad-address';
+  if (!code || code === PUSH.wrong) return { line: code ? pushText('wrong-code') : 'The setup code is missing.', btns: [['push-code', 'Enter code']] };
+  if (!can) return { line: 'This browser can\'t show notifications.', btns: [] };
+  if (Notification.permission === 'denied') {
+    return { line: pushPhone() ? 'Blocked for Book Nook. Allow notifications in your phone\'s settings: Apps → Book Nook → Notifications, then come back.'
+      : 'Blocked in this browser. Allow notifications for this site in the browser\'s site settings, then come back.', btns: [] };
+  }
+  if (dev.on && dev.ok && Notification.permission === 'granted') return { line: 'Getting notifications.', btns: [['push-test', 'Send a test'], ['push-off', 'Turn off here']] };
+  if (PUSH.err) return { line: pushText(PUSH.err), btns: [['push-on', 'Try again']] };
+  return { line: 'Not getting notifications here.', btns: [['push-on', 'Turn on here']] };
+}
+function pushCard() {
+  PUSH.drawn = '';
+  if (!pushUrl()) return '';
+  const n = S.settings.notify;
+  const sw = function (k, label, hint) { return setSwitch('notify-' + k, label, hint, { on: n[k] || PUSH.ask === k, act: 'push-toggle', id: k }); };
+  let row = '';
+  if (n.read || n.release) {
+    const st = pushStatus();
+    PUSH.drawn = st.line;
+    row = setRow('This device', '<span id="push-line">' + esc(st.line) + '</span>', st.btns.map(function (b) {
+      return '<button type="button" class="btn small ' + (b[0] === 'push-off' ? 'ghost' : 'tonal') + '" data-act="' + b[0] + '" data-focus-key="' + b[0] + '" aria-describedby="push-line"'
+        + (busyAttr(b[0]) || (PUSH.work ? ' disabled' : '')) + '>' + b[1] + '</button>';
+    }).join(''), { wrap: true });
+  }
+  return '<section class="card"><h3>Notifications</h3>'
+    + sw('read', 'Remind me to read', 'Only on days you haven\'t read yet.')
+    + (n.read ? setRow('Time', '', '<input class="input set-time" id="set-ntime" type="time" value="' + esc(n.time) + '">', { for: 'set-ntime' }) : '')
+    + sw('release', 'Tell me when a book comes out', 'At 9 a.m. on release day, for books in Coming soon with an exact date.')
+    + row + '</section>';
+}
+// The line on the card may be out of date: a send found out something, or she changed what the phone allows and came back.
+function pushRedraw() { if (route.name === 'settings' && PUSH.drawn && PUSH.drawn !== pushStatus().line) requestRender(); }
+// Her choices, saved one by one, so that two devices don't undo each other's. Shown at once; what is stored comes back if it can't be saved.
+function pushSave(patch) {
+  const keys = Object.keys(patch), was = S.settings.notify;
+  const show = function (from) {
+    const n = Object.assign({}, S.settings.notify);
+    keys.forEach(function (k) { n[k] = from[k]; });
+    S.settings = Core.normalizeSettings(Object.assign({}, S.settings, { notify: n }));
+  };
+  show(patch);
+  pushDevSet({ mine: true });
+  return Promise.all(keys.map(function (k) { return Store.mergeSetting('notify', k, patch[k]); })).then(function () { return true; }, function () {
+    console.error('Couldn\'t save the settings');   // not the error itself: it may hold the code
+    show(was); toast('Couldn\'t save. Try again.');
+    return false;
+  });
+}
+// A time picker: no redraw while she is in it, or the next digit would land in the wrong place. An emptied one shows the stored time again.
+function pushTime(v) {
+  if (!Core.isTime(v)) { renderDirty = true; return; }
+  if (v !== S.settings.notify.time) pushSave({ time: v }).then(function (ok) { if (!ok) settingsRedraw(); });
+}
+// Keeps the focus on a control of the card until p is done and what it saved has been drawn once more.
+function pushHold(fk, p) { holdFocus(fk, Promise.resolve(p).then(function () { return new Promise(function (resolve) { setTimeout(resolve, 300); }); })); }
+// Changes this device, one thing at a time: the row's buttons wait for it, the switches don't. Focus stays on what she tapped, or goes
+// to what took its place.
+function pushDo(fk, fn) {
+  if (PUSH.work) return;
+  const who = S.user;
+  PUSH.work = true;
+  const p = fn().catch(pushLog).then(function () {
+    PUSH.work = false;
+    if (S.user !== who) return;
+    pushTouch();
+    const now = pushStatus().btns.map(function (b) { return b[0]; });
+    pushHold(fk.indexOf('set-') === 0 || now.indexOf(fk) >= 0 ? fk : now[0] || 'set-notify-read');
+    requestRender();
+  });
+  pushHold(fk, p);
+  return p;
+}
+async function pushToggle(k) {
+  const n = S.settings.notify, first = !n.read && !n.release, patch = {};
+  patch[k] = !n[k];
+  if (patch[k] && !n.code) {
+    PUSH.ask = k;   // the switch shows on until the sheet closes
+    const code = await pushAskCode();
+    PUSH.ask = '';
+    if (!code) return;
+    patch.code = code;
+  }
+  const saved = pushSave(patch);
+  if (patch.code || (patch[k] && first)) pushDo('set-notify-' + k, pushTurnOn);   // in the same tap; the switch itself is done once it is saved
+  await saved;
+}
+// -- the Setup code sheet: resolves to a code the service accepts, or false --
+function pushAskCode() {
+  const d = PUSH_CODE = { busy: false };
+  sheet('<h3>Setup code</h3><p class="sub" id="push-code-hint">Eric has this code. You only enter it once.</p>'
+    + '<input class="input" id="push-code" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Setup code" aria-describedby="push-code-hint push-code-err" data-enter="push-code-save">'
+    + '<p class="set-err" id="push-code-err" role="alert"></p>'
+    + '<div class="sheet-actions"><button type="button" class="btn ghost" data-act="confirm-no">Cancel</button>'
+    + '<button type="button" class="btn" id="push-code-go" data-act="push-code-save">Save</button></div>');
+  const i = document.getElementById('push-code'); if (i) i.focus({ preventScroll: true });
+  return new Promise(function (resolve) { sheetResolve = resolve; }).then(function (code) {
+    if (PUSH_CODE === d) PUSH_CODE = null;
+    const at = document.activeElement;
+    if (at && at.closest && at.closest('#sheet') && !sheetOpen()) at.blur();   // the sheet sliding away doesn't keep the focus: it goes back to the card
+    return code;
+  });
+}
+async function pushCodeSave() {
+  const d = PUSH_CODE, box = document.getElementById('push-code'), go = document.getElementById('push-code-go');
+  if (!d || d.busy || !box) return;
+  const say = function (text) { document.getElementById('push-code-err').textContent = text; }, code = box.value.trim();
+  if (!code) { say('Type the code first.'); box.focus(); return; }
+  d.busy = true; go.disabled = true; say('');
+  let word = '';
+  // Is it right? Taking out a device that was never there changes nothing and needs the code.
+  try { await pushCall('DELETE', '/sub', { id: Core.uid() }, code); } catch (err) { word = pushWord(err); pushLog(err); }
+  if (PUSH_CODE !== d || !sheetOpen()) return;   // closed meanwhile
+  d.busy = false; go.disabled = false;
+  if (word) { say(word === 'wrong-code' ? 'That code isn\'t right. Check it and try again.' : pushText(word)); box.focus(); return; }
+  PUSH.wrong = '';
+  settleConfirm(code);
+}
+Object.assign(ACTIONS, {
+  'push-toggle': function (el) {
+    const k = el.getAttribute('data-id');
+    if (k !== 'read' && k !== 'release') return;
+    haptic();
+    const p = pushToggle(k);
+    if (!PUSH.work) pushHold('set-notify-' + k, p);
+    return p;
+  },
+  'push-on': function () { haptic(); return pushDo('push-on', pushTurnOn); },
+  'push-off': function () { haptic(); return pushDo('push-off', pushTurnOff); },
+  'push-test': function () { haptic(); return pushDo('push-test', pushTest); },
+  'push-code': function () {
+    haptic();
+    return pushDo('push-code', async function () {
+      const code = await pushAskCode();
+      if (!code) return;
+      const saved = pushSave({ code: code }), on = pushDev().on ? pushTurnOn() : null;
+      await saved; await on;
+    });
+  },
+  'push-code-save': function () { return pushCodeSave(); }
 });
 
 // ---- Bookmory import (1.1): file → sheets → Core.mapBookmory → covers → preview (nothing written) → backup → write ----
@@ -13304,7 +13754,7 @@ let watchOffs = [];
 function stopWatchers() {
   watchOffs.forEach(function (off) { try { off(); } catch (e) { console.error(e); } });
   watchOffs = [];
-  dataReady = false; allLoaded = false; allLoadedSet.clear(); goReset();
+  dataReady = false; allLoaded = false; allLoadedSet.clear(); goReset(); pushStop();
   S.feedback = []; S.feedbackLoaded = false; FB.tried = {};   // the outbox in localStorage stays, also after a sign-out
 }
 function startWatchers() {
@@ -13320,10 +13770,10 @@ function startWatchers() {
     watchOffs.push(Store.watch('books', function (list) {
       const byId = {};
       list.forEach(function (b) { byId[b.id] = b; });
-      S.books = list; S.booksById = byId; scheduleRender(); ready('books'); allReady('books');
+      S.books = list; S.booksById = byId; scheduleRender(); ready('books'); allReady('books'); pushTouch();
     }, null, function () { goFreshNow('books'); }));
-    watchOffs.push(Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); allReady('sessions'); }));
-    watchOffs.push(Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); allReady('opens'); }, null, function () { goFreshNow('opens'); }));
+    watchOffs.push(Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); allReady('sessions'); pushTouch(); }, null, function () { goFreshNow('sessions'); }));
+    watchOffs.push(Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); allReady('opens'); pushTouch(); }, null, function () { goFreshNow('opens'); }));
     watchOffs.push(Store.watch('notes', function (list) { S.notes = list; scheduleRender(); allReady('notes'); }));
     watchOffs.push(Store.watch('feedback', fbDelivered));   // not one of the five data sets: nothing waits for it
     watchOffs.push(Store.watchSettings(function (s, info) {
@@ -13331,8 +13781,9 @@ function startWatchers() {
       // The saved theme wins; nothing is written back. Defaults from a cache that hasn't heard from the
       // server yet don't count, so a fresh device keeps its own theme until the real settings arrive.
       if (!(info && info.pending) && s.theme !== themePref()) useThemePref(s.theme);
-      scheduleRender(); ready('settings'); allReady('settings');
-    }));
+      scheduleRender(); ready('settings'); allReady('settings'); pushTouch();
+    }, function () { goFreshNow('settings'); }));
+    pushStart();
   } catch (err) { console.error('Store watch failed', err); toast('Could not open your library'); }
 }
 
@@ -13370,6 +13821,7 @@ function onUser(u) {
 // Nothing in the cloud or in IndexedDB is deleted.
 function leaveLibrary(mode) {
   if (S.user) PENDING_GO = '';   // a sign-out; on the sign-in screen it waits
+  if (S.user && mode !== 'denied') pushForget();   // while the setup code is still known
   stopWatchers();
   hideSheet(); sheetEntry = false;
   hideRecap(); recapEntry = false;
@@ -13408,6 +13860,17 @@ function onStoreDenied() {
     SHARE_KEYS.concat('go').forEach(function (k) { sp.delete(k); });
     const rest = sp.toString();
     history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);   // a reload must not re-share or start again
+  }
+  if ('serviceWorker' in navigator) {
+    // A tapped notification while the app is open (sw.js, openApp). The listener is here, before the page has finished loading, because the
+    // browser holds messages until then; GO_ANY asks for one that was sent before this page existed. GO.tap: the last one done.
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      const d = e.data;
+      if (!d || d.type !== 'GO') return;
+      if (e.source) e.source.postMessage({ type: 'GO_DONE', at: d.at });
+      if (GO.tap !== d.at) { GO.tap = d.at; handleGo(d.go); }
+    });
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: 'GO_ANY' });
   }
   histReplace({ route: { name: 'home' } });
   buildNav();
