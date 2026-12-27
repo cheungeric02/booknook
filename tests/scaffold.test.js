@@ -315,7 +315,7 @@ test('2.1: maybeRecap waits for sheets, What\'s New and the timer; opens only on
   const ctx = {
     GATE: { mode: null }, allLoaded: true, RECAP: null, wnDone: true, route: { name: 'home' }, S: { books: [], settings: {} },
     Core: { recapDue: function () { return ctx.due; } }, due: 2026, open: false,
-    sheetOpen: function () { return ctx.open; },
+    sheetOpen: function () { return ctx.open; }, goHolds: function () { return false; },
     setTimeout: function (fn, ms) { timers.push(ms); },
     openRecap: function (y) { opened.push(y); return true; }, markRecapSeen: function (y) { seen.push(y); }
   };

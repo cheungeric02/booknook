@@ -176,6 +176,9 @@ html[data-nav=back]::view-transition-old(hero-cover):only-child{animation:vt-her
 .toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));max-width:calc(100% - 32px);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;z-index:80;font-size:14px;opacity:0;pointer-events:none;transform:translateX(-50%) translateY(12px);transition:opacity var(--dur-2) var(--ease-emph),transform var(--dur-2) var(--ease-emph)}
 .toast.show{opacity:1;transform:translateX(-50%)}
 @media (min-width:701px){ .toast{bottom:24px;margin-left:46px} }
+.toast-act{min-height:44px;margin:-12px -14px -12px 2px;padding:0 14px;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer;visibility:hidden}
+.toast.show .toast-act{visibility:visible;pointer-events:auto}
+body:has(#sheet.open) .toast-act{display:none}   /* an open sheet has her attention: no Undo from under it */
 
 /* add a book + library */
 .vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -1427,6 +1430,36 @@ const TEST_MODE = !BN_FB_CONFIG || new URLSearchParams(location.search).get('db'
     }
     if (end === null) end = t + (limit - acc);
     return Core.closeSession(open, b, b.currentPos, end, { needsReview: true, endAt: end });
+  };
+
+  // ---- "Start reading" shortcut and tapped notifications ----
+  // The ?go= values: read (open and start the timer), timer (open it, not started), soon (Coming soon). Anything else: ''.
+  Core.goValue = function (v) { return v === 'read' || v === 'timer' || v === 'soon' ? v : ''; };
+  // The book she is on: the one whose timer runs, else the book being read with the newest reading, where a paused timer
+  // counts from its last pause. null = not reading anything (paused books are not picked).
+  Core.resumeBook = function (books, opens) {
+    const list = (Array.isArray(books) ? books : []).map(Core.normalizeBook), at = {};
+    let run = null;
+    openList(opens).forEach(function (o) {
+      const b = list.find(function (x) { return x.id === o.bookId; });
+      if (!b) return;
+      if (o.running) { if (!run || o.start > run.start) run = { start: o.start, book: b }; return; }
+      at[o.bookId] = o.pauses.reduce(function (m, p) { return Math.max(m, p.from); }, o.start);
+    });
+    if (run) return run.book;
+    const last = function (b) { return Math.max(b.lastReadAt, hasOwn(at, b.id) ? at[b.id] : 0); };
+    return list.filter(function (b) { return b.status === 'reading'; }).sort(function (a, b) {
+      return (last(b) - last(a)) || (b.updatedAt - a.updatedAt) || (a.id < b.id ? -1 : 1);
+    })[0] || null;
+  };
+  // Undo of a start. did: { start: that timer's start, open: the timer before (null = none), book: the book before, patch: what
+  // the start wrote on it }; book and open: as they are now. -> { open: the timer to put back (null = remove it), book: a patch
+  // with only the fields nothing has changed since (null = none) }, or null when that timer is gone.
+  Core.undoStart = function (did, book, open) {
+    if (!open || Core.normalizeOpenSession(open).start !== did.start) return null;
+    const now = Core.normalizeBook(book), wrote = Core.normalizeBook(did.patch), was = Core.normalizeBook(did.book), back = {};
+    Object.keys(did.patch).forEach(function (k) { if (JSON.stringify(now[k]) === JSON.stringify(wrote[k])) back[k] = was[k]; });
+    return { open: did.open ? copyOpen(Core.normalizeOpenSession(did.open)) : null, book: Object.keys(back).length ? back : null };
   };
 
   // ---- pace and prediction ----
@@ -4525,8 +4558,10 @@ const ART = (function () {
 //   init() -> {uid,name}|null · signIn() -> {uid,name}|null (null: a redirect sign-in is under way) · signOut()
 //   onAuth(cb)   later sign-in/sign-out changes after init (cb({uid,name}|null)); LocalStore: never fires
 //   onDenied(cb) a listener was refused (permission-denied); LocalStore: never fires
-//   watch(col, cb, onError?) -> unsubscribe   (cb(docs[]) once right away, then after every change; docs
-//                               normalized. onError(err) if the listener fails; LocalStore: never)
+//   watch(col, cb, onError?, onFresh?) -> unsubscribe   (cb(docs[]) once right away, then after every change; docs
+//                               normalized. onError(err) if the listener fails; LocalStore: never. onFresh() once, after
+//                               the cb that has what the server has: the first list may come from the offline cache.
+//                               Offline: not until the connection is back. LocalStore: right after the first cb)
 //   get(col, id) -> doc|null   (one-shot read of one doc by id. Used for backup parts, which are never listed,
 //                               and to check a new backup id is free. FireStore: getDoc from the server; offline,
 //                               the cache alone answers, and a doc the cache doesn't hold reads as null, the same
@@ -4623,7 +4658,11 @@ const LocalStore = (function () {
     signOut: function () { user = null; return Promise.resolve(); },
     onAuth: function () {},
     onDenied: function () {},
-    watch: function (col, cb) { checkCol(col); return subscribe(col, cb); },
+    watch: function (col, cb, onError, onFresh) {
+      checkCol(col);
+      let told = !onFresh;
+      return subscribe(col, function (list) { cb(list); if (!told) { told = true; onFresh(); } });
+    },
     get: function (col, id) {
       return Promise.resolve().then(function () {
         checkCol(col); checkId(id);
@@ -4788,13 +4827,24 @@ const FireStore = (function () {
     },
     onAuth: function (cb) { authCb = cb; },
     onDenied: function (cb) { deniedCb = cb; },
-    watch: function (col, cb, onError) {
+    watch: function (col, cb, onError, onFresh) {
       storeCheckCol(col);
-      return fb.F.onSnapshot(fb.F.collection(fb.db, 'users', uidNow(), col), function (snap) {
+      const ref = fb.F.collection(fb.db, 'users', uidNow(), col);
+      const failed = function (err) { listenFailed(col, err); if (onError) deliver(onError, err); };
+      const next = function (snap) {
         const out = [];
         snap.forEach(function (d) { const n = storeNormDoc(col, d.id, d.data()); if (n) out.push(n); });
         deliver(cb, out);
-      }, function (err) { listenFailed(col, err); if (onError) deliver(onError, err); });
+      };
+      if (!onFresh) return fb.F.onSnapshot(ref, next, failed);
+      // "The server agrees with the cache" is a metadata-only event, sent only when asked for. The others of that kind
+      // (a write that arrived, the connection lost) change no doc, so cb is not called for them.
+      let first = true, told = false;
+      return fb.F.onSnapshot(ref, { includeMetadataChanges: true }, function (snap) {
+        if (first || snap.docChanges().length) next(snap);
+        first = false;
+        if (!told && !snap.metadata.fromCache) { told = true; deliver(onFresh); }
+      }, failed);
     },
     get: function (col, id) {
       return Promise.resolve().then(function () {
@@ -4982,12 +5032,14 @@ function coverEl(book, size) {
 }
 
 // ---- toast / sheets ----
-function toast(text) {
+// btn (optional): { label, act }, a button in the message (an ACTIONS name); it then stays 5 s. The next toast replaces both.
+function toast(text, btn) {
   const t = $('#toast');
   t.textContent = String(text == null ? '' : text);
+  if (btn) t.insertAdjacentHTML('beforeend', ' <button type="button" class="toast-act" data-act="' + esc(btn.act) + '">' + esc(btn.label) + '</button>');
   t.classList.add('show');
   clearTimeout(t._timer);
-  t._timer = setTimeout(function () { t.classList.remove('show'); }, 2400);
+  t._timer = setTimeout(function () { t.classList.remove('show'); }, btn ? 5000 : 2400);
 }
 // ---- history bookkeeping ----
 // An open sheet owns one history entry ({route, sheet:true}) so Android Back closes it.
@@ -5029,6 +5081,7 @@ function sheet(html) {
   host.innerHTML = '<div class="scrim" data-act="scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="handle"></div>' + html + '</div></div>';
   if (!wasOpen) { host.classList.remove('open'); void host.offsetWidth; }   // restart the fade
   host.classList.add('open');
+  PENDING_GO = '';   // nothing opens or starts behind a sheet
   if (!sheetEntry) {
     afterHistory(function () {
       if (sheetOpen() && !sheetEntry) { histPush({ route: cleanRoute(route), sheet: true }); sheetEntry = true; }
@@ -5312,6 +5365,7 @@ function showRoute(r, kind) {
 }
 const TABS = ['home', 'library', 'calendar', 'stats'];
 function go(r) {
+  PENDING_GO = '';   // she (or a share) goes somewhere: a waiting shortcut is dropped
   const next = cleanRoute(r);
   if (ignorePop > 0) { afterPop.push(function () { go(next); }); return; }   // a sheet is still popping its entry
   if (sameRoute(next, route)) return;
@@ -5325,6 +5379,7 @@ window.addEventListener('popstate', function (e) {
   const fwd = Core.popForward(e.state, histIdx);
   if (e.state && Number.isInteger(e.state.idx)) histIdx = e.state.idx;
   if (ignorePop > 0) { ignorePop--; if (!ignorePop) flushHistory(); return; }
+  PENDING_GO = '';
   if (sheetEntry) { sheetEntry = false; hideSheet(); return; }   // Back closed the sheet; stay on this screen
   hideSheet();
   const next = cleanRoute(e.state && e.state.route);
@@ -5525,7 +5580,9 @@ document.addEventListener('click', function (e) {
     return;
   }
   const actEl = e.target.closest('[data-act]');
-  if (actEl && !actEl.disabled) runAction(actEl.getAttribute('data-act'), actEl, e);
+  if (!actEl || actEl.disabled) return;
+  if (S.user) PENDING_GO = '';   // signing in keeps it
+  runAction(actEl.getAttribute('data-act'), actEl, e);
 });
 document.addEventListener('keydown', function (e) {
   if (e.key === 'Escape' && sheetOpen()) closeSheet();
@@ -6171,21 +6228,23 @@ function focusSheetField(id) { const i = document.getElementById(id); if (i) i.f
 
 // R1: Start/Resume. Starting one book pauses any other running timer, never stops it.
 // `stay` keeps the current screen (Resume on the timer screen or the compact control).
+// Resolves to what it did, for Core.undoStart, or to nothing when no timer was started.
 async function startTimer(bookId, stay) {
   const b = S.booksById[bookId];
   if (!b || b.status === 'read' || b.status === 'dnf') return;   // finished/DNF books start via Read again
   const now = Date.now();
   const patch = b.status === 'want' || b.status === 'paused' ? Core.startReading(b, now) : { lastReadAt: now };
-  const cr = Core.currentRead(Object.assign({}, b, patch));
+  const cr = Core.currentRead(Object.assign({}, b, patch)), had = openFor(b.id);
+  const did = { bookId: b.id, start: had ? had.start : now, open: had, book: b, patch: patch };
   try {
     const prev = S.opens;
     await saveOpens(Core.openWrites(prev, Core.startOrResume(prev, b.id, cr ? cr.readId : '', now), b.id));   // only what changed
     await Store.update('books', b.id, patch);
   } catch (err) { console.error(err); toast('Couldn\'t start the timer. Try again.'); return; }
-  if (stay) return;
-  if (!isWide()) go({ name: 'timer', id: bookId });
-  else if (!(route.name === 'book' && route.id === bookId)) go({ name: 'book', id: bookId });   // the compact control lives there
+  if (!stay) go(timerRoute(bookId));
+  return did;
 }
+function timerRoute(bookId) { return { name: isWide() ? 'book' : 'timer', id: bookId }; }   // wide screens: the compact control lives on the book page
 function pauseTimer(bookId) {
   return saveOpens(Core.pause(S.opens, bookId, Date.now()).filter(function (o) { return o.bookId === bookId; }))
     .catch(function (err) { console.error(err); toast('Couldn\'t pause. Try again.'); });
@@ -6369,6 +6428,7 @@ function checkForgotten() {
   const ask = f.ask.filter(function (o) { return !!S.booksById[o.bookId] && !keptGoing.has(openKey(o)); });
   if (!auto.length && (!ask.length || sheetOpen())) return;
   forgottenBusy = true;
+  if (auto.length && PENDING_GO === 'read') PENDING_GO = '';   // one was forgotten: no new one starts by itself (a sheet drops every go)
   (async function () {
     try {
       for (const o of auto) {
@@ -6624,6 +6684,103 @@ Object.assign(ACTIONS, {
 document.addEventListener('visibilitychange', function () {
   if (document.visibilityState !== 'visible') return;
   paintTick(); wakeAcquire(); checkForgotten();
+});
+
+// ---- "Start reading" shortcut and tapped notifications (2.13) ----
+// PENDING_GO: a Core.goValue still to be done, from the address (boot) or handleGo; '' = none. It waits for the sign-in and the
+// library; 'read' also for the server's word on books and open timers (at most GO_WAIT_MS), as a timer may be running on another
+// device. Anything she does herself meanwhile drops it: see go(), sheet(), popstate and the click handler.
+// GO: fresh = lists the server has confirmed; late = the wait is over; at = the page it opened; undo = the start Undo takes back.
+const GO_WAIT_MS = 2500;
+let PENDING_GO = '';
+const GO = { fresh: {}, late: false, wait: null, at: null, undo: null };
+function goReset() { clearTimeout(GO.wait); GO.fresh = {}; GO.late = false; GO.wait = null; GO.at = null; GO.undo = null; }
+function goFreshNow(k) { GO.fresh[k] = true; goReady(); }
+function goReady() {
+  if (!PENDING_GO || !S.user || !dataReady) return;
+  if (PENDING_GO === 'read' && !(GO.fresh.books && GO.fresh.opens) && !GO.late && navigator.onLine !== false) {
+    if (!GO.wait) GO.wait = setTimeout(function () { GO.wait = null; GO.late = true; goReady(); }, GO_WAIT_MS);
+    return;
+  }
+  clearTimeout(GO.wait); GO.wait = null;
+  checkForgotten();   // comes first, with what the server just said; it may drop the go
+  const what = PENDING_GO;
+  if (!what) return;
+  PENDING_GO = '';
+  if (what === 'soon') { goAt({ name: 'soon' }); return; }
+  const b = Core.resumeBook(S.books, S.opens), o = b && openFor(b.id);
+  if (!b) { goAt({ name: 'home' }); return; }
+  if (what === 'timer' || (o && o.running)) { goAt(timerRoute(b.id)); return; }
+  const who = S.user;
+  startTimer(b.id).then(function (did) {
+    if (!did || S.user !== who) return;
+    GO.at = timerRoute(b.id); GO.undo = did;
+    toast('Started · ' + (b.title || 'Untitled'), { label: 'Undo', act: 'go-undo' });
+  });
+}
+function goAt(r) {
+  GO.at = r.name === 'home' ? null : r;
+  if (!sameRoute(r, route)) go(r);
+  else if (sheetOpen()) closeSheet();
+}
+// What's New and the yearly recap wait: while a go is still to be done, on the page it opened, and while Undo is offered.
+function goHolds() {
+  return !!PENDING_GO || (!!GO.at && (GO.at.id || GO.at.name) === (route.id || route.name)) || !!document.querySelector('#toast.show .toast-act');
+}
+// The same while the app is open (a tapped notification). With unsaved changes on screen everything stays as it is: false.
+function handleGo(v) {
+  const g = Core.goValue(v);
+  if (!g || (S.user && unsavedForm())) return false;
+  if (RECAP) closeRecap(true);
+  PENDING_GO = g; GO.late = false;
+  goReady();
+  return true;
+}
+// Something typed or picked that leaving this screen would lose or interrupt. A sheet counts when it has a field, a choice
+// to tick or a question; menus, photos and What's New do not.
+function unsavedForm() {
+  if (sheetOpen()) {
+    return !!sheetResolve || ['input', 'textarea', 'select', '[aria-pressed]', '[data-act="ask-keep"]'].some(function (q) { return !!document.querySelector('#sheet ' + q); });
+  }
+  const same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
+  const ch = function (f) { return [f.kind, f.by, f.vals, f.n, f.when, f.from, f.to, f.name]; };
+  switch (route.name) {
+    case 'edit': { const b = S.booksById[route.id]; return !!b && !!EDIT && EDIT.id === b.id && !same(EDIT, initEdit(b)); }
+    case 'add': return ADD.tab === 'manual' && !same(ADD.manual, blankManual());
+    case 'chedit': return !!CH_FORM && !CH_FORM.done && !same(ch(CH_FORM), ch(chForm(CH_FORM.id)));
+    case 'settings': return Object.keys(SET.d).length > 0;
+    case 'series': return SERIES_UI.total !== null;
+    case 'coladd': return COL_ADD.picks.length > 0;
+    case 'tags': return TAGS_UI.sel.length > 0;
+    case 'seriesmgr': return SM_UI.sel.length > 0;
+    case 'import': return !!IMP && IMP.phase !== 'notbm' && IMP.phase !== 'closed';
+    case 'kindle': return !!KIN && KIN.phase !== 'done' && (KIN.phase !== 'intro' || KIN.shots.length > 0);
+    case 'highlights': return !!HIL && HIL.phase !== 'done' && (HIL.phase !== 'paste' || HIL.text.trim() !== '');
+  }
+  return false;
+}
+Object.assign(ACTIONS, {
+  'go-undo': async function () {
+    const did = GO.undo, who = S.user;
+    if (!did || !who || sheetOpen()) return;
+    haptic();
+    GO.undo = null;
+    const u = Core.undoStart(did, S.booksById[did.bookId], openFor(did.bookId));
+    if (!u) { toast('This timer was already stopped'); return; }
+    try {
+      if (u.open) await saveOpens([u.open]); else await Store.remove('openSessions', did.bookId);
+      if (u.book) await Store.update('books', did.bookId, u.book);
+    } catch (err) {
+      console.error(err);
+      if (S.user !== who) return;
+      GO.undo = did; toast('Couldn\'t undo.', { label: 'Try again', act: 'go-undo' });
+      return;
+    }
+    if (S.user !== who) return;
+    GO.at = null;
+    toast(u.open ? 'Timer paused again' : 'Timer removed');
+    if (route.name === 'timer' && route.id === did.bookId) leaveTimer(null);
+  }
 });
 
 // -- sheets: progress, Finished!, Did not finish. Drafts live here so a redraw never loses typing. --
@@ -8788,7 +8945,7 @@ function maybeRecap(now, tries) {
   const y = Core.recapDue(S.books, S.settings, typeof now === 'number' && isFinite(now) ? now : Date.now());
   if (y === null) return;
   const n = Number.isInteger(tries) ? tries : 0;
-  if (sheetOpen() || !wnDone || route.name === 'timer') { if (n < 30) setTimeout(function () { maybeRecap(now, n + 1); }, 2000); return; }
+  if (sheetOpen() || !wnDone || route.name === 'timer' || goHolds()) { if (n < 30) setTimeout(function () { maybeRecap(now, n + 1); }, 2000); return; }
   if (route.name !== 'home' && route.name !== 'stats') return;
   if (openRecap(y)) markRecapSeen(y);
 }
@@ -9323,7 +9480,7 @@ function maybeWhatsNew() {
   if (seen === APP_DISPLAY) return;
   const store = function () { try { localStorage.setItem(SEEN_KEY, APP_DISPLAY); } catch (e) {} };
   if (seen === null && !S.books.length && !S.sessions.length && !S.notes.length) { store(); return; }
-  if (sheetOpen() || route.name === 'timer') { if (wnTries++ < 30) { wnDone = false; setTimeout(maybeWhatsNew, 2000); } return; }
+  if (sheetOpen() || route.name === 'timer' || goHolds()) { if (wnTries++ < 30) { wnDone = false; setTimeout(maybeWhatsNew, 2000); } return; }
   store();
   sheet('<h3>What\'s new</h3>' + patchNotesHtml([PATCH_NOTES[0]])
     + '<div class="sheet-actions"><button type="button" class="btn" data-act="wn-close">Got it</button></div>');
@@ -13147,7 +13304,7 @@ let watchOffs = [];
 function stopWatchers() {
   watchOffs.forEach(function (off) { try { off(); } catch (e) { console.error(e); } });
   watchOffs = [];
-  dataReady = false; allLoaded = false; allLoadedSet.clear();
+  dataReady = false; allLoaded = false; allLoadedSet.clear(); goReset();
   S.feedback = []; S.feedbackLoaded = false; FB.tried = {};   // the outbox in localStorage stays, also after a sign-out
 }
 function startWatchers() {
@@ -13157,16 +13314,16 @@ function startWatchers() {
   const ready = function (k) {
     if (dataReady) return;
     loaded.add(k);
-    if (loaded.size === 4) { dataReady = true; setTimeout(checkForgotten, 0); }
+    if (loaded.size === 4) { dataReady = true; setTimeout(checkForgotten, 0); setTimeout(goReady, 0); }   // in this order
   };
   try {
     watchOffs.push(Store.watch('books', function (list) {
       const byId = {};
       list.forEach(function (b) { byId[b.id] = b; });
       S.books = list; S.booksById = byId; scheduleRender(); ready('books'); allReady('books');
-    }));
+    }, null, function () { goFreshNow('books'); }));
     watchOffs.push(Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); allReady('sessions'); }));
-    watchOffs.push(Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); allReady('opens'); }));
+    watchOffs.push(Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); allReady('opens'); }, null, function () { goFreshNow('opens'); }));
     watchOffs.push(Store.watch('notes', function (list) { S.notes = list; scheduleRender(); allReady('notes'); }));
     watchOffs.push(Store.watch('feedback', fbDelivered));   // not one of the five data sets: nothing waits for it
     watchOffs.push(Store.watchSettings(function (s, info) {
@@ -13212,6 +13369,7 @@ function onUser(u) {
 // Close the library: watchers off, data and drafts dropped, back to Home, then the gate (or none).
 // Nothing in the cloud or in IndexedDB is deleted.
 function leaveLibrary(mode) {
+  if (S.user) PENDING_GO = '';   // a sign-out; on the sign-in screen it waits
   stopWatchers();
   hideSheet(); sheetEntry = false;
   hideRecap(); recapEntry = false;
@@ -13241,12 +13399,15 @@ function onStoreDenied() {
 (function () {
   if (history.state && Number.isInteger(history.state.idx)) histIdx = history.state.idx;   // a reload keeps its place in the stack
   const sp = new URLSearchParams(location.search), SHARE_KEYS = ['share_title', 'share_text', 'share_url'];
-  if (SHARE_KEYS.some(function (k) { return sp.has(k); })) {
+  const shared = SHARE_KEYS.some(function (k) { return sp.has(k); });
+  if (shared) {
     const st = sp.get('share_title'), sx = sp.get('share_text'), su = sp.get('share_url');
     PENDING_SHARE = { q: Core.shareQuery(st, sx, su), words: Core.shareQuery(st, sx, su, true) };
-    SHARE_KEYS.forEach(function (k) { sp.delete(k); });
+  } else PENDING_GO = Core.goValue(sp.get('go'));   // a share wins
+  if (shared || sp.has('go')) {
+    SHARE_KEYS.concat('go').forEach(function (k) { sp.delete(k); });
     const rest = sp.toString();
-    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);   // a reload must not re-share
+    history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);   // a reload must not re-share or start again
   }
   histReplace({ route: { name: 'home' } });
   buildNav();
