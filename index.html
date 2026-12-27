@@ -178,6 +178,8 @@ html[data-nav=back]::view-transition-old(hero-cover):only-child{animation:vt-her
 @media (min-width:701px){ .toast{bottom:24px;margin-left:46px} }
 .toast-act{min-height:44px;margin:-12px -14px -12px 2px;padding:0 14px;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer;visibility:hidden}
 .toast.show .toast-act{visibility:visible;pointer-events:auto}
+.toast:has(.toast-act){display:flex;align-items:center;width:max-content}   /* the button beside the text, not in its last line */
+.toast-act{flex:none}
 body:has(#sheet.open) .toast-act{display:none}   /* an open sheet has her attention: no Undo from under it */
 
 /* add a book + library */
@@ -623,6 +625,7 @@ body.recap-on{overflow:hidden}
 .set-key{width:170px;max-width:100%}
 .set-date{width:164px;max-width:100%}
 .set-time{width:140px;max-width:100%}
+html[data-theme=dark] input[type=date],html[data-theme=dark] input[type=time]{color-scheme:dark}   /* or their little icon is black on black */
 select.input.set-sel{width:auto;min-width:120px;max-width:100%}
 .set-u{color:var(--muted);font-size:14px}
 .set-err{color:var(--danger-text);font-size:13px;font-weight:500}
