@@ -894,6 +894,7 @@ body:has(.upd) .fab{bottom:calc(156px + env(safe-area-inset-bottom))}
 
 /* Computer layout (2.13): 1024px and wider. Nothing in here reaches a phone or a tablet. */
 @media (min-width:1024px){
+  html,.lw-fil,.lw-prev,.sheet{scrollbar-color:var(--line) transparent}   /* no white scrollbars in the dark theme */
   #app:has(:is(.lw,.bw,.home-grid,.cal-wrap,.st-wrap,.set-grid)){padding:24px 32px 40px}
   /* Library: filters on the left, a preview on the right from 1280px */
   #app:has(.lw){max-width:1760px}
@@ -902,12 +903,13 @@ body:has(.upd) .fab{bottom:calc(156px + env(safe-area-inset-bottom))}
   .lw-head .lib-mode{flex:0 1 360px;margin:0}
   .lw-head .lib-mode button{min-height:40px;padding:6px}
   .lw-add{flex:none;margin-left:auto}
-  .lw{display:grid;grid-template-columns:248px minmax(0,1fr);gap:32px;align-items:start;overflow-anchor:none}   /* keepPlace holds the scroll when the covers reflow */
-  .lw.nofil{grid-template-columns:minmax(0,1fr)}
+  .lw{display:grid;grid-template-columns:220px minmax(0,1fr);gap:24px;align-items:start;overflow-anchor:none}   /* keepPlace holds the scroll when the covers reflow */
+  .lw.nofil{grid-template-columns:minmax(0,1fr)!important}
   .lw-fil{position:sticky;top:24px;max-height:calc(100vh - 48px);overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:20px;padding:2px 6px 8px 2px}
   .lw-fil>*{flex:none}
   .lw-fil>:empty,.lw-prev>:empty{display:none}
   .lw-fil .lib-search{margin:0}
+  .lw-fil .lib-search .input{padding-left:40px;padding-right:8px;font-size:14px}
   .lw-st{display:flex;flex-direction:column;gap:2px}
   .lw-st button{display:flex;justify-content:space-between;align-items:center;min-height:40px;padding:6px 14px;border-radius:12px;font-weight:500;text-align:left}
   .lw-st button:hover{background:var(--surface)}
@@ -956,11 +958,12 @@ body:has(.upd) .fab{bottom:calc(156px + env(safe-area-inset-bottom))}
 }
 @media (min-width:1024px) and (hover:hover) and (prefers-reduced-motion:no-preference){ .lw .lib-item:hover .cover{transform:translateY(-4px)} }
 @media (min-width:1280px){
-  .lw.open{grid-template-columns:248px minmax(0,1fr) 380px}
+  .lw.open{grid-template-columns:220px minmax(0,1fr) 320px}
+  .lw.open .lib-grid{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:22px 16px}   /* four across at 1280px */
   .lw.open .lw-prev{position:sticky;top:24px;max-height:calc(100vh - 48px);overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:18px;padding:20px;border-radius:28px;background:var(--surface);border:1px solid var(--line)}
   .lw-prev>*{flex:none}
   .pv-top{display:flex;gap:16px;align-items:flex-start}
-  .pv-top .cover.l{width:132px}
+  .pv-top .cover.l{width:108px;font-size:16px}
   .pv-m{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;padding-right:34px;overflow-wrap:anywhere}
   .pv-m h2{font-size:24px;line-height:1.12}
   .pv-x{position:absolute;top:14px;right:14px;width:40px;height:40px;background:var(--surface2)}
@@ -969,12 +972,20 @@ body:has(.upd) .fab{bottom:calc(156px + env(safe-area-inset-bottom))}
   .pv-s .desc{-webkit-line-clamp:7;line-clamp:7}
   .pv-act{display:flex;flex-direction:column;gap:10px}
   .pv-act>.btn{width:100%}
+  .pv-act .t-mini{flex:1 0 100%}   /* the clock, then its two buttons side by side */
+  .pv-act .t-compact .btn{flex:1}
   .lw.nofil .lib-list{grid-template-columns:repeat(3,minmax(0,1fr))}
   .home-grid,.cal-wrap{grid-template-columns:minmax(0,1fr) 380px}
   .st-wrap>.st-nums{grid-template-columns:repeat(9,minmax(0,1fr))}
   .st-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media (min-width:1440px){ .set-grid{column-count:3} }
+@media (min-width:1500px){
+  .lw{grid-template-columns:248px minmax(0,1fr);gap:32px}
+  .lw.open{grid-template-columns:248px minmax(0,1fr) 380px}
+  .lw.open .lib-grid{grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:26px 20px}
+  .pv-top .cover.l{width:132px;font-size:19px}
+}
 </style>
 </head>
 <body>

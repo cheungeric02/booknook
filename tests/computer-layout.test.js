@@ -105,9 +105,9 @@ test('CSS: all of it is inside min-width queries', () => {
   let depth = 0, out = '', at = [];
   for (const c of css) { if (c === '{') { if (!depth) { at.push(out.trim()); out = ''; } depth++; } else if (c === '}') depth--; else if (!depth) out += c; }
   assert.equal(depth, 0); assert.equal(out.trim(), ''); assert.ok(at.length >= 4);
-  at.forEach((a) => assert.match(a, /^@media \(min-width:(1024|1280|1440)px\)/));
+  at.forEach((a) => assert.match(a, /^@media \(min-width:(1024|1280|1440|1500)px\)/));
   assert.match(rules(1024), /\n  \.sheet\{max-height:86%;border-radius:28px;[^}]*\}\n  \.handle\{display:none\}/); assert.match(rules(1024), /#sheet \.scrim\{align-items:center\}/);
-  assert.match(rules(1280), /\.lw\.open\{grid-template-columns:248px minmax\(0,1fr\) 380px\}/); assert.match(rules(1280), /\.st-nums\{grid-template-columns:repeat\(9,/);
+  assert.match(rules(1280), /\.lw\.open\{grid-template-columns:220px minmax\(0,1fr\) 320px\}/); assert.match(rules(1500), /\.lw\.open\{grid-template-columns:248px minmax\(0,1fr\) 380px\}/); assert.match(rules(1280), /\.st-nums\{grid-template-columns:repeat\(9,/);
 });
 
 // ---- the filters column ----
