@@ -32,7 +32,7 @@ const LIST = html.slice(html.indexOf('// ---- Spice levels (2.10): every book'),
 assert.ok(LIST.length > 2000);
 const FNS = ['esc', '$', 'nounCount', 'hasProp', 'busyAttr', 'isBusy', 'bookFromEl', 'backHeader', 'coverEl', 'hashStr', 'fin', 'fmtNum', 'starsHtml', 'icon', 'formatIcons', 'chip',
   'spiceMini', 'spicePick', 'spiceControl', 'spiceLabel', 'romanceLink', 'spiceWasHtml', 'finSpiceHtml', 'openFinished', 'finSheetHtml', 'setFinSpice', 'soonInfo', 'todayKeyNow',
-  'bookLabel', 'libFiltered', 'libSelect', 'libSpiceText', 'openLibSpice', 'setLibSpice', 'libFiltersHtml', 'libListHtml', 'paintLib', 'render', 'restoreHeldFocus'];
+  'bookLabel', 'libFiltered', 'libSelect', 'libSelects', 'libSearchHtml', 'libBookHtml', 'libSpiceText', 'openLibSpice', 'setLibSpice', 'libFiltersHtml', 'libListHtml', 'paintLib', 'render', 'restoreHeldFocus'];
 const CONSTS = ['STATUS_ORDER', 'STATUS_LABELS', 'FORMAT_ORDER', 'FORMAT_LABELS', 'PATHS', 'SPICE_SVG', 'SPICE_MINI', 'CLOTH', 'LIB', 'LIB_SORTS', 'LIB_SPICE', 'AFTER_RENDER', 'PATCH_RENDER'];
 const ACTS = ['book-spice', 'fin-spice', 'fin-save', 'lib-spice', 'lib-spice-set', 'lib-spice-clear', 'lib-spice-done', 'lib-clear', 'home-see', 'sheet-cancel'];
 
@@ -54,7 +54,7 @@ function page(books, o) {
   const ctx = {
     Core: C, S: S, FIN: null, GATE: { mode: null }, route: { name: o.route || 'spice' }, fadeTimer: null, navPending: false, renderDirty: false, renderDay: '', editGroup: null, FOCUS_HOLD: '',
     SCREENS: {}, ACTIONS: {}, busy: new Set(), TITLES: { spice: 'Spice levels', library: 'Library' }, CSS: { escape: (x) => x }, document: dom.document, Date: FakeDate, console: { error: () => { t.logged = true; } },
-    endStagger: () => {}, stopTick: () => {}, startTick: () => {}, isWide: () => false, wakeRelease: () => {}, feedbackBtn: () => '', haptic: () => {}, finBanner: () => '', header: (x) => '<h1>' + x + '</h1>',
+    endStagger: () => {}, stopTick: () => {}, startTick: () => {}, isWide: () => false, isDesk: () => false, patchLibDesk: () => false, wakeRelease: () => {}, feedbackBtn: () => '', haptic: () => {}, finBanner: () => '', header: (x) => '<h1>' + x + '</h1>',
     localKey: () => T, keyToTs: () => T2, stopOpenForStatus: async (b) => { if (o.onStop) o.onStop(t, b); return false; }, openNextInSeries: () => false, chFinished: () => {}, holdFocus: () => {},
     go: (r) => { t.routes.push(r); }, toast: (m) => { t.toasts.push(m); }, sheet: (h) => { host.innerHTML = h; }, closeSheet: () => { host.innerHTML = ''; },
     Store: { update: (col, id, patch) => {

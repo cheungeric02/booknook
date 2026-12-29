@@ -891,6 +891,90 @@ body:has(.upd) .fab{bottom:calc(156px + env(safe-area-inset-bottom))}
   body:has(.upd) .toast{bottom:92px}
   body:has(.upd) .fab{bottom:92px}
 }
+
+/* Computer layout (2.13): 1024px and wider. Nothing in here reaches a phone or a tablet. */
+@media (min-width:1024px){
+  #app:has(:is(.lw,.bw,.home-grid,.cal-wrap,.st-wrap,.set-grid)){padding:24px 32px 40px}
+  /* Library: filters on the left, a preview on the right from 1280px */
+  #app:has(.lw){max-width:1760px}
+  .lw-head{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+  .lw-head h1{flex:none;margin-right:12px}
+  .lw-head .lib-mode{flex:0 1 360px;margin:0}
+  .lw-head .lib-mode button{min-height:40px;padding:6px}
+  .lw-add{flex:none;margin-left:auto}
+  .lw{display:grid;grid-template-columns:248px minmax(0,1fr);gap:32px;align-items:start;overflow-anchor:none}   /* keepPlace holds the scroll when the covers reflow */
+  .lw.nofil{grid-template-columns:minmax(0,1fr)}
+  .lw-fil{position:sticky;top:24px;max-height:calc(100vh - 48px);overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:20px;padding:2px 6px 8px 2px}
+  .lw-fil>*{flex:none}
+  .lw-fil>:empty,.lw-prev>:empty{display:none}
+  .lw-fil .lib-search{margin:0}
+  .lw-st{display:flex;flex-direction:column;gap:2px}
+  .lw-st button{display:flex;justify-content:space-between;align-items:center;min-height:40px;padding:6px 14px;border-radius:12px;font-weight:500;text-align:left}
+  .lw-st button:hover{background:var(--surface)}
+  .lw-st button.on{background:var(--green-soft);font-weight:600}
+  .lw-st .n{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .lw-st button.on .n{color:var(--text)}
+  .lw-g{display:flex;flex-direction:column;gap:8px}
+  .lw-g>h3,.pv-s>h3{font-family:var(--sans);font-size:13px;font-weight:600;color:var(--muted)}
+  .lw-g .input,.lw-bar .input{min-height:42px;padding-top:8px;padding-bottom:8px;font-size:14px}
+  .lw-sp{display:flex;flex-wrap:wrap;gap:6px}
+  .lw-sp .chip{min-height:36px;padding:4px 11px;font-size:13px}
+  .lw-rate{align-self:flex-start;min-height:36px;font-size:13px;font-weight:600;color:var(--brass);text-align:left}
+  .lw-rate:hover{text-decoration:underline}
+  .lw-clear .btn{width:100%}
+  .lw-bar{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:42px;margin-bottom:14px}
+  .lw-tools{display:flex;align-items:center;gap:10px}
+  .lw-tools .sel{width:210px}
+  .lw .lib-grid{grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:26px 20px}
+  .lw .lib-cap{font-size:14px}
+  .lw .lib-item{border-radius:10px}
+  .lw .lib-item.sel .cover{outline:3px solid var(--brass);outline-offset:3px}
+  .lw .lib-item.sel .t{color:var(--brass)}
+  .lw .lib-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:4px 16px}
+  .lw .lib-row.sel{background:var(--surface);box-shadow:inset 0 0 0 2px var(--brass)}
+  .lw-prev{display:none}
+  /* Series and Collections: full width, in columns. Each shelf is measured by itself, so its covers fit its own column */
+  .lw.nofil .lib-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lw .col-shelves{container-type:normal;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 32px;align-items:end}
+  .lw .col-shelf{container-type:inline-size}
+  .lw .col-new{width:auto}
+  /* one book: cover, progress and status on the left, the rest on the right */
+  #app:has(.bw){max-width:1320px}
+  .bw{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start}
+  .bw .cover.l{width:200px;font-size:26px}
+  .bw .bk-meta h2{font-size:32px}
+  /* the other screens: more room */
+  #app:has(:is(.home-grid,.cal-wrap,.st-wrap,.set-grid)){max-width:1480px}
+  #app:has(#col-in){max-width:1100px}
+  .home-grid,.cal-wrap{grid-template-columns:minmax(0,1fr) 320px;gap:32px}
+  .cd{min-height:112px}
+  .cd .cover.s{width:min(56px,70%)}
+  /* pop-ups open in the middle */
+  #sheet .scrim{align-items:center}
+  .sheet{max-height:86%;border-radius:28px;padding:24px;transform:translateY(16px) scale(.98)}
+  .handle{display:none}
+}
+@media (min-width:1024px) and (hover:hover) and (prefers-reduced-motion:no-preference){ .lw .lib-item:hover .cover{transform:translateY(-4px)} }
+@media (min-width:1280px){
+  .lw.open{grid-template-columns:248px minmax(0,1fr) 380px}
+  .lw.open .lw-prev{position:sticky;top:24px;max-height:calc(100vh - 48px);overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:18px;padding:20px;border-radius:28px;background:var(--surface);border:1px solid var(--line)}
+  .lw-prev>*{flex:none}
+  .pv-top{display:flex;gap:16px;align-items:flex-start}
+  .pv-top .cover.l{width:132px}
+  .pv-m{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;padding-right:34px;overflow-wrap:anywhere}
+  .pv-m h2{font-size:24px;line-height:1.12}
+  .pv-x{position:absolute;top:14px;right:14px;width:40px;height:40px;background:var(--surface2)}
+  .pv-s{display:flex;flex-direction:column;gap:8px}
+  .pv-s .chip{min-height:38px;padding:4px 12px;font-size:13px}
+  .pv-s .desc{-webkit-line-clamp:7;line-clamp:7}
+  .pv-act{display:flex;flex-direction:column;gap:10px}
+  .pv-act>.btn{width:100%}
+  .lw.nofil .lib-list{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .home-grid,.cal-wrap{grid-template-columns:minmax(0,1fr) 380px}
+  .st-wrap>.st-nums{grid-template-columns:repeat(9,minmax(0,1fr))}
+  .st-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (min-width:1440px){ .set-grid{column-count:3} }
 </style>
 </head>
 <body>
@@ -5515,6 +5599,7 @@ const ACTIONS = {
   }
 };
 document.addEventListener('click', function (e) {
+  if (libTap(e)) return;   // the Library's preview on a computer
   const navBtn = e.target.closest('#nav [data-nav]');   // #nav only: <html> itself carries data-nav during a screen transition
   if (navBtn) { haptic(); go({ name: navBtn.getAttribute('data-nav') }); return; }
   const goEl = e.target.closest('[data-go]');
@@ -5528,7 +5613,8 @@ document.addEventListener('click', function (e) {
   if (actEl && !actEl.disabled) runAction(actEl.getAttribute('data-act'), actEl, e);
 });
 document.addEventListener('keydown', function (e) {
-  if (e.key === 'Escape' && sheetOpen()) closeSheet();
+  if (e.key !== 'Escape') return;
+  if (sheetOpen()) closeSheet(); else libEscape(e);
 });
 
 // ---- labels and icons ----
@@ -5671,7 +5757,8 @@ function setLibSpice(list) {
   const btn = document.getElementById('lib-spice'); if (btn) btn.textContent = libSpiceText();
   paintLib();
 }
-function libFiltersHtml() {
+// The filters' and the sort's selects, by LIB key (collection: '' while she has none).
+function libSelects() {
   const tags = {}, years = {};
   S.books.forEach(function (b) {
     b.tags.forEach(function (t) { tags[t] = true; });
@@ -5684,18 +5771,27 @@ function libFiltersHtml() {
   const cols = colList(); libColKey();
   const ratingOpts = [['0', 'Any rating'], ['5', '5 stars'], ['4', '4+ stars'], ['3', '3+ stars'], ['2', '2+ stars'], ['1', '1+ stars']];
   const formatOpts = [['', 'Any format']].concat(FORMAT_ORDER.map(function (f) { return [f, FORMAT_LABELS[f]]; }));
+  return {
+    format: libSelect('format', 'Format', formatOpts), tag: libSelect('tag', 'Tag', tagOpts),
+    collection: cols.length ? libSelect('collection', 'Collection', [['', 'Any collection']].concat(cols.map(function (c) { return [c.key, c.name]; }))) : '',
+    rating: libSelect('rating', 'Rating', ratingOpts), year: libSelect('year', 'Year', yearOpts),
+    sort: libSelect('sort', 'Sort by', LIB_SORTS.map(function (s) { return [s[0], 'Sort: ' + s[1]]; }))
+  };
+}
+function libSearchHtml() {
+  return '<div class="search lib-search"><span class="sic">' + icon('search', 20) + '</span>'
+    + '<input id="lib-q" class="input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search title or author" aria-label="Search your library" data-lib="q" value="' + esc(LIB.q) + '"></div>';
+}
+function libFiltersHtml() {
+  const sel = libSelects();
   const statusChips = [['', 'All']].concat(STATUS_ORDER.map(function (s) { return [s, STATUS_LABELS[s]]; })).map(function (s) {
     return chip('lib-status', s[0] || 'all', s[1], LIB.status === s[0]);
   }).join('');
-  return '<div class="search lib-search"><span class="sic">' + icon('search', 20) + '</span>'
-    + '<input id="lib-q" class="input" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search title or author" aria-label="Search your library" data-lib="q" value="' + esc(LIB.q) + '"></div>'
+  return libSearchHtml()
     + '<div class="chips" role="group" aria-label="Status">' + statusChips + '</div>'
-    + '<div class="filters">' + libSelect('format', 'Format', formatOpts) + libSelect('tag', 'Tag', tagOpts)
-    + (cols.length ? libSelect('collection', 'Collection', [['', 'Any collection']].concat(cols.map(function (c) { return [c.key, c.name]; }))) : '')
-    + libSelect('rating', 'Rating', ratingOpts)
+    + '<div class="filters">' + sel.format + sel.tag + sel.collection + sel.rating
     + '<button type="button" class="input sel-btn" id="lib-spice" data-act="lib-spice" aria-haspopup="dialog">' + esc(libSpiceText()) + '</button>'
-    + libSelect('year', 'Year', yearOpts)
-    + libSelect('sort', 'Sort by', LIB_SORTS.map(function (s) { return [s[0], 'Sort: ' + s[1]]; })) + '</div>';
+    + sel.year + sel.sort + '</div>';
 }
 function bookLabel(b) { return b.title + (b.authors.length ? ' by ' + b.authors.join(', ') : ''); }
 function spiceLabel(b) { return b.spice === null ? '' : b.spice === 0 ? ', no spice' : ', spice ' + b.spice + ' of 5'; }   // for a screen reader, after bookLabel
@@ -5721,6 +5817,20 @@ function libSeriesHtml() {
       + '<span class="bar thin" aria-hidden="true"><span style="width:' + pct.toFixed(1) + '%"></span></span></span></button>';
   }).join('') + '</div>';
 }
+// One book in the Library: a cover in the grid, or a row in the list (LIB.view). tk: today's day key.
+function libBookHtml(b, tk) {
+  const rel = soonInfo(b, tk);
+  if (LIB.view === 'list') {
+    return '<button type="button" class="lib-row" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b) + (rel ? ', ' + rel.outLabel : '') + spiceLabel(b)) + '">' + coverEl(b, 's')
+      + '<span class="meta"><span class="t">' + esc(b.title || 'Untitled') + '</span>'
+      + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '')
+      + '<span class="line sub">' + formatIcons(b) + '<span>' + esc(STATUS_LABELS[b.status]) + '</span>'
+      + (rel ? '<span class="lib-out">' + esc(rel.outLabel) + '</span>' : '') + spiceMini(b.spice) + '</span></span></button>';
+  }
+  return '<button type="button" class="lib-item" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b) + (rel ? ', ' + rel.outLabel : '') + spiceLabel(b)) + '">' + coverEl(b, 'm')
+    + '<span class="lib-cap"><span class="t">' + esc(b.title || 'Untitled') + '</span>' + formatIcons(b) + '</span>' + spiceMini(b.spice)
+    + (rel ? '<span class="lib-out">' + esc(rel.outLabel) + '</span>' : '') + '</button>';
+}
 function libListHtml() {
   if (!S.books.length) {
     return '<div class="empty"><h2>Your shelves are empty</h2><p>Search, scan a barcode or type a book in.</p>'
@@ -5734,28 +5844,15 @@ function libListHtml() {
       + '<button type="button" class="btn tonal" data-act="lib-clear">Clear filters</button></div>';
   }
   const tk = todayKeyNow();
-  if (LIB.view === 'list') {
-    return '<div class="lib-list">' + list.map(function (b) {
-      const rel = soonInfo(b, tk);
-      return '<button type="button" class="lib-row" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b) + (rel ? ', ' + rel.outLabel : '') + spiceLabel(b)) + '">' + coverEl(b, 's')
-        + '<span class="meta"><span class="t">' + esc(b.title || 'Untitled') + '</span>'
-        + (b.authors.length ? '<span class="sub">' + esc(b.authors.join(', ')) + '</span>' : '')
-        + '<span class="line sub">' + formatIcons(b) + '<span>' + esc(STATUS_LABELS[b.status]) + '</span>'
-        + (rel ? '<span class="lib-out">' + esc(rel.outLabel) + '</span>' : '') + spiceMini(b.spice) + '</span></span></button>';
-    }).join('') + '</div>';
-  }
-  return '<div class="lib-grid">' + list.map(function (b) {
-    const rel = soonInfo(b, tk);
-    return '<button type="button" class="lib-item" data-go="book" data-id="' + esc(b.id) + '" aria-label="' + esc(bookLabel(b) + (rel ? ', ' + rel.outLabel : '') + spiceLabel(b)) + '">' + coverEl(b, 'm')
-      + '<span class="lib-cap"><span class="t">' + esc(b.title || 'Untitled') + '</span>' + formatIcons(b) + '</span>' + spiceMini(b.spice)
-      + (rel ? '<span class="lib-out">' + esc(rel.outLabel) + '</span>' : '') + '</button>';
-  }).join('') + '</div>';
+  return '<div class="lib-' + (LIB.view === 'list' ? 'list' : 'grid') + '">' + list.map(function (b) { return libBookHtml(b, tk); }).join('') + '</div>';
 }
 function paintLib() {
+  if (route.name !== 'library' || patchLibDesk()) return;
   const el = document.getElementById('lib-list');
-  if (el && route.name === 'library') el.innerHTML = libListHtml();
+  if (el) el.innerHTML = libListHtml();
 }
 SCREENS.library = function () {
+  if (isDesk()) return libDeskHtml();
   const other = LIB.view === 'list' ? 'grid' : 'list', books = LIB.mode === 'books';
   return header(TITLES.library, '<button type="button" class="iconbtn" data-go="notes" aria-label="All notes" title="All notes">' + icon('note', 22) + '</button>'
     + (books ? '<button type="button" class="iconbtn" id="lib-view" data-act="lib-view" aria-label="Show as ' + other + '" title="Show as ' + other + '">' + icon(other, 22) + '</button>' : ''))
@@ -5764,6 +5861,242 @@ SCREENS.library = function () {
     + (LIB.mode === 'collections' ? '' : '<div class="fab-space"></div>'   // there it would cover New collection
     + '<button type="button" class="fab" data-go="add" aria-label="Add a book" title="Add a book">' + icon('plus', 26) + '</button>');
 };
+
+// ---- Computer layout (2.13): from 1024px the Library has its filters on the left and a book's page two columns; from 1280px a click
+// in the Library opens a preview on the right ----
+const deskMQ = window.matchMedia ? window.matchMedia('(min-width:1024px)') : null, bigMQ = window.matchMedia ? window.matchMedia('(min-width:1280px)') : null;
+function isDesk() { return !!deskMQ && deskMQ.matches; }
+function isBig() { return !!bigMQ && bigMQ.matches; }
+// sel: the previewed book's id (in memory only); tap: the last click on a cover, see libTap; of: whose preview is on screen;
+// drawn: the html each part was made from; tiles: the same per book; kind: grid, list or none (no match); held: see swapPart.
+const LIB_UI = { sel: '', tap: null, of: '', drawn: {}, tiles: {}, kind: '', held: null };
+// The previewed book, or null. A deleted one is let go; a narrower window only hides it.
+function libPreview() {
+  if (LIB_UI.sel && !hasProp(S.booksById, LIB_UI.sel)) LIB_UI.sel = '';
+  return LIB_UI.sel && isBig() ? S.booksById[LIB_UI.sel] : null;
+}
+function libFiltering() { return !!(LIB.q || LIB.status || LIB.format || LIB.tag || LIB.collection || LIB.rating || LIB.spice.length || LIB.year); }
+function libCountText(list) { return nounCount(list.length, 'book', 'books'); }
+function libHeadHtml() {
+  return '<h1>' + esc(TITLES.library) + '</h1>' + (S.books.length ? libModeHtml() : '')
+    + '<button type="button" class="btn lw-add" data-go="add">' + icon('plus', 20) + 'Add a book</button>'
+    + '<button type="button" class="iconbtn" data-go="notes" aria-label="All notes" title="All notes">' + icon('note', 22) + '</button>' + feedbackBtn();
+}
+// The parts around the covers, by the id of their box: each is redrawn only when its html changes.
+function libParts() {
+  const n = {}, todo = spiceTodoCount(), sel = libSelects(), other = LIB.view === 'list' ? 'grid' : 'list';
+  S.books.forEach(function (b) { n[b.status] = (n[b.status] || 0) + 1; });
+  return {
+    'lw-head': libHeadHtml(),
+    'lw-st': [['', 'All books', S.books.length]].concat(STATUS_ORDER.map(function (s) { return [s, STATUS_LABELS[s], n[s] || 0]; })).map(function (s) {
+      const on = LIB.status === s[0], v = s[0] || 'all';
+      return '<button type="button" class="' + (on ? 'on' : '') + '" data-act="lib-status" data-v="' + v + '" aria-pressed="' + on + '" data-focus-key="lib-status-' + v + '"><span>' + esc(s[1]) + '</span> <span class="n">' + s[2] + '</span></button>';
+    }).join(''),
+    'lw-sp': '<h3 id="lw-sp-l">Spice</h3><div class="lw-sp" role="group" aria-labelledby="lw-sp-l">' + LIB_SPICE.map(function (v) {
+      const on = LIB.spice.indexOf(v) >= 0, label = v === 'none' ? 'Not rated' : v ? v + (v === 1 ? ' pepper' : ' peppers') : 'No spice';
+      return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-act="lib-spice-set" data-v="' + v + '" aria-label="' + label + '" aria-pressed="' + on + '" data-focus-key="lib-spice-' + v + '">'
+        + (v === 'none' ? 'Not rated' : v ? v + spiceMini(1) : 'None') + '</button>';
+    }).join('') + '</div>' + (todo ? '<button type="button" class="lw-rate" data-act="spice-open">Rate your books · ' + todo + ' without a spice level</button>' : ''),
+    'lw-more': '<h3>More filters</h3>' + sel.format + sel.tag + sel.collection + sel.rating + sel.year,
+    'lw-clear': libFiltering() ? '<button type="button" class="btn ghost" data-act="lib-clear">Clear filters</button>' : '',
+    'lw-tools': sel.sort + '<button type="button" class="iconbtn" id="lib-view" data-act="lib-view" aria-label="Show as ' + other + '" title="Show as ' + other + '">' + icon(other, 22) + '</button>'
+  };
+}
+// The preview's parts. Its buttons are the book page's own.
+function pvParts(b) {
+  const id = esc(b.id), rel = soonInfo(b), f = Core.fraction(b, b.currentPos) || 0, reading = b.status === 'reading';
+  const pred = reading ? Core.predict(b, S.sessions, S.booksById, S.settings, Date.now()) : null;
+  const last = b.reads.slice().reverse().find(function (r) { return r.status === 'read'; });
+  const meta = [b.pageCount > 0 ? fmtNum(b.pageCount) + ' pages' : '', b.series ? b.series + (b.seriesNumber !== null ? ' #' + b.seriesNumber : '') : ''].filter(Boolean).join(' · ');
+  return {
+    'pv-top': coverEl(b, 'l') + '<div class="pv-m"><h2>' + esc(b.title || 'Untitled') + '</h2>' + (b.authors.length ? '<p>' + esc(b.authors.join(', ')) + '</p>' : '')
+      + (meta ? '<p class="sub">' + esc(meta) + '</p>' : '') + (last && last.rating > 0 ? starsStatic(last.rating, 'sm') : '') + (rel ? '<p class="lib-out">' + esc(rel.outLabel) + '</p>' : '') + '</div>',
+    'pv-now': reading ? '<div class="bar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(f * 100) + '"><span style="width:' + (f * 100) + '%"></span></div>'
+      + '<p>' + esc(progressText(b)) + '</p>' + (pred && pred.msLeft > 0 ? '<p class="sub">' + esc(fmtDur(pred.msLeft)) + ' left</p>' : '') : '',
+    'pv-act': (b.status === 'read' || b.status === 'dnf' || rel ? '' : compactTimer(b)) + '<button type="button" class="btn tonal" data-act="lib-full" data-id="' + id + '">Open full page</button>',
+    'pv-status': '<h3 id="pv-st-l">Status</h3><div class="chips wrap" role="group" aria-labelledby="pv-st-l">' + bookStatusChips(b) + '</div>',
+    'pv-spice': '<h3 id="pv-sp-l">Spice level</h3>' + spiceControl(b.spice, 'book-spice', 'pv-sp-l', b.id),
+    'pv-about': b.description ? '<h3>About this book</h3><p class="desc clamp">' + esc(b.description) + '</p>' : ''
+  };
+}
+function pvHtml(p) {
+  return '<div class="pv-top" id="pv-top">' + p['pv-top'] + '</div><button type="button" class="iconbtn pv-x" data-act="lib-close" aria-label="Close preview" title="Close preview">✕\uFE0E</button>'
+    + '<div class="pv-s" id="pv-now">' + p['pv-now'] + '</div><div class="pv-act" id="pv-act">' + p['pv-act'] + '</div>'
+    + ['pv-status', 'pv-spice', 'pv-about'].map(function (k) { return '<div class="pv-s" id="' + k + '">' + p[k] + '</div>'; }).join('');
+}
+// What a part's html is compared by: a running clock ticks by itself, so its time is left out.
+function noClock(h) { return h.replace(/(<b data-elapsed="[^"]*">)[^<]*/g, '$1'); }
+function libDrawn(p) { Object.keys(p).forEach(function (k) { LIB_UI.drawn[k] = noClock(p[k]); }); }
+function libTilesDrawn(list, tk) { LIB_UI.kind = list.length ? LIB.view : 'none'; LIB_UI.tiles = {}; list.forEach(function (b) { LIB_UI.tiles[b.id] = libBookHtml(b, tk); }); }
+function libDeskHtml() {
+  LIB_UI.drawn = {}; LIB_UI.held = null; LIB_UI.of = '';
+  if (LIB.mode !== 'books') LIB_UI.sel = '';
+  if (!S.books.length || LIB.mode !== 'books') return '<header class="lw-head">' + libHeadHtml() + '</header><div class="lw nofil"><div id="lib-list">' + libListHtml() + '</div></div>';
+  const list = libFiltered(), b = libPreview(), p = libParts(), pv = b ? pvParts(b) : {};
+  libDrawn(p); libDrawn(pv); libTilesDrawn(list, todayKeyNow()); LIB_UI.of = b ? b.id : '';
+  return '<header class="lw-head" id="lw-head">' + p['lw-head'] + '</header><div class="lw' + (b ? ' open' : '') + '" id="lw"><aside class="lw-fil" id="lw-fil" aria-label="Filters">' + libSearchHtml()
+    + '<div class="lw-st" id="lw-st" role="group" aria-label="Status">' + p['lw-st'] + '</div><div class="lw-g" id="lw-sp">' + p['lw-sp'] + '</div>'
+    + '<div class="lw-g" id="lw-more">' + p['lw-more'] + '</div><div class="lw-clear" id="lw-clear">' + p['lw-clear'] + '</div></aside>'
+    + '<div><div class="lw-bar"><p class="sub" id="lw-n" aria-live="polite">' + libCountText(list) + '</p><div class="lw-tools" id="lw-tools">' + p['lw-tools'] + '</div></div><div id="lib-list">' + libListHtml() + '</div></div>'
+    + '<aside class="lw-prev" id="lw-prev" aria-label="Book preview">' + (b ? pvHtml(pv) : '') + '</aside></div>';
+}
+AFTER_RENDER.library = function () { if (document.getElementById('lw')) libMark(); };
+// Which control has focus, by whichever name it has, and that control again after a redraw.
+function focusMark(a) {
+  const k = a && a.getAttribute ? ['id', 'data-focus-key', 'data-act', 'data-go'].find(function (n) { return a.getAttribute(n); }) : '';
+  return k ? { k: k, v: a.getAttribute(k), id: a.getAttribute('data-id'), dv: a.getAttribute('data-v') } : null;
+}
+function focusFind(box, m) {
+  return Array.from(box.querySelectorAll('[' + m.k + '="' + CSS.escape(m.v) + '"]')).find(function (n) { return n.getAttribute('data-id') === m.id && n.getAttribute('data-v') === m.dv; }) || null;
+}
+// One part's new html, only when it differs; focus stays on the same control. One that is disabled while it saves gets the focus
+// back when it is done (held); a timer button that is gone passes it to the one in its place. Returns whether it changed.
+function swapPart(id, html) {
+  const box = document.getElementById(id), now = noClock(html), a = document.activeElement;
+  if (!box || LIB_UI.drawn[id] === now) return false;
+  const mark = a && a !== box && box.contains(a) ? focusMark(a) : null;
+  if (mark) LIB_UI.held = { id: id, mark: mark };
+  box.innerHTML = html; LIB_UI.drawn[id] = now;
+  const h = LIB_UI.held;
+  if (!h || h.id !== id) return true;
+  const on = document.activeElement, n = focusFind(box, h.mark) || (id === 'pv-act' ? box.querySelector('button') : null);
+  if (n && n.disabled) return true;
+  LIB_UI.held = null;
+  if (n && (!on || on === document.body)) n.focus({ preventScroll: true });
+  return true;
+}
+function libTileEls() { return Array.from(document.querySelectorAll('#lib-list [data-go="book"]')); }
+function libTile(id) { return libTileEls().find(function (n) { return n.getAttribute('data-id') === id; }) || null; }
+function libMark() {   // the previewed book's outline
+  const b = libPreview();
+  libTileEls().forEach(function (n) {
+    const on = !!b && n.getAttribute('data-id') === b.id;
+    n.classList.toggle('sel', on);
+    if (on) n.setAttribute('aria-current', 'true'); else n.removeAttribute('aria-current');
+  });
+}
+// The covers follow the list one by one: a book that didn't change keeps its element, so its image never reloads.
+function patchLibBooks(list) {
+  const box = document.getElementById('lib-list'), tk = todayKeyNow(), was = LIB_UI.tiles, kind = LIB_UI.kind;
+  libTilesDrawn(list, tk);
+  if (LIB_UI.kind !== kind) { box.innerHTML = libListHtml(); return; }
+  if (kind === 'none') return;
+  const grid = box.firstElementChild, a = document.activeElement, had = a && a !== grid && grid.contains(a) ? a.getAttribute('data-id') : '', have = {};
+  Array.from(grid.children).forEach(function (n) { const id = n.getAttribute('data-id'); if (hasProp(LIB_UI.tiles, id)) have[id] = n; else n.remove(); });
+  let at = grid.firstElementChild;
+  list.forEach(function (b) {
+    const html = LIB_UI.tiles[b.id];
+    let n = have[b.id];
+    if (!n || was[b.id] !== html) {
+      if (n) n.insertAdjacentHTML('beforebegin', html); else if (at) at.insertAdjacentHTML('beforebegin', html); else grid.insertAdjacentHTML('beforeend', html);
+      const fresh = n ? n.previousElementSibling : at ? at.previousElementSibling : grid.lastElementChild;
+      if (n) {
+        const c = n.querySelector('.cover'), d = fresh.querySelector('.cover');
+        if (c.outerHTML === d.outerHTML) { d.before(c); d.remove(); }   // the same cover: its image stays too
+        if (at === n) at = fresh;
+        n.remove();
+      }
+      n = fresh;
+    }
+    if (n === at) at = n.nextElementSibling;
+    else if (at && n.nextElementSibling !== at) at.before(n);
+    else if (!at && n.nextElementSibling) grid.lastElementChild.after(n);
+  });
+  if (had && document.activeElement !== a) { const n = libTile(had); if (n) n.focus({ preventScroll: true }); }
+}
+// Runs a change that moves the covers, with one of them at the same height on screen: this book's, else the first in view.
+function keepPlace(id, change) {
+  const seen = function (n) { const r = n.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; };
+  const own = id ? libTile(id) : null, n = own && seen(own) ? own : window.scrollY > 0 ? libTileEls().find(seen) : null;
+  const top = n ? n.getBoundingClientRect().top : 0, nid = n ? n.getAttribute('data-id') : '';
+  change();
+  const to = nid ? libTile(nid) : null, by = to ? to.getBoundingClientRect().top - top : 0;
+  if (by) window.scrollBy(0, by);
+}
+// The Library is on screen in this layout: change only what differs, so covers, scroll, focus and typed text stay. False: draw it whole.
+// id: the book to keep in place when the preview opens or closes (none: the previewed one).
+function patchLibDesk(id) {
+  const box = document.getElementById('lw');
+  if (!box || !isDesk() || LIB.mode !== 'books' || !S.books.length) return false;
+  const b = libPreview(), list = libFiltered(), prev = document.getElementById('lw-prev'), q = document.getElementById('lib-q'), n = document.getElementById('lw-n');
+  const change = function () {
+    const p = libParts(), pv = b ? pvParts(b) : null;
+    Object.keys(p).forEach(function (k) { swapPart(k, p[k]); });
+    if (q && q.value !== LIB.q) q.value = LIB.q;
+    if (n.textContent !== libCountText(list)) n.textContent = libCountText(list);   // read out
+    patchLibBooks(list);
+    if (LIB_UI.of !== (b ? b.id : '')) {   // another book, or none
+      LIB_UI.of = b ? b.id : ''; LIB_UI.held = null;
+      prev.innerHTML = pv ? pvHtml(pv) : ''; prev.scrollTop = 0;
+      if (pv) libDrawn(pv);
+      startTick();
+    } else if (pv && Object.keys(pv).filter(function (k) { return swapPart(k, pv[k]); }).indexOf('pv-act') >= 0) startTick();
+    box.classList.toggle('open', !!b);
+    libMark();
+  };
+  if (box.classList.contains('open') !== !!b) keepPlace(id || LIB_UI.sel, change); else change();
+  return true;
+}
+PATCH_RENDER.library = function () { return patchLibDesk(); };
+function openPreview(id) { endStagger(); LIB_UI.sel = id; if (!patchLibDesk(id)) render(); }
+function closePreview() {
+  const id = LIB_UI.sel;
+  LIB_UI.sel = '';
+  if (!patchLibDesk(id)) render();
+  const n = libTile(id) || document.getElementById('lib-view');
+  if (n) n.focus({ preventScroll: true });
+}
+function openFullPage(id, from) {   // from: the element whose cover flies into the page
+  navTap = from ? from.querySelector('[data-hero]') : null;
+  try { go({ name: 'book', id: id }); } finally { navTap = null; }
+}
+// Clicks on the Library's books from 1280px: the first opens the preview, one on the previewed book its page. The covers move when the
+// preview opens, so the second click of a double click can land on anything: it means the book of the first one. True: handled here.
+function libTap(e) {
+  const was = LIB_UI.tap;
+  LIB_UI.tap = null;
+  if (was && (e.detail > 1 || (e.detail === 1 && e.timeStamp - was.t < 500 && Math.abs(e.clientX - was.x) < 6 && Math.abs(e.clientY - was.y) < 6))) {
+    LIB_UI.tap = { id: '', x: was.x, y: was.y, t: was.t };   // its page is open now: a third click does nothing
+    if (was.id && route.name === 'library' && S.booksById[was.id]) openFullPage(was.id, document.getElementById('lw-prev'));
+    return true;
+  }
+  if (route.name !== 'library' || LIB.mode !== 'books' || !isBig()) return false;
+  const el = e.target.closest('[data-go="book"]');
+  if (!el || !el.closest('#lib-list')) return false;
+  const id = el.getAttribute('data-id'), open = LIB_UI.sel === id;
+  if (e.detail) LIB_UI.tap = { id: open ? '' : id, x: e.clientX, y: e.clientY, t: e.timeStamp };   // not from the keyboard
+  if (open) openFullPage(id, el); else openPreview(id);
+  return true;
+}
+function libEscape(e) {
+  if (route.name !== 'library' || !libPreview() || e.isComposing) return;
+  if (e.target && e.target.id === 'lib-q' && e.target.value) return;   // this Escape clears the search box
+  closePreview();
+}
+// The window crossed one of the two widths: the Library and a book's page are drawn again, other screens never (typing in progress).
+function onDeskWidth() {
+  if (GATE.mode || (route.name !== 'library' && route.name !== 'book')) return;
+  if (navVT) { renderDirty = true; return; }   // drawn when the screen change ends
+  const app = $('#app'), a = document.activeElement, mark = app.contains(a) ? focusMark(a) : null, y = window.scrollY;
+  const from = mark && a.id === 'lib-q' ? a.selectionStart : null, to = from === null ? null : a.selectionEnd;
+  const redraw = function () {
+    render();
+    const n = mark && !app.contains(document.activeElement) ? focusFind(app, mark) : null;
+    if (!n) return;
+    n.focus({ preventScroll: true });
+    if (typeof from === 'number') n.setSelectionRange(from, to);
+  };
+  if (route.name === 'library') keepPlace(LIB_UI.sel, redraw);
+  else { redraw(); window.scrollTo(0, y); }
+}
+[deskMQ, bigMQ].forEach(function (mq) {
+  if (!mq) return;
+  if (mq.addEventListener) mq.addEventListener('change', onDeskWidth); else if (mq.addListener) mq.addListener(onDeskWidth);
+});
+Object.assign(ACTIONS, {
+  'lib-close': function () { closePreview(); },
+  'lib-full': function (el) { openFullPage(el.getAttribute('data-id'), document.getElementById('lw-prev')); }
+});
 
 // ---- Book page ----
 const BOOK_STATUS_MENU = ['want', 'reading', 'paused', 'read', 'dnf'];
@@ -5872,6 +6205,13 @@ window.addEventListener('resize', function () {
   clearTimeout(descResizeTimer);
   descResizeTimer = setTimeout(function () { if (route.name === 'book') AFTER_RENDER.book(); }, 150);
 });
+function bookStatusChips(b) {
+  return BOOK_STATUS_MENU.map(function (s) {
+    const on = b.status === s;
+    return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-act="book-status" data-id="' + esc(b.id) + '" data-v="' + s + '" aria-pressed="' + on + '"'
+      + ' data-focus-key="book-status-' + s + '"' + busyAttr('book-status:' + b.id) + '>' + esc(STATUS_LABELS[s]) + '</button>';
+  }).join('');
+}
 SCREENS.book = function () {
   const b = S.booksById[route.id];
   if (!b) return backHeader(TITLES.book) + '<p class="status">' + (S.user ? 'This book is not in your library.' : 'Loading…') + '</p>';
@@ -5904,11 +6244,7 @@ SCREENS.book = function () {
   const status = '<section class="card"><h3 id="bk-st-l">Status</h3>'
     + (rel ? '<p class="bk-soon">' + esc(rel.pageLine) + '</p>' : '')
     + '<div class="chips wrap" role="group" aria-labelledby="bk-st-l">'
-    + BOOK_STATUS_MENU.map(function (s) {
-      const on = b.status === s;
-      return '<button type="button" class="chip' + (on ? ' on' : '') + '" data-act="book-status" data-id="' + id + '" data-v="' + s + '" aria-pressed="' + on + '"'
-        + ' data-focus-key="book-status-' + s + '"' + busyAttr('book-status:' + b.id) + '>' + esc(STATUS_LABELS[s]) + '</button>';
-    }).join('') + '</div>'
+    + bookStatusChips(b) + '</div>'
     + (b.status === 'want' && rel && !b.pinned ? '<p class="sub">You can add it to Up next once it\'s out.</p>'
       : b.status === 'want' ? '<div class="bk-actions"><button type="button" class="btn tonal" data-act="book-pin" data-id="' + id + '" data-focus-key="book-pin"'
       + busyAttr('book-pin:' + b.id) + '>' + (b.pinned ? 'Take off Up next' : 'Move to Up next') + '</button></div>' : '')
@@ -5937,9 +6273,12 @@ SCREENS.book = function () {
     + '<button type="button" class="btn tonal small" data-act="sess-add" data-id="' + id + '">' + icon('plus', 18) + 'Add a past session</button></div>'
     + (sess.length ? '<ul class="rows">' + sess.map(sessionRow).join('') + '</ul>' : '<p class="sub">No reading sessions yet.</p>') + '</section>';
   const notesCard = bookNotesCard(b);
-  return backHeader(b.title || 'Untitled', '<button type="button" class="iconbtn" data-act="book-edit" data-id="' + id + '" aria-label="Edit book" title="Edit book">' + icon('edit', 20) + '</button>')
-    + head + about + progress + status + spice + colCard(b) + details + readsCard + sessCard + notesCard
-    + '<button type="button" class="btn ghost bk-del" data-act="book-delete" data-id="' + id + '">Delete book</button>';
+  const top = backHeader(b.title || 'Untitled', '<button type="button" class="iconbtn" data-act="book-edit" data-id="' + id + '" aria-label="Edit book" title="Edit book">' + icon('edit', 20) + '</button>');
+  const del = '<button type="button" class="btn ghost bk-del" data-act="book-delete" data-id="' + id + '">Delete book</button>';
+  if (isDesk()) {   // a computer: two columns
+    return top + '<div class="bw"><div>' + head + progress + status + spice + colCard(b) + '</div><div>' + about + details + readsCard + sessCard + notesCard + del + '</div></div>';
+  }
+  return top + head + about + progress + status + spice + colCard(b) + details + readsCard + sessCard + notesCard + del;
 };
 
 // ---- Notes ----
@@ -7590,7 +7929,7 @@ Object.assign(ACTIONS, {
     const a = el.getAttribute('data-v'), v = a === 'series' || a === 'collections' ? a : 'books';
     if (LIB.mode === v) return;
     haptic();
-    LIB.mode = v;
+    LIB.mode = v; LIB_UI.sel = '';
     renderKeep();
   },
   'lib-status': function (el) { const v = el.getAttribute('data-v'); LIB.status = v === 'all' ? '' : v; renderKeep(); },
@@ -13222,7 +13561,7 @@ function leaveLibrary(mode) {
   RESTORE = { cloud: [], device: [] };
   keptGoing.clear(); lastForgotCheck = 0; snapFailedDay = '';
   NOTE = null; TD = null; POS = null; FIN = null; DNF = null; EDIT = null; PICK = null; GOAL = null; NEXT = null; SR_ADD = null; dropImport(); dropKindle(); dropHighlights();
-  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; LIB.collection = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi(); YEAR_UI.y = 0; resetSpiceUi(); resetColUi(); resetChUi();
+  NEXT_PICK.resultId = ''; ADD.results = []; ADD.q = ''; LIB.q = ''; LIB.collection = ''; LIB_UI.sel = ''; NOTES_UI.q = ''; resetTagsUi(); resetSeriesMgrUi(); YEAR_UI.y = 0; resetSpiceUi(); resetColUi(); resetChUi();
   resetSettingsDrafts();
   route = { name: 'home' };
   afterHistory(function () { histReplace({ route: { name: 'home' } }); });   // after a closing sheet's own Back

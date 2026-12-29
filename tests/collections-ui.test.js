@@ -35,7 +35,7 @@ const ENTER = uiFn('showRoute').split('\n').filter((l) => /r\.name === '(collect
 const LIBRARY = html.slice(html.indexOf('SCREENS.library = function'), html.indexOf('\n};\n', html.indexOf('SCREENS.library = function')) + 4);
 const INPUT = html.split('\n').filter((l) => /^  if \(t\.id === '(col-q|col-name)'\)/.test(l)).join('\n');
 const FNS = ['esc', '$', 'nounCount', 'hasProp', 'busyAttr', 'isBusy', 'busyKey', 'runAction', 'bookFromEl', 'backHeader', 'coverEl', 'hashStr', 'icon', 'formatIcons', 'chip', 'spiceMini', 'spiceLabel', 'soonInfo', 'todayKeyNow',
-  'bookLabel', 'libFiltered', 'libSelect', 'libSpiceText', 'libFiltersHtml', 'libModeHtml', 'libListHtml', 'paintLib', 'render', 'renderKeep', 'holdFocus', 'restoreHeldFocus', 'tickRow', 'paintPart', 'sameRoute', 'cleanRoute',
+  'bookLabel', 'libFiltered', 'libSelect', 'libSelects', 'libSearchHtml', 'libBookHtml', 'libSpiceText', 'libFiltersHtml', 'libModeHtml', 'libListHtml', 'paintLib', 'render', 'renderKeep', 'holdFocus', 'restoreHeldFocus', 'tickRow', 'paintPart', 'sameRoute', 'cleanRoute',
   'confirmSheet', 'settleConfirm', 'writeBooksPlan', 'runPool', 'fbWhere'];
 const CONSTS = ['ROUTES', 'TITLES', 'STATUS_ORDER', 'STATUS_LABELS', 'FORMAT_ORDER', 'FORMAT_LABELS', 'PATHS', 'SPICE_SVG', 'SPICE_MINI', 'CLOTH', 'LIB', 'LIB_SORTS', 'LIB_SPICE', 'AFTER_RENDER', 'PATCH_RENDER'];
 const ACTS = ['lib-mode', 'lib-clear', 'home-see', 'sheet-cancel', 'confirm-yes', 'confirm-no'];
@@ -65,7 +65,7 @@ function page(books, info, at) {
     Core: C, S: S, GATE: { mode: null }, route: at || { name: 'library' }, fadeTimer: null, navPending: false, renderDirty: false, renderDay: '', editGroup: null, FOCUS_HOLD: '', renderEvery: 0, sheetResolve: null,
     POS: null, FIN: null, DNF: null, TD: null, NOTE: null, abortCoverSearch: () => {},
     SCREENS: {}, ACTIONS: {}, busy: new Set(), CSS: { escape: (x) => x }, document: dom.document, Date: FakeDate, console: { error: () => { t.logged = true; } }, setTimeout: (f, ms) => setTimeout(f, Math.min(ms, 1)), clearTimeout: clearTimeout,
-    endStagger: () => {}, stopTick: () => {}, startTick: () => {}, isWide: () => false, wakeRelease: () => {}, feedbackBtn: () => '', haptic: () => {}, header: (x, extra) => '<h1>' + x + '</h1>' + (extra || ''), localKey: () => '2026-12-25',
+    endStagger: () => {}, stopTick: () => {}, startTick: () => {}, isWide: () => false, isDesk: () => false, patchLibDesk: () => false, LIB_UI: { sel: '' }, wakeRelease: () => {}, feedbackBtn: () => '', haptic: () => {}, header: (x, extra) => '<h1>' + x + '</h1>' + (extra || ''), localKey: () => '2026-12-25',
     reduceMQ: null, window: { scrollBy: (o) => { t.scrolls.push(plain(o)); } }, seriesNow: () => ({}), yearShown: () => 2026, libSeriesHtml: () => '', liveState: () => ({ books: S.books }), requestRender: () => ctx.render(), afterHistory: (f) => f(), histReplace: (s) => { t.replaced = plain(s); },
     chFollow: (by, moves) => { t.follows.push([by, plain(moves)]); }, holdLibrary: (f) => f(), backupFirst: async (why) => { t.log.push('backup:' + why); return t.backup; },
     toast: (m) => { t.toasts.push(m); }, sheet: (h) => { if (ctx.sheetResolve) { const r = ctx.sheetResolve; ctx.sheetResolve = null; r(false); } host.innerHTML = '<div class="sheet">' + h + '</div>'; t.open = true; }, closeSheet: () => { t.open = false; }, sheetOpen: () => !!t.open,
