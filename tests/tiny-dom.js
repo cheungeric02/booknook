@@ -10,10 +10,14 @@ module.exports = function tinyDom() {
     constructor(tag, attrs) { this.tagName = tag.toUpperCase(); this.attrs = attrs || {}; this.nodes = []; this.parent = null; this.nodeType = 1; doc.made++; }
     get children() { return this.nodes.filter(function (n) { return n instanceof El; }); }
     get firstElementChild() { return this.children[0] || null; }
+    get lastElementChild() { return this.children[this.children.length - 1] || null; }
+    get previousElementSibling() { const c = this.parent.children; return c[c.indexOf(this) - 1] || null; }
     get nextElementSibling() { const c = this.parent.children; return c[c.indexOf(this) + 1] || null; }
     get isConnected() { return this === doc.root || (!!this.parent && this.parent.isConnected); }
     getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
     setAttribute(k, v) { this.attrs[k] = String(v); }
+    removeAttribute(k) { delete this.attrs[k]; }
+    hasAttribute(k) { return k in this.attrs; }
     get id() { return this.attrs.id || ''; }
     get disabled() { return 'disabled' in this.attrs; }
     set disabled(on) { if (on) this.attrs.disabled = ''; else delete this.attrs.disabled; }
@@ -43,25 +47,26 @@ module.exports = function tinyDom() {
     before(n) { n.remove(); const p = this.parent; p.nodes.splice(p.nodes.indexOf(this), 0, n); n.parent = p; }
     remove() { this.parent.nodes.splice(this.parent.nodes.indexOf(this), 1); this.parent = null; }
     contains(n) { for (; n; n = n.parent) if (n === this) return true; return false; }
-    closest(sel) { for (let n = this; n && n !== doc.root; n = n.parent) if (match(n, sel)) return n; return null; }
+    closest(sel) { for (let n = this; n && n !== doc.root; n = n.parent) if (fits(n, sel)) return n; return null; }
     querySelectorAll(sel) {
-      const out = [], me = this, parts = sel.trim().split(/\s+(?![^[]*\])/), last = parts.pop();
-      (function walk(e) {
-        e.children.forEach(function (c) {
-          if (match(c, last)) {
-            let p = c.parent, i = parts.length - 1;
-            for (; p && i >= 0; p = p.parent) if (match(p, parts[i])) i--;
-            if (i < 0) out.push(c);
-          }
-          walk(c);
-        });
-      })(me);
+      const out = [];
+      (function walk(e) { e.children.forEach(function (c) { if (fits(c, sel)) out.push(c); walk(c); }); })(this);
       return out;
     }
     querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
     getBoundingClientRect() { return { top: 0, bottom: 0 }; }   // no layout: a test that needs one puts its own here
     focus() { if (!this.disabled) doc.active = this; }
     blur() { if (doc.active === this) doc.active = null; }
+  }
+  // 'a, b' and 'a b' (inside), made of the simple selectors below
+  function fits(e, sel) {
+    return sel.split(/,(?![^[]*\])/).some(function (one) {
+      const parts = one.trim().split(/\s+(?![^[]*\])/);
+      if (!match(e, parts.pop())) return false;
+      let p = e.parent, i = parts.length - 1;
+      for (; p && i >= 0; p = p.parent) if (match(p, parts[i])) i--;
+      return i < 0;
+    });
   }
   function match(e, sel) {
     const bits = sel.match(/\[[^\]]*\]|[.#]?[\w-]+/g);

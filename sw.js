@@ -1,4 +1,4 @@
-const CACHE = 'booknook-v32';
+const CACHE = 'booknook-v33';
 const IMG_CACHE = 'booknook-img';   // book covers (any image), kept across versions
 const EXT_CACHE = 'booknook-ext';   // Firebase SDK modules + Google Fonts, kept across versions
 const IMG_MAX = 300;
@@ -32,7 +32,7 @@ self.addEventListener('message', (e) => {
 
 const SCOPE = new URL(self.registration.scope);
 
-// Notifications (2.13), sent by reminder-worker as { kind }. go: what a tap opens, a Core.goValue in the page ('' = just the app).
+// Notifications (2.14), sent by reminder-worker as { kind }. go: what a tap opens, a Core.goValue in the page ('' = just the app).
 const NOTICES = {
   read: { title: 'Time for a few pages?', body: 'Your book is waiting.', go: 'timer' },
   release: { title: 'A book you\'re waiting for is out today', body: 'Tap to see it in Coming soon.', go: 'soon' },

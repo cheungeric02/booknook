@@ -1,4 +1,4 @@
-// 2.13: notifications in the app: the setting, what is told to the reminder service and when, the card on Settings, sw.js.
+// 2.14: notifications in the app: the setting, what is told to the reminder service and when, the card on Settings, sw.js.
 // The whole page runs on a tiny DOM with a made-up clock, phone and library, and its requests go through the real service code
 // (reminder-worker/worker.js) with a made-up store, so both sides are proven to agree. Nothing here calls a real service.
 const { test, before } = require('node:test'); const assert = require('node:assert');
@@ -211,14 +211,14 @@ test('notifyState: exact dates of want books from today on, each once, in order,
 
 // ---- when there are no notifications ----
 test('as shipped there is no service: no card, no request, no timer', async () => {
-  assert.match(html, /const BN_PUSH_URL = '';/); assert.match(html, /const BN_PUSH_TRIAL = false;/);
+  assert.ok(html.includes("const BN_PUSH_URL = 'https://booknook-reminders.cheungeric02.workers.dev';")); assert.match(html, /const BN_PUSH_TRIAL = false;/);
   const t = await launch({ url: '', notify: ON, books: [bk('a')], sub: true, may: 'granted' });
   await t.settings(); assert.equal(t.card(), ''); await t.show('hidden'); await t.show('visible'); await t.tick(2 * D);
   assert.deepEqual(t.calls, []); assert.equal(t.js('PUSH.timer'), null); assert.equal(t.js('PUSH.clock'), null);
 });
 test('pushUrl: needs an address, and in test mode the trial switch too', async () => {
   const at = async (url, trial, db) => (await launch({ url: '', config: (c) => {
-    c = c.replace("const BN_PUSH_URL = '';", "const BN_PUSH_URL = '" + url + "';").replace('const BN_PUSH_TRIAL = false;', 'const BN_PUSH_TRIAL = ' + trial + ';');
+    c = c.replace("const BN_PUSH_URL = 'https://booknook-reminders.cheungeric02.workers.dev';", "const BN_PUSH_URL = '" + url + "';").replace('const BN_PUSH_TRIAL = false;', 'const BN_PUSH_TRIAL = ' + trial + ';');
     return db ? c.replace(/const TEST_MODE = [^\n]*/, 'const TEST_MODE = false;') : c;
   }, wait: 0 }).catch((e) => ({ js: () => { throw e; } }))).js('pushUrl()');
   assert.equal(await at(URL_ + '/', 'true'), URL_); assert.equal(await at(URL_, 'false'), ''); assert.equal(await at('', 'true'), '');
@@ -600,9 +600,9 @@ test('watchSettings: onFresh once, when the server has confirmed them; without i
 });
 
 // ---- the release ----
-test('2.13: version, patch note, and no code or address in the public files', () => {
-  assert.match(html, /const APP_VERSION = 32;/); assert.match(swText, /const CACHE = 'booknook-v32';/);
-  const note = /\{v:32, ver:'2\.13', date:'2026-12-27', title:'Reminders and a shortcut', notes:\[([^\n]*)\]\},\n  \{v:31,/.exec(html)[1];
+test('2.14: version, patch note, and the address only in its one place', () => {
+  assert.match(html, /const APP_VERSION = 33;/); assert.match(swText, /const CACHE = 'booknook-v33';/);
+  const note = /\{v:33, ver:'2\.14', date:'2026-12-29', title:'Reminders and a shortcut', notes:\[([^\n]*)\]\},\n  \{v:32,/.exec(html)[1];
   for (const part of [/Start reading/, /home screen/, /day or two/, /haven\\'t read yet/, /comes out/, /Settings → Notifications/]) assert.match(note, part);
-  assert.doesNotMatch(html, /workers\.dev/);
+  assert.equal(html.split('workers.dev').length, 2);   // the public address, in its one place
 });

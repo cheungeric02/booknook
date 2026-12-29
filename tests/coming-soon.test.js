@@ -299,7 +299,7 @@ test('wiring: route, pin guards, book page line, date picker, library', () => {
   assert.match(uiFn('dateBtn'), /<input type="date" class="date-native" tabindex="-1" aria-hidden="true">/);
   assert.match(html, /\.date-btn,\.date-native\{position:absolute;right:2px;bottom:2px;width:44px;height:44px\}/);
   assert.match(html, /if \(t\.classList && t\.classList\.contains\('date-native'\)\) \{ setPickedDate\(t\); leaveDateNative\(t\); return; \}/);
-  assert.match(uiFn('libListHtml'), /'<span class="lib-out">' \+ esc\(rel\.outLabel\) \+ '<\/span>'/);
+  assert.match(uiFn('libBookHtml'), /'<span class="lib-out">' \+ esc\(rel\.outLabel\) \+ '<\/span>'/);
   assert.match(html, /\+ homeOutNow\(todayKey\) \+ homeHero\(h, now\)/);
 });
 test('date picker: the picked date goes into the text field and its draft', () => {

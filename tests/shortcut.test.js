@@ -1,4 +1,4 @@
-// 2.13: the "Start reading" shortcut (?go=read) and the pages a tapped notification opens (?go=timer, ?go=soon).
+// 2.14: the "Start reading" shortcut (?go=read) and the pages a tapped notification opens (?go=timer, ?go=soon).
 // The whole page runs, boot included, on a tiny DOM with a made-up clock, address and library. Every book here is made up.
 const { test } = require('node:test'); const assert = require('node:assert');
 const fs = require('fs'); const vm = require('vm');
