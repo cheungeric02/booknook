@@ -1017,8 +1017,9 @@ const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
 // and nothing is ever asked of a service. The address is public; the setup code that goes with it must never be in this file.
 const BN_PUSH_URL = 'https://booknook-reminders.cheungeric02.workers.dev';
 const BN_PUSH_TRIAL = false;   // true only in a trial copy of the app: notifications in test mode too
-const APP_VERSION = 33;
+const APP_VERSION = 34;
 const PATCH_NOTES = [
+  {v:34, ver:'2.15', date:'2027-01-01', title:'Sign-in on iPhone', notes:['Signing in with Google now works differently on iPhone and iPad, to avoid an error page.','If your browser blocks the sign-in window, Book Nook tells you what to do.']},
   {v:33, ver:'2.14', date:'2026-12-29', title:'Reminders and a shortcut', notes:['Press and hold the Book Nook icon and tap Start reading: it opens the book you\'re on and starts the timer. You can drag it to your home screen too. It may take a day or two to appear.','Get a reminder to read at a time you pick, only on days you haven\'t read yet.','Get a notification on the day a book in Coming soon comes out, if it has an exact date.','Turn them on in Settings → Notifications.']},
   {v:32, ver:'2.13', date:'2026-12-29', title:'A layout for your computer', notes:['On a computer, Book Nook now uses the whole screen. Your phone looks the same as before.','Library: filters and search sit on the left, with bigger covers beside them.','Click a book to preview it on the right. Double-click it, or choose Open full page, for everything else.','Home, Calendar, Stats and book pages have more room, and pop-ups open in the middle.']},
   {v:31, ver:'2.12', date:'2026-12-25', title:'Reading challenges', notes:['Set your own reading challenges, like 12 fantasy books in 2027 or finish 3 series. Find them in Stats → Challenges.','Books count by themselves from their tags, series, collections, authors and finish dates.','Open a challenge to see the books that counted and what could count next.','For a series to count, add how many books it has on its Series page.']},
@@ -4870,6 +4871,16 @@ const LocalStore = (function () {
   };
 })();
 
+// An iPhone or iPad, whatever the browser. iPadOS says it is a Mac; its touch points give it away.
+function isIos() {
+  const ua = navigator.userAgent || '';
+  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+// Opened from its icon, like an app.
+function standalone() {
+  return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+}
+
 // Firestore under users/{uid}/<col>/{id}, settings at users/{uid}/meta/settings, with the offline cache.
 // The Firebase SDK is fetched (dynamic import) only on init(), and init() only runs when TEST_MODE is off.
 // Writes resolve as soon as they are issued: the local cache has them at once (watchers see them), and
@@ -4942,9 +4953,6 @@ const FireStore = (function () {
     }
     return initRun;
   }
-  function standalone() {
-    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-  }
 
   return {
     init: init,
@@ -4952,10 +4960,11 @@ const FireStore = (function () {
       return init().then(function () {
         const A = fb.A, provider = new A.GoogleAuthProvider();
         const redirect = function () { return A.signInWithRedirect(fb.auth, provider).then(function () { return null; }); };
-        if (standalone()) return redirect();   // installed app: popups are unreliable
+        const ios = isIos();   // never a redirect there: it ends on Firebase's "missing initial state" page (the app and authDomain are different sites)
+        if (!ios && standalone()) return redirect();   // installed app: popups are unreliable
         return A.signInWithPopup(fb.auth, provider).then(function (cred) { setUser(cred.user); return pub(user); }, function (err) {
           const code = err && err.code;
-          if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-environment') return redirect();
+          if (!ios && (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-environment')) return redirect();
           throw err;
         });
       });
@@ -5144,7 +5153,8 @@ async function seedDemoRun() {
 const S = { user: null, books: [], sessions: [], opens: [], notes: [], settings: Core.normalizeSettings({}), booksById: {}, feedback: [], feedbackLoaded: false };
 // Sign-in gate (never in TEST_MODE): 'loading' until the first auth answer, 'signin' signed out,
 // 'denied' when this Google account may not open the library, null once the library is open.
-const GATE = { mode: TEST_MODE ? null : 'loading' };
+// note: why the last try failed, shown under Sign in until the next one ('' = nothing).
+const GATE = { mode: TEST_MODE ? null : 'loading', note: '' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
@@ -9966,6 +9976,7 @@ Object.assign(ACTIONS, {
     try { await Store.signOut(); } catch (err) { console.error('Sign-out failed', err); }
   },
   'gate-signin': async function () {
+    GATE.note = '';   // runAction redraws. Nothing may wait before signIn: iOS only allows a pop-up straight from the tap
     try {
       const u = await Store.signIn();
       if (u) onUser(u);   // null: a redirect sign-in is under way and the page is leaving
@@ -9973,6 +9984,10 @@ Object.assign(ACTIONS, {
       const code = err && err.code;
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
       console.error('Sign-in failed', err);
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-environment') {
+        GATE.note = 'Your browser blocked the Google sign-in window. Allow pop-ups for this site, then tap Sign in with Google again. If you opened this link inside another app, open it in Safari or Chrome instead.';
+        return;
+      }
       toast('Couldn\'t sign in. Try again.');
     }
   },
@@ -14152,6 +14167,8 @@ function gateHtml() {
         + '<button type="button" class="btn" data-act="gate-switch"' + busyAttr('gate-switch') + '>Use another account</button>'
       : m === 'signin'
         ? '<button type="button" class="btn" data-act="gate-signin"' + busyAttr('gate-signin') + '>Sign in with Google</button>'
+          + (GATE.note ? '<p class="gate-msg" role="alert">' + esc(GATE.note) + '</p>'
+            : isIos() && standalone() ? '<p class="gate-msg">If sign-in gets stuck here, open Book Nook in Safari or Chrome instead.</p>' : '')
         : '')   // 'loading': name and Pip only, until the first auth answer
     + '</div></section>';
 }
@@ -14160,7 +14177,7 @@ function onUser(u) {
   if (u) {
     if (S.user && S.user.uid === u.uid && !GATE.mode) return;
     if (S.user) leaveLibrary(null);   // a different account
-    S.user = u; GATE.mode = null;
+    S.user = u; GATE.mode = null; GATE.note = '';
     updateNav();
     startWatchers();
     render();
@@ -14190,7 +14207,7 @@ function leaveLibrary(mode) {
   resetSettingsDrafts();
   route = { name: 'home' };
   afterHistory(function () { histReplace({ route: { name: 'home' } }); });   // after a closing sheet's own Back
-  GATE.mode = mode;
+  GATE.mode = mode; GATE.note = '';
   updateNav();
   render();
 }
