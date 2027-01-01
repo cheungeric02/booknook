@@ -1,4 +1,4 @@
-// 2.15: signing in with Google. iPhone and iPad always use the pop-up window (a redirect ends on an error page there); everything else is as before.
+// 2.16: signing in with Google. Every device uses the pop-up window, in a tab or from the icon; a redirect never finishes (the app and Firebase's sign-in page are different sites).
 // The whole page runs, boot included, on a tiny DOM with a made-up Firebase: nothing here reaches the internet.
 const { test } = require('node:test'); const assert = require('node:assert');
 const fs = require('fs'); const vm = require('vm');
@@ -12,16 +12,19 @@ const IPAD = 'Mozilla/5.0 (iPad; CPU OS 15_0 like Mac OS X) AppleWebKit/605.1.15
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';   // iPadOS says this too
 const ANDROID = 'Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36';
 const BLOCKED = 'auth/popup-blocked', UNSUPPORTED = 'auth/operation-not-supported-in-environment';
-const NOTE = 'Your browser blocked the Google sign-in window. Allow pop-ups for this site, then tap Sign in with Google again. If you opened this link inside another app, open it in Safari or Chrome instead.';
-const HINT = 'If sign-in gets stuck here, open Book Nook in Safari or Chrome instead.';
+const NOTE = 'Your browser blocked the Google sign-in window. Allow pop-ups for this site, then tap Sign in with Google again. If you opened this link inside another app, open it in your browser instead.';
+const HINT_IOS = 'If sign-in gets stuck here, open Book Nook in Safari or Chrome instead.';
+const HINT = 'If sign-in gets stuck here, open Book Nook in Chrome, sign in there, then come back.';
+const DEVICES = [{ ua: IPHONE, touch: 5 }, { ua: IPAD, touch: 5 }, { ua: MAC, touch: 5 }, { ua: ANDROID, touch: 5 }, { ua: MAC }];   // the last one is a computer
+const WAYS = [undefined, 'media', 'ios'];   // a tab, or opened from an icon
 const BUTTON = '[data-act="gate-signin"]';
 const fail = (code) => () => Promise.reject(Object.assign(new Error(code), { code }));
 const forever = () => new Promise(() => {});
 const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
 
-// o: ua, touch (maxTouchPoints), app ('media' or 'ios': opened from an icon), popup/redirect (what Firebase answers), auth ('wait': no first answer yet)
+// o: ua, touch (maxTouchPoints), app ('media' or 'ios': opened from an icon), popup (what Firebase answers), auth ('wait': no first answer yet)
 async function launch(o) {
-  const dom = tinyDom(), t = { calls: [], errors: [], popup: o.popup, redirect: o.redirect };
+  const dom = tinyDom(), t = { calls: [], errors: [], popup: o.popup };
   const El = Object.getPrototypeOf(dom.root), on = {}, disk = {};
   Object.assign(El, { addEventListener() {}, matches() { return false; }, getClientRects() { return [1]; } });
   Object.defineProperty(El, 'style', { get() { return { setProperty() {}, removeProperty() {} }; } });
@@ -34,7 +37,7 @@ async function launch(o) {
       getAuth: () => 'auth', getRedirectResult: () => Promise.resolve(null), GoogleAuthProvider: class {},
       onAuthStateChanged: (a, cb) => { t.auth = cb; if (o.auth !== 'wait') cb(null); }, signOut: () => Promise.resolve(),
       signInWithPopup: () => { t.calls.push('popup'); return (t.popup || (() => Promise.resolve({ user: { uid: 'u1', displayName: '' } })))(); },
-      signInWithRedirect: () => { t.calls.push('redirect'); return (t.redirect || (() => Promise.resolve()))(); }
+      signInWithRedirect: () => { t.calls.push('redirect'); return Promise.resolve(); }   // never to be called
     },
     firestore: { initializeFirestore: () => 'db', persistentLocalCache: () => ({}), persistentMultipleTabManager: () => ({}), collection: (db, ...p) => p.join('/'), doc: (db, ...p) => p.join('/'), onSnapshot: () => () => {} }
   };
@@ -67,9 +70,9 @@ async function launch(o) {
 }
 
 // ---- which way in ----
-test('iPhone and iPad: always the pop-up window, in a tab or from an icon', async () => {
-  for (const o of [{ ua: IPHONE }, { ua: IPHONE, app: 'ios' }, { ua: IPHONE, app: 'media' }, { ua: IPAD }, { ua: IPAD, app: 'ios' }, { ua: MAC, touch: 5 }, { ua: MAC, touch: 5, app: 'media' }]) {
-    const t = await launch(o); await t.tap();
+test('every device: always the pop-up window, in a tab or from an icon', async () => {
+  for (const d of DEVICES) for (const app of WAYS) {
+    const o = Object.assign({ app }, d), t = await launch(o); await t.tap();
     assert.deepEqual(t.calls, ['popup'], JSON.stringify(o)); assert.equal(t.state(), 'in'); assert.equal(t.toast(), '');
   }
 });
@@ -78,36 +81,30 @@ test('isIos: an iPad posing as a Mac counts, a real Mac and Android do not', asy
     const t = await launch({ ua, touch }); assert.equal(t.js('isIos()'), want, ua + ' ' + touch);
   }
 });
-test('everything else is as before: pop-up in a tab, redirect from an icon or when the pop-up is blocked', async () => {
-  for (const d of [{ ua: ANDROID, touch: 5 }, { ua: MAC }]) {
-    const tab = await launch(d); await tab.tap();
-    assert.deepEqual(tab.calls, ['popup']); assert.equal(tab.state(), 'in');
-    for (const app of ['media', 'ios']) { const t = await launch(Object.assign({ app }, d)); await t.tap(); assert.deepEqual(t.calls, ['redirect']); assert.equal(t.state(), 'signin'); assert.deepEqual(t.msgs(), []); }
-    for (const code of [BLOCKED, UNSUPPORTED]) {
-      const t = await launch(Object.assign({ popup: fail(code) }, d)); await t.tap();
-      assert.deepEqual(t.calls, ['popup', 'redirect'], code); assert.deepEqual(t.msgs(), []); assert.equal(t.toast(), '');
-    }
-  }
+test('the page never starts a redirect; it still finishes one begun by the version before', async () => {
+  assert.ok(!html.includes('signInWithRedirect')); assert.equal(html.split('getRedirectResult(').length, 2);
 });
 test('the pop-up opens straight from the tap, also on a retry', async () => {
-  const t = await launch({ ua: IPHONE, popup: fail(BLOCKED) });
-  for (let n = 1; n <= 2; n++) {
-    t.press(); for (let i = 0; i < 3; i++) await Promise.resolve();   // promises only: no timer, no network
-    assert.equal(t.calls.length, n); await settle();
+  for (const o of [{ ua: IPHONE }, { ua: ANDROID, touch: 5, app: 'media' }]) {
+    const t = await launch(Object.assign({ popup: fail(BLOCKED) }, o));
+    for (let n = 1; n <= 2; n++) {
+      t.press(); for (let i = 0; i < 3; i++) await Promise.resolve();   // promises only: no timer, no network
+      assert.equal(t.calls.length, n); await settle();
+    }
   }
 });
 
 // ---- blocked ----
-test('iPhone, pop-up blocked: signIn rejects with that error, no redirect', async () => {
-  for (const app of [undefined, 'ios']) for (const code of [BLOCKED, UNSUPPORTED]) {
-    const t = await launch({ ua: IPHONE, app, popup: fail(code) });
+test('pop-up blocked, any device: signIn rejects with that error, no redirect', async () => {
+  for (const d of DEVICES) for (const app of WAYS) for (const code of [BLOCKED, UNSUPPORTED]) {
+    const t = await launch(Object.assign({ app, popup: fail(code) }, d));
     await assert.rejects(t.js('Store.signIn()'), { code }); assert.deepEqual(t.calls, ['popup']);
   }
 });
 test('blocked: the message stays on the sign-in screen, under a button that still works', async () => {
-  for (const code of [BLOCKED, UNSUPPORTED]) {
-    const t = await launch({ ua: IPHONE, popup: fail(code) }); await t.tap();
-    assert.equal(t.alert(), NOTE); assert.deepEqual(t.msgs(), [NOTE]); assert.ok(t.button()); assert.equal(t.toast(), '');
+  for (const d of DEVICES) for (const app of WAYS) for (const code of [BLOCKED, UNSUPPORTED]) {
+    const t = await launch(Object.assign({ app, popup: fail(code) }, d)); await t.tap();
+    assert.equal(t.state(), 'signin'); assert.deepEqual(t.calls, ['popup']); assert.equal(t.alert(), NOTE); assert.deepEqual(t.msgs(), [NOTE]); assert.ok(t.button()); assert.equal(t.toast(), '');
     assert.equal(t.doc.querySelector('.gate [role="alert"]').previousElementSibling.getAttribute('data-act'), 'gate-signin');
     t.js('render()'); assert.equal(t.alert(), NOTE, 'a redraw keeps it');
   }
@@ -129,8 +126,8 @@ test('the message goes when the sign-in arrives another way, and whenever the li
   }
 });
 test('a closed window is silent; any other error is the same short message as before', async () => {
-  for (const code of ['auth/popup-closed-by-user', 'auth/cancelled-popup-request']) {
-    const t = await launch({ ua: IPHONE, popup: fail(code) }); await t.tap();
+  for (const d of DEVICES) for (const code of ['auth/popup-closed-by-user', 'auth/cancelled-popup-request']) {
+    const t = await launch(Object.assign({ popup: fail(code) }, d)); await t.tap();
     assert.deepEqual(t.msgs(), []); assert.equal(t.toast(), ''); assert.deepEqual(t.errors, []); assert.ok(t.button()); assert.deepEqual(t.calls, ['popup']);
   }
   const t = await launch({ ua: IPHONE, popup: fail('auth/network-request-failed') }); await t.tap();
@@ -138,22 +135,26 @@ test('a closed window is silent; any other error is the same short message as be
 });
 
 // ---- the quiet line ----
-test('opened from an icon on iPhone or iPad: one quiet line, on the sign-in screen only', async () => {
-  for (const o of [{ ua: IPHONE, app: 'ios' }, { ua: IPHONE, app: 'media' }, { ua: MAC, touch: 5, app: 'ios' }]) {
-    const t = await launch(o); assert.deepEqual(t.msgs(), [HINT]); assert.equal(t.alert(), '');
+test('opened from an icon: one quiet line for that device, on the sign-in screen only', async () => {
+  for (const d of DEVICES) for (const app of ['media', 'ios']) {
+    const t = await launch(Object.assign({ app }, d)); assert.deepEqual(t.msgs(), [d.touch && d.ua !== ANDROID ? HINT_IOS : HINT]); assert.equal(t.alert(), '');
     assert.equal(t.doc.querySelector('.gate-msg').previousElementSibling.getAttribute('data-act'), 'gate-signin');
   }
-  for (const o of [{ ua: IPHONE }, { ua: MAC, touch: 5 }, { ua: MAC, app: 'media' }, { ua: ANDROID, app: 'media' }, { ua: ANDROID }]) assert.deepEqual((await launch(o)).msgs(), [], JSON.stringify(o));
-  const wait = await launch({ ua: IPHONE, app: 'ios', auth: 'wait' }); assert.deepEqual(wait.msgs(), []); assert.equal(wait.button(), false);
-  const no = await launch({ ua: IPHONE, app: 'ios' }); no.js("leaveLibrary('denied')"); assert.deepEqual(no.msgs(), ['This Google account can\'t open this library.']);
+  for (const d of DEVICES) assert.deepEqual((await launch(d)).msgs(), [], JSON.stringify(d));
+  for (const o of [{ ua: IPHONE, app: 'ios' }, { ua: ANDROID, app: 'media' }]) {
+    const wait = await launch(Object.assign({ auth: 'wait' }, o)); assert.deepEqual(wait.msgs(), []); assert.equal(wait.button(), false);
+    const no = await launch(o); no.js("leaveLibrary('denied')"); assert.deepEqual(no.msgs(), ['This Google account can\'t open this library.']);
+  }
 });
 test('the blocked message takes the place of the quiet line', async () => {
-  const t = await launch({ ua: IPHONE, app: 'ios', popup: fail(BLOCKED) }); await t.tap(); assert.deepEqual(t.msgs(), [NOTE]);
-  t.popup = forever; await t.tap(); assert.deepEqual(t.msgs(), [HINT]);
+  for (const [o, hint] of [[{ ua: IPHONE, app: 'ios' }, HINT_IOS], [{ ua: ANDROID, app: 'media' }, HINT]]) {
+    const t = await launch(Object.assign({ popup: fail(BLOCKED) }, o)); await t.tap(); assert.deepEqual(t.msgs(), [NOTE]);
+    t.popup = forever; await t.tap(); assert.deepEqual(t.msgs(), [hint]);
+  }
 });
 
 // ---- the release ----
-test('2.15: version and patch note', () => {
-  assert.match(html, /const APP_VERSION = 34;/); assert.match(fs.readFileSync('sw.js', 'utf8'), /const CACHE = 'booknook-v34';/);
-  assert.ok(html.includes("const PATCH_NOTES = [\n  {v:34, ver:'2.15', date:'2027-01-01', title:'Sign-in on iPhone', notes:['Signing in with Google now works differently on iPhone and iPad, to avoid an error page.','If your browser blocks the sign-in window, Book Nook tells you what to do.']},\n  {v:33,"));
+test('2.16: version and patch note', () => {
+  assert.match(html, /const APP_VERSION = 35;/); assert.match(fs.readFileSync('sw.js', 'utf8'), /const CACHE = 'booknook-v35';/);
+  assert.ok(html.includes("const PATCH_NOTES = [\n  {v:35, ver:'2.16', date:'2027-01-01', title:'Sign-in from the app', notes:['Signing in works again when you open Book Nook from its icon.','If sign-in gets stuck, the sign-in screen tells you what to do.']},\n  {v:34, ver:'2.15', date:'2027-01-01', title:'Sign-in on iPhone', notes:['Signing in with Google now works differently on iPhone and iPad, to avoid an error page.','If your browser blocks the sign-in window, Book Nook tells you what to do.']},\n  {v:33,"));
 });

@@ -601,7 +601,7 @@ test('watchSettings: onFresh once, when the server has confirmed them; without i
 
 // ---- the release ----
 test('2.14: version, patch note, and the address only in its one place', () => {
-  assert.match(html, /const APP_VERSION = 34;/); assert.match(swText, /const CACHE = 'booknook-v34';/);
+  assert.match(html, /const APP_VERSION = 35;/); assert.match(swText, /const CACHE = 'booknook-v35';/);
   const note = /\{v:33, ver:'2\.14', date:'2026-12-29', title:'Reminders and a shortcut', notes:\[([^\n]*)\]\},\n  \{v:32,/.exec(html)[1];
   for (const part of [/Start reading/, /home screen/, /day or two/, /haven\\'t read yet/, /comes out/, /Settings → Notifications/]) assert.match(note, part);
   assert.equal(html.split('workers.dev').length, 2);   // the public address, in its one place

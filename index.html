@@ -1017,8 +1017,9 @@ const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
 // and nothing is ever asked of a service. The address is public; the setup code that goes with it must never be in this file.
 const BN_PUSH_URL = 'https://booknook-reminders.cheungeric02.workers.dev';
 const BN_PUSH_TRIAL = false;   // true only in a trial copy of the app: notifications in test mode too
-const APP_VERSION = 34;
+const APP_VERSION = 35;
 const PATCH_NOTES = [
+  {v:35, ver:'2.16', date:'2027-01-01', title:'Sign-in from the app', notes:['Signing in works again when you open Book Nook from its icon.','If sign-in gets stuck, the sign-in screen tells you what to do.']},
   {v:34, ver:'2.15', date:'2027-01-01', title:'Sign-in on iPhone', notes:['Signing in with Google now works differently on iPhone and iPad, to avoid an error page.','If your browser blocks the sign-in window, Book Nook tells you what to do.']},
   {v:33, ver:'2.14', date:'2026-12-29', title:'Reminders and a shortcut', notes:['Press and hold the Book Nook icon and tap Start reading: it opens the book you\'re on and starts the timer. You can drag it to your home screen too. It may take a day or two to appear.','Get a reminder to read at a time you pick, only on days you haven\'t read yet.','Get a notification on the day a book in Coming soon comes out, if it has an exact date.','Turn them on in Settings → Notifications.']},
   {v:32, ver:'2.13', date:'2026-12-29', title:'A layout for your computer', notes:['On a computer, Book Nook now uses the whole screen. Your phone looks the same as before.','Library: filters and search sit on the left, with bigger covers beside them.','Click a book to preview it on the right. Double-click it, or choose Open full page, for everything else.','Home, Calendar, Stats and book pages have more room, and pop-ups open in the middle.']},
@@ -4687,7 +4688,7 @@ const ART = (function () {
 
 <script id="store">
 // Store interface (LocalStore in TEST_MODE, FireStore otherwise):
-//   init() -> {uid,name}|null · signIn() -> {uid,name}|null (null: a redirect sign-in is under way) · signOut()
+//   init() -> {uid,name}|null · signIn() -> {uid,name} · signOut()
 //   onAuth(cb)   later sign-in/sign-out changes after init (cb({uid,name}|null)); LocalStore: never fires
 //   onDenied(cb) a listener was refused (permission-denied); LocalStore: never fires
 //   watch(col, cb, onError?, onFresh?) -> unsubscribe   (cb(docs[]) once right away, then after every change; docs
@@ -4937,6 +4938,8 @@ const FireStore = (function () {
   function init() {
     if (!initRun) {
       initRun = load().then(function () {
+        // No sign-in starts with a redirect any more. This finishes one begun by the version before, and makes
+        // Firebase load its pop-up helper now, before the tap.
         return fb.A.getRedirectResult(fb.auth).catch(function (err) { console.error('Sign-in redirect failed', err); });
       }).then(function () {
         return new Promise(function (resolve) {
@@ -4959,14 +4962,8 @@ const FireStore = (function () {
     signIn: function () {
       return init().then(function () {
         const A = fb.A, provider = new A.GoogleAuthProvider();
-        const redirect = function () { return A.signInWithRedirect(fb.auth, provider).then(function () { return null; }); };
-        const ios = isIos();   // never a redirect there: it ends on Firebase's "missing initial state" page (the app and authDomain are different sites)
-        if (!ios && standalone()) return redirect();   // installed app: popups are unreliable
-        return A.signInWithPopup(fb.auth, provider).then(function (cred) { setUser(cred.user); return pub(user); }, function (err) {
-          const code = err && err.code;
-          if (!ios && (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-environment')) return redirect();
-          throw err;
-        });
+        // Never a redirect, on any device: the app and authDomain are different sites, so browsers keep its answer from the app.
+        return A.signInWithPopup(fb.auth, provider).then(function (cred) { setUser(cred.user); return pub(user); });
       });
     },
     signOut: function () {
@@ -9979,13 +9976,13 @@ Object.assign(ACTIONS, {
     GATE.note = '';   // runAction redraws. Nothing may wait before signIn: iOS only allows a pop-up straight from the tap
     try {
       const u = await Store.signIn();
-      if (u) onUser(u);   // null: a redirect sign-in is under way and the page is leaving
+      if (u) onUser(u);
     } catch (err) {
       const code = err && err.code;
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
       console.error('Sign-in failed', err);
       if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-environment') {
-        GATE.note = 'Your browser blocked the Google sign-in window. Allow pop-ups for this site, then tap Sign in with Google again. If you opened this link inside another app, open it in Safari or Chrome instead.';
+        GATE.note = 'Your browser blocked the Google sign-in window. Allow pop-ups for this site, then tap Sign in with Google again. If you opened this link inside another app, open it in your browser instead.';
         return;
       }
       toast('Couldn\'t sign in. Try again.');
@@ -14168,7 +14165,8 @@ function gateHtml() {
       : m === 'signin'
         ? '<button type="button" class="btn" data-act="gate-signin"' + busyAttr('gate-signin') + '>Sign in with Google</button>'
           + (GATE.note ? '<p class="gate-msg" role="alert">' + esc(GATE.note) + '</p>'
-            : isIos() && standalone() ? '<p class="gate-msg">If sign-in gets stuck here, open Book Nook in Safari or Chrome instead.</p>' : '')
+            // Chrome shares its sign-in with the installed app on Android; on iOS nothing is shared
+            : standalone() ? '<p class="gate-msg">If sign-in gets stuck here, open Book Nook in ' + (isIos() ? 'Safari or Chrome instead.' : 'Chrome, sign in there, then come back.') + '</p>' : '')
         : '')   // 'loading': name and Pip only, until the first auth answer
     + '</div></section>';
 }
