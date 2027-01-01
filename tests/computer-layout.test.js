@@ -263,6 +263,6 @@ test('book page: two columns from 1024px, with everything the one column has', (
   const p = t.$('#bk-desc'), more = t.act('desc-more'); assert.equal(more.hidden, true); p.scrollHeight = 200; p.clientHeight = 80; t.get('AFTER_RENDER').book(); assert.equal(more.hidden, false);
 });
 test('2.13: its note', () => {
-  assert.match(html, /const PATCH_NOTES = \[\n  \{v:35,[^\n]*\]\},\n  \{v:34,[^\n]*\]\},\n  \{v:33,[^\n]*\]\},\n  \{v:32, ver:'2\.13', date:'2026-12-29', title:'A layout for your computer', notes:\['On a computer, Book Nook now uses the whole screen\. Your phone looks the same as before\.','Library: filters and search sit on the left, with bigger covers beside them\.','Click a book to preview it on the right\. Double-click it, or choose Open full page, for everything else\.','Home, Calendar, Stats and book pages have more room, and pop-ups open in the middle\.'\]\}/);
+  assert.match(html, /const PATCH_NOTES = \[\n  \{v:36,[^\n]*\]\},\n  \{v:35,[^\n]*\]\},\n  \{v:34,[^\n]*\]\},\n  \{v:33,[^\n]*\]\},\n  \{v:32, ver:'2\.13', date:'2026-12-29', title:'A layout for your computer', notes:\['On a computer, Book Nook now uses the whole screen\. Your phone looks the same as before\.','Library: filters and search sit on the left, with bigger covers beside them\.','Click a book to preview it on the right\. Double-click it, or choose Open full page, for everything else\.','Home, Calendar, Stats and book pages have more room, and pop-ups open in the middle\.'\]\}/);
 });
 test('no action failed along the way', () => { assert.deepEqual(errors, []); });

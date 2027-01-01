@@ -124,7 +124,7 @@ function page(o) {
     }
   };
   const ctx = {
-    Core: C, S: S, Store: Store, ACTIONS: {}, TEST_MODE: false, APP_DISPLAY: '2.6', APP_VERSION: 25, route: { name: 'home' }, TITLES: {}, pointerActive: false,
+    Core: C, S: S, GATE: { mode: null, load: '' }, Store: Store, ACTIONS: {}, TEST_MODE: false, APP_DISPLAY: '2.6', APP_VERSION: 25, route: { name: 'home' }, TITLES: {}, pointerActive: false,
     console: { error: () => {} }, setTimeout: setTimeout, clearTimeout: clearTimeout, document: document,
     window: { addEventListener: (k, f) => { t.on[k] = f; } },
     navigator: { share: (d) => { t.shares.push(d.text); return t.onShare ? t.onShare() : Promise.resolve(); } },

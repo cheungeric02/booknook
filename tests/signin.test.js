@@ -154,7 +154,6 @@ test('the blocked message takes the place of the quiet line', async () => {
 });
 
 // ---- the release ----
-test('2.16: version and patch note', () => {
-  assert.match(html, /const APP_VERSION = 35;/); assert.match(fs.readFileSync('sw.js', 'utf8'), /const CACHE = 'booknook-v35';/);
-  assert.ok(html.includes("const PATCH_NOTES = [\n  {v:35, ver:'2.16', date:'2027-01-01', title:'Sign-in from the app', notes:['Signing in works again when you open Book Nook from its icon.','If sign-in gets stuck, the sign-in screen tells you what to do.']},\n  {v:34, ver:'2.15', date:'2027-01-01', title:'Sign-in on iPhone', notes:['Signing in with Google now works differently on iPhone and iPad, to avoid an error page.','If your browser blocks the sign-in window, Book Nook tells you what to do.']},\n  {v:33,"));
+test('2.16: patch note', () => {
+  assert.ok(html.includes("\n  {v:35, ver:'2.16', date:'2027-01-01', title:'Sign-in from the app', notes:['Signing in works again when you open Book Nook from its icon.','If sign-in gets stuck, the sign-in screen tells you what to do.']},\n  {v:34, ver:'2.15', date:'2027-01-01', title:'Sign-in on iPhone', notes:['Signing in with Google now works differently on iPhone and iPad, to avoid an error page.','If your browser blocks the sign-in window, Book Nook tells you what to do.']},\n  {v:33,"));
 });

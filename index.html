@@ -649,13 +649,14 @@ select.input.set-sel{width:auto;min-width:120px;max-width:100%}
 .restore-sum{font-size:16px;font-weight:600}
 .nudge .row-acts{margin-top:2px}
 /* sign-in gate (not in test mode) */
-.gate{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:var(--bg);padding:24px 24px calc(24px + env(safe-area-inset-bottom))}
-.gate-in{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center;max-width:340px}
+.gate{position:fixed;inset:0;z-index:30;overflow-y:auto;display:flex;align-items:center;justify-content:center;background:var(--bg);padding:24px 24px calc(24px + env(safe-area-inset-bottom))}
+.gate-in{display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center;max-width:340px;margin:auto}   /* auto: a long message on a low screen scrolls from its top */
 .gate-pip{display:flex;justify-content:center;margin-bottom:-16px}
 .gate-pip .pip{width:96px;height:auto}
 .gate-plank{width:180px}
 .gate-name{font-family:var(--serif);font-size:44px;font-weight:600;margin-top:8px}
 .gate-msg{color:var(--muted)}
+.gate-late{display:flex;flex-direction:column;gap:8px}   /* 2.17: the library didn't load */
 @media (min-width:700px){
   #app:has(.set-grid){max-width:1100px}
   .set-grid{column-count:2;column-gap:14px}
@@ -1017,8 +1018,9 @@ const BN_BOOKS_KEY = 'AIzaSyCMB4UaDlgOMA0SBBNYGHnpoTKYmTQdZRc';
 // and nothing is ever asked of a service. The address is public; the setup code that goes with it must never be in this file.
 const BN_PUSH_URL = 'https://booknook-reminders.cheungeric02.workers.dev';
 const BN_PUSH_TRIAL = false;   // true only in a trial copy of the app: notifications in test mode too
-const APP_VERSION = 35;
+const APP_VERSION = 36;
 const PATCH_NOTES = [
+  {v:36, ver:'2.17', date:'2027-01-01', title:'Lighter on storage', notes:['Book covers now take up far less space on your phone.','If your library can\'t load, Book Nook says so instead of showing zero books. Your books stay saved online.']},
   {v:35, ver:'2.16', date:'2027-01-01', title:'Sign-in from the app', notes:['Signing in works again when you open Book Nook from its icon.','If sign-in gets stuck, the sign-in screen tells you what to do.']},
   {v:34, ver:'2.15', date:'2027-01-01', title:'Sign-in on iPhone', notes:['Signing in with Google now works differently on iPhone and iPad, to avoid an error page.','If your browser blocks the sign-in window, Book Nook tells you what to do.']},
   {v:33, ver:'2.14', date:'2026-12-29', title:'Reminders and a shortcut', notes:['Press and hold the Book Nook icon and tap Start reading: it opens the book you\'re on and starts the timer. You can drag it to your home screen too. It may take a day or two to appear.','Get a reminder to read at a time you pick, only on days you haven\'t read yet.','Get a notification on the day a book in Coming soon comes out, if it has an exact date.','Turn them on in Settings → Notifications.']},
@@ -4927,7 +4929,7 @@ const FireStore = (function () {
   function listenFailed(what, err) {
     console.error('Store listener failed: ' + what, err);
     if (err && err.code === 'permission-denied') { if (deniedCb) deniedCb(err); }
-    else toast('Could not open your library');
+    else if (what !== 'books' || !GATE.load) toast('Could not open your library');   // the panel in the library's place says it
   }
   function deliver(cb, value, extra) { try { cb(value, extra); } catch (e) { console.error('Store listener failed', e); } }
   function offlineErr(err) {
@@ -5151,7 +5153,9 @@ const S = { user: null, books: [], sessions: [], opens: [], notes: [], settings:
 // Sign-in gate (never in TEST_MODE): 'loading' until the first auth answer, 'signin' signed out,
 // 'denied' when this Google account may not open the library, null once the library is open.
 // note: why the last try failed, shown under Sign in until the next one ('' = nothing).
-const GATE = { mode: TEST_MODE ? null : 'loading', note: '' };
+// load: signed in, but the books aren't known yet, so a panel stands in the library's place (loadHtml) and nothing may act on the
+// library: 'quiet' the first moment, 'wait' it says so, 'late' it takes too long or failed. '' = they are known (see libKnown).
+const GATE = { mode: TEST_MODE ? null : 'loading', note: '', load: '' };
 let route = { name: 'home' };
 // Reading timer UI state (Task 10): the 1 s tick, the timer screen's tap-to-reveal, Screen Wake Lock.
 let tickTimer = null, timerDetails = false, wakeOn = false, wakeSentinel = null;
@@ -5561,7 +5565,7 @@ function buildNav() {
 }
 function updateNav() {
   const nav = $('#nav');
-  nav.hidden = route.name === 'timer' || !!GATE.mode;
+  nav.hidden = route.name === 'timer' || !!(GATE.mode || GATE.load);
   nav.querySelectorAll('button[data-nav]').forEach(function (b) {
     const on = b.getAttribute('data-nav') === route.name;
     b.classList.toggle('on', on);
@@ -5593,9 +5597,10 @@ function render() {
   if (!app) return;
   endStagger();   // a store re-render never replays the entrance
   renderDirty = false; editGroup = null;
-  if (GATE.mode) {   // signed out (or refused): the sign-in gate is the whole app
+  if (GATE.mode || GATE.load) {   // signed out (or refused), or the books aren't here yet: the gate is the whole app
     stopTick(); wakeRelease(); updateNav();
-    app.innerHTML = gateHtml();
+    const at = GATE.mode ? '' : loadAt();
+    if (!at || !app.querySelector('.gate[data-load="' + at + '"]')) app.innerHTML = gateHtml();   // other lists arriving don't read the message out again
     return;
   }
   if (route.name === 'timer' && isWide()) {   // the full-screen timer is phone-only; wide screens use the book page
@@ -6213,7 +6218,7 @@ function libEscape(e) {
 }
 // The window crossed one of the two widths: the Library and a book's page are drawn again, other screens never (typing in progress).
 function onDeskWidth() {
-  if (GATE.mode || (route.name !== 'library' && route.name !== 'book')) return;
+  if (GATE.mode || GATE.load || (route.name !== 'library' && route.name !== 'book')) return;
   if (navVT) { renderDirty = true; return; }   // drawn when the screen change ends
   const app = $('#app'), a = document.activeElement, mark = app.contains(a) ? focusMark(a) : null, y = window.scrollY;
   const from = mark && a.id === 'lib-q' ? a.selectionStart : null, to = from === null ? null : a.selectionEnd;
@@ -7841,7 +7846,7 @@ function setDraft(path, v) {
 // PENDING_SHARE = { q, words }: words is the search to try when an ISBN search finds nothing.
 let PENDING_SHARE = null;
 function openShared() {
-  if (PENDING_SHARE === null || !S.user) return;
+  if (PENDING_SHARE === null || !S.user || GATE.load) return;
   const q = PENDING_SHARE.q, words = PENDING_SHARE.words;
   PENDING_SHARE = null;
   clearAddDrafts();
@@ -12302,7 +12307,7 @@ function fbDelivered(list) {
 // a run causes in the list can't keep it going.
 function fbSync() {
   if (FB.syncing) { FB.again = true; return; }
-  if (!S.user || !S.feedbackLoaded) return;
+  if (!S.user || !S.feedbackLoaded || GATE.load) return;
   FB.syncing = true; FB.again = false;
   fbSyncRun().catch(function (err) { console.error('Feedback sync failed', err); }).then(function () {
     FB.syncing = false;
@@ -14120,11 +14125,36 @@ let watchOffs = [];
 function stopWatchers() {
   watchOffs.forEach(function (off) { try { off(); } catch (e) { console.error(e); } });
   watchOffs = [];
+  loadStage('');
   dataReady = false; allLoaded = false; allLoadedSet.clear(); goReset(); pushStop();
   S.feedback = []; S.feedbackLoaded = false; FB.tried = {};   // the outbox in localStorage stays, also after a sign-out
 }
+// Are the books known? (2.17) When the phone's storage is full or the server can't be reached, Firestore answers with an empty list or
+// not at all. That is not an empty library: books count as loaded once at least one is here or the server has said there are none.
+// dataReady and allLoaded both need the books, so backups, reminders, shortcuts, imports and pop-ups all wait for this too.
+const LOAD_TEXT_MS = 600, LOAD_LATE_MS = 10000;
+let loadTimer = null;
+function loadStage(v) {
+  clearTimeout(loadTimer); loadTimer = null;
+  GATE.load = v;
+  if (v === 'quiet') loadTimer = setTimeout(function () { loadStage('wait'); render(); }, LOAD_TEXT_MS);
+  if (v === 'wait') loadTimer = setTimeout(libLate, LOAD_LATE_MS - LOAD_TEXT_MS);
+}
+function libLate() {
+  if (!GATE.load) return;
+  loadStage('late');
+  render();
+}
+function libKnown() {
+  if (!GATE.load) return;
+  loadStage('');
+  updateNav();
+  render();
+  openShared(); fbSync();   // these waited
+}
 function startWatchers() {
   stopWatchers();
+  if (!TEST_MODE) loadStage('quiet');
   // The forgotten-timer check (R5) runs once books, sessions, open timers and settings have all loaded.
   const loaded = new Set();
   const ready = function (k) {
@@ -14132,31 +14162,52 @@ function startWatchers() {
     loaded.add(k);
     if (loaded.size === 4) { dataReady = true; setTimeout(checkForgotten, 0); setTimeout(goReady, 0); }   // in this order
   };
+  // allReady, except for an empty list that came before the books were known: as little proof as theirs. It counts once the server
+  // confirms it, or today's backup could be made without her sessions and notes.
+  const all = function (k, empty) { if (!empty || !GATE.load) allReady(k); };
   try {
     watchOffs.push(Store.watch('books', function (list) {
       const byId = {};
       list.forEach(function (b) { byId[b.id] = b; });
-      S.books = list; S.booksById = byId; scheduleRender(); ready('books'); allReady('books'); pushTouch();
-    }, null, function () { goFreshNow('books'); }));
-    watchOffs.push(Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); allReady('sessions'); pushTouch(); }, null, function () { goFreshNow('sessions'); }));
-    watchOffs.push(Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); allReady('opens'); pushTouch(); }, null, function () { goFreshNow('opens'); }));
-    watchOffs.push(Store.watch('notes', function (list) { S.notes = list; scheduleRender(); allReady('notes'); }));
+      S.books = list; S.booksById = byId;
+      if (list.length) libKnown();
+      scheduleRender();
+      if (!GATE.load) { ready('books'); allReady('books'); }
+      pushTouch();
+    }, function (err) { if (!err || err.code !== 'permission-denied') libLate(); }, function () {   // refused: onStoreDenied
+      libKnown(); ready('books'); allReady('books'); goFreshNow('books');
+    }));
+    watchOffs.push(Store.watch('sessions', function (list) { S.sessions = list; scheduleRender(); ready('sessions'); all('sessions', !list.length); pushTouch(); }, null, function () { allReady('sessions'); goFreshNow('sessions'); }));
+    watchOffs.push(Store.watch('openSessions', function (list) { S.opens = list; scheduleRender(); ready('opens'); all('opens', !list.length); pushTouch(); }, null, function () { allReady('opens'); goFreshNow('opens'); }));
+    watchOffs.push(Store.watch('notes', function (list) { S.notes = list; scheduleRender(); all('notes', !list.length); }, null, function () { allReady('notes'); }));
     watchOffs.push(Store.watch('feedback', fbDelivered));   // not one of the five data sets: nothing waits for it
     watchOffs.push(Store.watchSettings(function (s, info) {
       S.settings = s; colInfo(); chAll();
       // The saved theme wins; nothing is written back. Defaults from a cache that hasn't heard from the
       // server yet don't count, so a fresh device keeps its own theme until the real settings arrive.
       if (!(info && info.pending) && s.theme !== themePref()) useThemePref(s.theme);
-      scheduleRender(); ready('settings'); allReady('settings'); pushTouch();
-    }, function () { goFreshNow('settings'); }));
+      scheduleRender(); ready('settings'); all('settings', !!(info && info.pending)); pushTouch();
+    }, function () { allReady('settings'); goFreshNow('settings'); }));
     pushStart();
-  } catch (err) { console.error('Store watch failed', err); toast('Could not open your library'); }
+  } catch (err) {
+    console.error('Store watch failed', err);
+    if (watchOffs.length) toast('Could not open your library'); else libLate();   // none: it was the books
+  }
+}
+window.addEventListener('online', function () { if (GATE.load) render(); });   // what the message says depends on it
+window.addEventListener('offline', function () { if (GATE.load) render(); });
+// Asks the browser not to clear this site's storage when the phone runs low. Once per page load; nothing waits for the answer.
+let persistAsked = false;
+function keepStorage() {
+  if (persistAsked || TEST_MODE) return;
+  persistAsked = true;
+  try { if (navigator.storage && navigator.storage.persist) Promise.resolve(navigator.storage.persist()).catch(function () {}); } catch (e) {}
 }
 
 // ---- sign-in gate ----
 function gateHtml() {
   const m = GATE.mode;
-  return '<section class="gate" aria-labelledby="gate-title"><div class="gate-in">'
+  return '<section class="gate"' + (m ? '' : ' data-load="' + loadAt() + '"') + ' aria-labelledby="gate-title"><div class="gate-in">'
     + '<div class="gate-pip">' + ART.pipRead + '</div><div class="plank gate-plank"></div>'
     + '<h1 id="gate-title" class="gate-name">Book Nook</h1>'
     + (m === 'denied'
@@ -14167,9 +14218,22 @@ function gateHtml() {
           + (GATE.note ? '<p class="gate-msg" role="alert">' + esc(GATE.note) + '</p>'
             // Chrome shares its sign-in with the installed app on Android; on iOS nothing is shared
             : standalone() ? '<p class="gate-msg">If sign-in gets stuck here, open Book Nook in ' + (isIos() ? 'Safari or Chrome instead.' : 'Chrome, sign in there, then come back.') + '</p>' : '')
-        : '')   // 'loading': name and Pip only, until the first auth answer
+        : m ? '' : loadHtml())   // 'loading': name and Pip only, until the first auth answer
     + '</div></section>';
 }
+// What the panel says now, as one word: it is only drawn again when that changes.
+function loadAt() { return GATE.load + (navigator.onLine === false ? '-offline' : ''); }
+// Under Pip and the name while GATE.load is set.
+function loadHtml() {
+  if (GATE.load === 'quiet') return '';   // usually it is over before this is read
+  if (GATE.load === 'wait') return '<p class="gate-msg" role="status">Opening your library…</p>';
+  return '<div class="gate-late" role="alert"><h2>Couldn\'t load your library.</h2>'
+    + '<p class="gate-msg">Your books are saved online. Nothing has been deleted.</p>'
+    + (navigator.onLine === false ? '<p class="gate-msg">You\'re offline. Connect to the internet, then try again.</p>'
+      : /Android/.test(navigator.userAgent || '') ? '<p class="gate-msg">If this keeps happening, clear Chrome\'s cache: phone Settings → Apps → Chrome → Storage → Clear cache. Don\'t tap Clear data.</p>' : '')
+    + '</div><button type="button" class="btn" data-act="lib-retry">Try again</button>';
+}
+ACTIONS['lib-retry'] = function () { location.reload(); };
 // The library is open for `u` ({uid,name}) or nobody (null). Safe to call again with the same answer.
 function onUser(u) {
   if (u) {
@@ -14179,7 +14243,8 @@ function onUser(u) {
     updateNav();
     startWatchers();
     render();
-    openShared();
+    openShared();   // test mode only; otherwise libKnown does it
+    keepStorage();
     return;
   }
   if (TEST_MODE) return;
@@ -14189,7 +14254,7 @@ function onUser(u) {
 // Close the library: watchers off, data and drafts dropped, back to Home, then the gate (or none).
 // Nothing in the cloud or in IndexedDB is deleted.
 function leaveLibrary(mode) {
-  if (S.user) PENDING_GO = '';   // a sign-out; on the sign-in screen it waits
+  if (S.user) { PENDING_GO = ''; PENDING_SHARE = null; }   // a sign-out; on the sign-in screen they wait
   if (S.user && mode !== 'denied') pushForget();   // while the setup code is still known
   stopWatchers();
   hideSheet(); sheetEntry = false;
@@ -14217,6 +14282,16 @@ function onStoreDenied() {
 </script>
 
 <script id="boot">
+// The covers kept by versions before 2.17 took most of the phone's room for this site (see sw.js). They go before Firestore starts,
+// which needs some; after 2 seconds it starts anyway. An older service worker may make them again; then the next start deletes them.
+function dropOldCovers() {
+  if (TEST_MODE) return Promise.resolve();
+  return new Promise(function (resolve) {
+    const wait = setTimeout(resolve, 2000);
+    Promise.resolve().then(function () { return window.caches.delete('booknook-img'); }).catch(function () {})
+      .then(function () { clearTimeout(wait); resolve(); });
+  });
+}
 (function () {
   if (history.state && Number.isInteger(history.state.idx)) histIdx = history.state.idx;   // a reload keeps its place in the stack
   const sp = new URLSearchParams(location.search), SHARE_KEYS = ['share_title', 'share_text', 'share_url'];
@@ -14246,7 +14321,7 @@ function onStoreDenied() {
   render();   // TEST_MODE: Home; otherwise the gate until the first auth answer
   Store.onAuth(onUser);
   Store.onDenied(onStoreDenied);
-  Store.init().then(onUser).catch(function (e) {
+  dropOldCovers().then(function () { return Store.init(); }).then(onUser).catch(function (e) {
     console.error('Store init failed', e);
     toast('Could not open your library');
     if (!TEST_MODE && GATE.mode === 'loading') { GATE.mode = 'signin'; render(); }   // Sign in tries the load again

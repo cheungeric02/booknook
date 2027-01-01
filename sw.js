@@ -1,11 +1,15 @@
-const CACHE = 'booknook-v35';
-const IMG_CACHE = 'booknook-img';   // book covers (any image), kept across versions
+const CACHE = 'booknook-v36';
+const COVER_CACHE = 'booknook-covers';   // book covers (any image), kept across versions
+// The covers of versions before 2.17. They were kept without the host's permission to read them, and Chrome counts about 6.4 MB for
+// each of those, whatever its real size. Deleted below, and by the page when it starts.
+const OLD_COVERS = 'booknook-img';
 const EXT_CACHE = 'booknook-ext';   // Firebase SDK modules + Google Fonts, kept across versions
 const IMG_MAX = 300;
 const ICONS = ['icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then(async (c) => {
+  // The old covers go first: a full phone needs their room for this version.
+  e.waitUntil(dropOldCovers().then(() => caches.open(CACHE)).then(async (c) => {
     // index.html bypasses the HTTP cache so a new build is never stale.
     const fresh = await fetch('index.html', { cache: 'reload' });
     if (!fresh.ok) throw new Error('index.html fetch failed: ' + fresh.status);
@@ -17,10 +21,11 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(
-    // Only older app versions go; the cover and SDK/font caches stay.
-    keys.filter((k) => k.startsWith('booknook-v') && k !== CACHE).map((k) => caches.delete(k))
+    // Only older app versions and the old covers go; the cover and SDK/font caches stay. Other apps on this site have caches too.
+    keys.filter((k) => (k.startsWith('booknook-v') && k !== CACHE) || k === OLD_COVERS).map((k) => caches.delete(k))
   )).then(() => self.clients.claim()));
 });
+async function dropOldCovers() { try { await caches.delete(OLD_COVERS); } catch (err) { /* tried again later */ } }
 
 // From the page. SKIP_WAITING: the user tapped Reload on the "New version ready" banner. GO_DONE and GO_ANY: see openApp.
 self.addEventListener('message', (e) => {
@@ -88,15 +93,25 @@ function isApp(url) {
 }
 const cacheable = (r) => r && (r.ok || r.type === 'opaque');
 
+async function kept(name, req) {
+  try { return await (await caches.open(name)).match(req); } catch (err) { return undefined; }
+}
+// Keeps a copy for next time. With no room left that fails, and the answer itself is still good: never throws.
+async function keep(name, req, res, max) {
+  try {
+    const c = await caches.open(name);
+    await c.put(req, res.clone());
+    if (!max) return;
+    const keys = await c.keys();   // insertion order: oldest first
+    for (let i = 0; i < keys.length - max; i++) await c.delete(keys[i]);
+  } catch (err) { /* the storage is full */ }
+}
+
 // Network-first, so a new build shows on the next launch; the cached copy when offline.
 async function appShell() {
   try {
     const fresh = await fetch('index.html', { cache: 'reload' });
-    if (fresh.ok) {
-      const c = await caches.open(CACHE);
-      await c.put('index.html', fresh.clone());
-      return fresh;
-    }
+    if (fresh.ok) { await keep(CACHE, 'index.html', fresh); return fresh; }
     throw new Error('status ' + fresh.status);
   } catch (err) {
     const hit = await caches.match('index.html', { ignoreSearch: true, cacheName: CACHE });
@@ -105,18 +120,29 @@ async function appShell() {
   }
 }
 
-async function cacheFirst(req, name, max) {
-  const c = await caches.open(name);
-  const hit = await c.match(req);
+async function cacheFirst(req, name) {
+  const hit = await kept(name, req);
   if (hit) return hit;
   const res = await fetch(req);
-  if (cacheable(res)) {
-    await c.put(req, res.clone());
-    if (max) {
-      const keys = await c.keys();   // insertion order: oldest first
-      for (let i = 0; i < keys.length - max; i++) await c.delete(keys[i]);
-    }
+  if (cacheable(res)) await keep(name, req, res);
+  return res;
+}
+
+// A cover. Only one its host lets us read (CORS) is kept, as that one counts at its real size; any other is shown and not kept.
+const noCors = new Set();   // hosts that don't let us, while this worker runs
+async function cover(req) {
+  const hit = await kept(COVER_CACHE, req);
+  if (hit) return hit;
+  const host = new URL(req.url).host;
+  let refused = false;
+  if (!noCors.has(host)) {
+    try {
+      const res = await fetch(req.url, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
+      if (res.ok) { await keep(COVER_CACHE, req, res, IMG_MAX); return res; }
+    } catch (err) { refused = true; }
   }
+  const res = await fetch(req);   // offline this fails too, and then it says nothing about the host
+  if (refused) noCors.add(host);
   return res;
 }
 
@@ -134,8 +160,8 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(caches.match(req, { cacheName: CACHE }).then((hit) => hit || fetch(req)));
     return;
   }
-  // Images asked for with default=false ("this cover, or fail") go straight to the network: a cross-origin miss
-  // comes back opaque, and caching it would keep a missing cover missing.
-  if (req.destination === 'image' && !url.href.includes('default=false')) { e.respondWith(cacheFirst(req, IMG_CACHE, IMG_MAX)); return; }
+  // Images asked for with default=false ("this cover, or fail") go straight to the network: what
+  // comes back may say that there is no cover, and that is never kept.
+  if (req.destination === 'image' && !url.href.includes('default=false')) { e.respondWith(cover(req)); return; }
   // Other cross-origin requests (book lookups etc.) go straight to the network.
 });
